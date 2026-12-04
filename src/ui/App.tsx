@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { FixedStepLoop, RateCounter } from '../game/loop';
 import { Camera } from '../render/camera';
+import { TerrainLayer } from '../render/layers/terrain';
+import { generateMap } from '../sim/map/generate';
 import { MAP_HEIGHT, MAP_WIDTH, MAX_TICKS_PER_FRAME, MAX_ZOOM, MIN_ZOOM, TICK_MS, TILE_PX } from '../sim/config';
 
 /** Phase 0 shell: canvas, camera, fixed loop, counters. */
@@ -13,6 +15,7 @@ export function App() {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const terrain = new TerrainLayer(generateMap(42));
     const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, MIN_ZOOM, MAX_ZOOM);
     const fps = new RateCounter();
     const tps = new RateCounter();
@@ -43,11 +46,7 @@ export function App() {
       ctx.fillStyle = '#111';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(camera.zoom, 0, 0, camera.zoom, -camera.x * camera.zoom, -camera.y * camera.zoom);
-      for (let y = 0; y < MAP_HEIGHT; y++)
-        for (let x = 0; x < MAP_WIDTH; x++) {
-          ctx.fillStyle = (x + y) % 2 ? '#3d5a3a' : '#456542';
-          ctx.fillRect(x * TILE_PX, y * TILE_PX, TILE_PX, TILE_PX);
-        }
+      terrain.draw(ctx, TILE_PX);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
