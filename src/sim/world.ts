@@ -34,6 +34,7 @@ import type {
 } from './types';
 import type { FlowField } from './units/pathfinding';
 import { PathFinder } from './units/pathfinding';
+import { Borders } from './territory/borders';
 
 // ── Entities ────────────────────────────────────────────────────────────────
 
@@ -297,6 +298,7 @@ export function createWorld(setup: WorldSetup): World {
       spawnUnit(world, p.id, 'light', cx + 3.5, cy - 2);
     });
   }
+  Borders.recompute(world);
   return world;
 }
 

@@ -2,7 +2,9 @@
  * The Canvas 2D renderer. Reads sim state and UI view state; never mutates
  * either. Draw order: terrain → borders → entities → overlays.
  */
-import { TILE_PX } from '../sim/config';
+import { BUILDING_DEFS, TILE_PX } from '../sim/config';
+import type { PlacementResult } from '../sim/buildings/placement';
+import type { BuildingKind } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Camera } from './camera';
 import { drawEntities, type ViewBounds } from './layers/entities';
@@ -13,6 +15,7 @@ export interface ViewState {
   selection: ReadonlySet<number>;
   /** Screen-space drag rectangle while box-selecting. */
   box: { x0: number; y0: number; x1: number; y1: number } | null;
+  ghost: { kind: BuildingKind; tx: number; ty: number; result: PlacementResult } | null;
 }
 
 export class Renderer {
@@ -39,6 +42,7 @@ export class Renderer {
     const br = cam.screenToWorld(cam.viewW, cam.viewH);
     const bounds: ViewBounds = { x0: tl.x / tile, y0: tl.y / tile, x1: br.x / tile, y1: br.y / tile };
     drawEntities(ctx, this.world, alpha, tile, bounds, view.selection, cam.zoom);
+    if (view.ghost) this.drawGhost(ctx, view.ghost);
 
     // screen-space overlays
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -49,6 +53,30 @@ export class Renderer {
       ctx.lineWidth = 1;
       ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
       ctx.strokeRect(Math.min(x0, x1) + 0.5, Math.min(y0, y1) + 0.5, Math.abs(x1 - x0), Math.abs(y1 - y0));
+    }
+  }
+
+  private drawGhost(ctx: CanvasRenderingContext2D, g: NonNullable<ViewState['ghost']>): void {
+    const tile = TILE_PX;
+    const size = BUILDING_DEFS[g.kind].size;
+    const ok = g.result.ok;
+    ctx.fillStyle = ok ? 'rgba(120,230,120,0.35)' : 'rgba(240,80,70,0.35)';
+    ctx.strokeStyle = ok ? 'rgba(150,255,150,0.95)' : 'rgba(255,110,100,0.95)';
+    ctx.lineWidth = 2 / this.camera.zoom;
+    ctx.fillRect(g.tx * tile, g.ty * tile, size * tile, size * tile);
+    ctx.strokeRect(g.tx * tile, g.ty * tile, size * tile, size * tile);
+    if (!g.result.ok) {
+      const fs = 13 / this.camera.zoom;
+      ctx.font = `600 ${fs}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const tx = (g.tx + size / 2) * tile;
+      const ty = g.ty * tile - 6 / this.camera.zoom;
+      const w = ctx.measureText(g.result.reason).width + 12 / this.camera.zoom;
+      ctx.fillStyle = 'rgba(20,12,10,0.85)';
+      ctx.fillRect(tx - w / 2, ty - fs * 1.4, w, fs * 1.5);
+      ctx.fillStyle = '#ffb4a8';
+      ctx.fillText(g.result.reason, tx, ty);
     }
   }
 }

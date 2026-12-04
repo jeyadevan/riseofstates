@@ -2,8 +2,8 @@
  * Per-unit order logic: decides where each unit wants to go this tick and
  * sets its desired velocity. Runs in ascending id order.
  */
-import { ARRIVE_EPSILON } from '../config';
-import type { Unit, World } from '../world';
+import { ARRIVE_EPSILON, WORK_DISTANCE } from '../config';
+import { distToBuilding, type Unit, type World } from '../world';
 import { navigate, resetNav, unitRadius } from './movement';
 
 export function groupArriveRadius(groupSize: number): number {
@@ -67,6 +67,7 @@ export function updateBehaviors(world: World): void {
     u.vx = 0;
     u.vy = 0;
     const o = u.order;
+    if (o.type !== 'gather' && o.type !== 'construct') u.working = false;
     switch (o.type) {
       case 'idle':
         break;
@@ -77,8 +78,32 @@ export function updateBehaviors(world: World): void {
           u.arrivedGroup = o.group;
         }
         break;
+      case 'gather':
+      case 'construct':
+        stepWork(world, u, o.site, o.type === 'construct');
+        break;
       default:
         break;
     }
   }
+}
+
+/** Walk to a site and work it once within reach. */
+function stepWork(world: World, u: Unit, siteId: number, construct: boolean): void {
+  const b = world.entities.get(siteId);
+  if (!b || b.type !== 'building' || b.owner !== u.owner || (construct && b.progress >= 1)) {
+    u.working = false;
+    becomeIdle(world, u);
+    return;
+  }
+  const d = distToBuilding(b, u.x, u.y) - unitRadius(u);
+  if (d <= WORK_DISTANCE) {
+    u.working = true;
+    return;
+  }
+  u.working = false;
+  // Aim for the point on the footprint's edge nearest the unit.
+  const px = Math.min(b.tx + b.size + 0.6, Math.max(b.tx - 0.6, u.x));
+  const py = Math.min(b.ty + b.size + 0.6, Math.max(b.ty - 0.6, u.y));
+  navigate(world, u, px, py, false);
 }

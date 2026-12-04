@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GameController } from '../game/controller';
-import { spawnUnit } from '../sim/world';
+import { ResourceBar } from './ResourceBar';
+import { SelectionPanel } from './SelectionPanel';
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -16,9 +17,6 @@ export function App() {
         { name: 'Rival', nation: 'legion' },
       ],
     });
-    // Phase 2 sandbox: a test army to drive around.
-    const s = g.session.world.starts[0];
-    if (s) for (let i = 0; i < 60; i++) spawnUnit(g.session.world, 0, i % 3 === 0 ? 'heavy' : 'light', s.tx + 4 + (i % 10), s.ty + 6 + Math.floor(i / 10));
     g.start();
     setGame(g);
     return () => g.dispose();
@@ -27,16 +25,34 @@ export function App() {
   return (
     <div className="game-root">
       <canvas ref={canvasRef} className="game-canvas" />
-      {game && <Perf game={game} />}
+      {game && <Hud game={game} />}
     </div>
   );
 }
 
-function Perf({ game }: { game: GameController }) {
+function Hud({ game }: { game: GameController }) {
   const snap = useSyncExternalStore(game.subscribe, game.getSnapshot);
   return (
-    <div className="perf">
-      {snap.fps} FPS · {snap.tps} TPS · {snap.selection.length} selected
-    </div>
+    <>
+      <ResourceBar player={snap.player} />
+      <div className="bottom-left">
+        <SelectionPanel sel={snap.selection} game={game} />
+      </div>
+      <div className="messages" aria-live="polite">
+        {snap.messages.map((m) => (
+          <div key={m.id} className={`msg msg-${m.tone}`}>
+            {m.text}
+          </div>
+        ))}
+      </div>
+      {snap.placing && (
+        <div className="placing-hint">
+          Placing {snap.placing}. Click to place, Shift-click to place several, right-click or Esc to cancel.
+        </div>
+      )}
+      <div className="perf">
+        {snap.fps} fps, {snap.tps} tps
+      </div>
+    </>
   );
 }

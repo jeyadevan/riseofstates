@@ -3,6 +3,9 @@
  * Order of systems is fixed; every system iterates entities by ascending id.
  */
 import { applyCommand, type PlayerCommand } from './commands';
+import { countPop, updateConstruction, updateTraining } from './buildings/production';
+import { updateEconomy } from './economy/gather';
+import { updateBorders } from './territory/borders';
 import { updateBehaviors } from './units/behavior';
 import { integrateMovement } from './units/movement';
 import type { World } from './world';
@@ -19,6 +22,7 @@ export function rebuildSpatial(world: World): void {
 
 export function tick(world: World, commands: readonly PlayerCommand[]): void {
   world.events.length = 0;
+  updateBorders(world); // only does work if something marked them dirty
   for (const id of world.ids) {
     const e = world.entities.get(id);
     if (e && e.type === 'unit') {
@@ -26,11 +30,17 @@ export function tick(world: World, commands: readonly PlayerCommand[]): void {
       e.py = e.y;
     }
   }
+  countPop(world);
   for (const c of commands) applyCommand(world, c.player, c.cmd);
 
   rebuildSpatial(world);
   updateBehaviors(world);
   integrateMovement(world);
+  updateConstruction(world);
+  countPop(world);
+  updateTraining(world);
+  updateEconomy(world);
+  updateBorders(world);
 
   world.tick++;
 }

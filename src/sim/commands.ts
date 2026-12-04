@@ -1,14 +1,26 @@
 /**
  * Commands: the only way anything outside the sim changes the world.
- * The UI and the AI both go through `validateCommand` — the same validator.
+ * The UI and the AI both go through `validateCommand` — the same validator —
+ * and `applyCommand` re-validates at the tick that drains the queue.
  */
-import type { EntityId, PlayerId, Vec2 } from './types';
-import { getUnit, type Unit, type World } from './world';
+import { AGE_NAMES, BUILDING_DEFS, TRAIN_QUEUE_MAX, UNIT_DEFS } from './config';
+import { canAfford, missing, pay, refund } from './economy/resources';
+import { trains } from './buildings/kinds';
+import { checkPlacement } from './buildings/placement';
+import { popLimit, queuedCount } from './buildings/production';
+import type { BuildingKind, EntityId, PlayerId, TilePos, UnitKind, Vec2 } from './types';
+import { getBuilding, getUnit, placeBuilding, type Unit, type World } from './world';
 import { resetNav } from './units/movement';
 
 export type Command =
   | { kind: 'move'; units: EntityId[]; to: Vec2 }
-  | { kind: 'stop'; units: EntityId[] };
+  | { kind: 'stop'; units: EntityId[] }
+  | { kind: 'build'; workers: EntityId[]; building: BuildingKind; at: TilePos }
+  | { kind: 'gather'; units: EntityId[]; site: EntityId }
+  | { kind: 'construct'; units: EntityId[]; site: EntityId }
+  | { kind: 'train'; building: EntityId; unit: UnitKind }
+  | { kind: 'cancelTrain'; building: EntityId }
+  | { kind: 'rally'; building: EntityId; to: Vec2 };
 
 export interface PlayerCommand {
   player: PlayerId;
@@ -37,6 +49,10 @@ function inMap(world: World, p: Vec2): boolean {
   return Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.y >= 0 && p.x < world.map.width && p.y < world.map.height;
 }
 
+function citizensOnly(us: Unit[]): string | null {
+  return us.every((u) => u.kind === 'citizen') ? null : 'Only citizens can do that';
+}
+
 export function validateCommand(world: World, player: PlayerId, cmd: Command): Validation {
   const p = world.players[player];
   if (!p) return fail('No such player');
@@ -53,6 +69,66 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       const us = ownUnits(world, player, cmd.units);
       return typeof us === 'string' ? fail(us) : OK;
     }
+    case 'build': {
+      const us = ownUnits(world, player, cmd.workers);
+      if (typeof us === 'string') return fail(us);
+      const c = citizensOnly(us);
+      if (c) return fail(c);
+      if (!BUILDING_DEFS[cmd.building]) return fail('Unknown building');
+      if (!Number.isInteger(cmd.at.tx) || !Number.isInteger(cmd.at.ty)) return fail('Bad position');
+      const pl = checkPlacement(world, player, cmd.building, cmd.at.tx, cmd.at.ty);
+      if (!pl.ok) return pl;
+      const cost = BUILDING_DEFS[cmd.building].cost;
+      if (!canAfford(p, cost)) return fail(missing(p, cost));
+      return OK;
+    }
+    case 'gather':
+    case 'construct': {
+      const us = ownUnits(world, player, cmd.units);
+      if (typeof us === 'string') return fail(us);
+      const c = citizensOnly(us);
+      if (c) return fail(c);
+      const b = getBuilding(world, cmd.site);
+      if (!b || b.owner !== player) return fail('Not your building');
+      if (cmd.kind === 'gather' && !BUILDING_DEFS[b.kind].resource) return fail('Nothing to gather there');
+      if (cmd.kind === 'construct' && b.progress >= 1) return fail('Already built');
+      return OK;
+    }
+    case 'train': {
+      const b = getBuilding(world, cmd.building);
+      if (!b || b.owner !== player) return fail('Not your building');
+      if (b.progress < 1) return fail('Still under construction');
+      if (b.reduced) return fail('City is reduced');
+      const def = UNIT_DEFS[cmd.unit];
+      if (!def || !trains(b.kind, cmd.unit)) return fail(`${BUILDING_DEFS[b.kind].name} cannot train that`);
+      if (p.age < def.minAge) return fail(`Requires the ${AGE_NAMES[def.minAge]} Age`);
+      if (b.queue.length >= TRAIN_QUEUE_MAX) return fail('Queue is full');
+      if (p.pop + queuedCount(world, player) >= popLimit(world, player))
+        return fail('Population limit reached — research Military');
+      if (!canAfford(p, def.cost)) return fail(missing(p, def.cost));
+      return OK;
+    }
+    case 'cancelTrain': {
+      const b = getBuilding(world, cmd.building);
+      if (!b || b.owner !== player) return fail('Not your building');
+      return b.queue.length ? OK : fail('Nothing queued');
+    }
+    case 'rally': {
+      const b = getBuilding(world, cmd.building);
+      if (!b || b.owner !== player) return fail('Not your building');
+      return inMap(world, cmd.to) ? OK : fail('Outside the map');
+    }
+  }
+}
+
+function orderUnits(world: World, ids: EntityId[], set: (u: Unit) => void): void {
+  for (const id of ids) {
+    const u = getUnit(world, id);
+    if (!u) continue;
+    u.target = 0;
+    u.working = false;
+    set(u);
+    resetNav(world, u);
   }
 }
 
@@ -64,29 +140,62 @@ export function applyCommand(world: World, player: PlayerId, cmd: Command): Vali
     world.events.push({ kind: 'reject', player, reason: v.reason });
     return v;
   }
+  const p = world.players[player];
+  if (!p) return v;
   switch (cmd.kind) {
     case 'move': {
       const group = world.nextGroup++;
-      for (const id of cmd.units) {
-        const u = getUnit(world, id);
-        if (!u) continue;
+      orderUnits(world, cmd.units, (u) => {
         u.order = { type: 'move', x: cmd.to.x, y: cmd.to.y, group, groupSize: cmd.units.length };
-        u.target = 0;
-        u.working = false;
-        resetNav(world, u);
+      });
+      break;
+    }
+    case 'stop':
+      orderUnits(world, cmd.units, (u) => {
+        u.order = { type: 'idle' };
+        u.homeX = u.x;
+        u.homeY = u.y;
+      });
+      break;
+    case 'build': {
+      pay(p, BUILDING_DEFS[cmd.building].cost);
+      const b = placeBuilding(world, player, cmd.building, cmd.at.tx, cmd.at.ty, false);
+      orderUnits(world, cmd.workers, (u) => {
+        u.order = { type: 'construct', site: b.id };
+      });
+      break;
+    }
+    case 'gather':
+      orderUnits(world, cmd.units, (u) => {
+        u.order = { type: 'gather', site: cmd.site };
+      });
+      break;
+    case 'construct':
+      orderUnits(world, cmd.units, (u) => {
+        u.order = { type: 'construct', site: cmd.site };
+      });
+      break;
+    case 'train': {
+      const b = getBuilding(world, cmd.building);
+      if (!b) break;
+      pay(p, UNIT_DEFS[cmd.unit].cost);
+      b.queue.push(cmd.unit);
+      break;
+    }
+    case 'cancelTrain': {
+      const b = getBuilding(world, cmd.building);
+      const last = b?.queue.pop();
+      if (b && last) {
+        refund(p, UNIT_DEFS[last].cost);
+        if (b.queue.length === 0) b.trainElapsed = 0;
       }
       break;
     }
-    case 'stop': {
-      for (const id of cmd.units) {
-        const u = getUnit(world, id);
-        if (!u) continue;
-        u.order = { type: 'idle' };
-        u.target = 0;
-        u.working = false;
-        u.homeX = u.x;
-        u.homeY = u.y;
-        resetNav(world, u);
+    case 'rally': {
+      const b = getBuilding(world, cmd.building);
+      if (b) {
+        b.rallyX = cmd.to.x;
+        b.rallyY = cmd.to.y;
       }
       break;
     }
