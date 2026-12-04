@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GameController } from '../game/controller';
+import { ResearchPanel } from './ResearchPanel';
 import { ResourceBar } from './ResourceBar';
 import { SelectionPanel } from './SelectionPanel';
 
@@ -34,7 +35,8 @@ function Hud({ game }: { game: GameController }) {
   const snap = useSyncExternalStore(game.subscribe, game.getSnapshot);
   return (
     <>
-      <ResourceBar player={snap.player} />
+      <ResourceBar player={snap.player} onLibrary={() => game.toggleResearch()} researchReady={snap.research.advanceOk} />
+      {snap.researchOpen && <ResearchPanel r={snap.research} game={game} />}
       <div className="bottom-left">
         <SelectionPanel sel={snap.selection} game={game} />
       </div>

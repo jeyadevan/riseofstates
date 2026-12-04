@@ -45,7 +45,7 @@ function ResourceCell({ r }: { r: HudResource }) {
   );
 }
 
-export function ResourceBar({ player }: { player: HudPlayer }) {
+export function ResourceBar({ player, onLibrary, researchReady }: { player: HudPlayer; onLibrary?: () => void; researchReady?: boolean }) {
   const popFull = player.pop >= player.popLimit;
   return (
     <header className="resource-bar">
@@ -59,6 +59,11 @@ export function ResourceBar({ player }: { player: HudPlayer }) {
         ))}
       </div>
       <div className="civic-stats">
+        {onLibrary && (
+          <button className={`library-btn${researchReady ? ' ready' : ''}`} onClick={onLibrary} title="Open the Library (Tab)">
+            Library <kbd>Tab</kbd>
+          </button>
+        )}
         <div className={`stat${popFull ? ' full' : ''}`} title="Population / limit (raise with Military research)">
           <span className="stat-label">Population</span>
           <span className="stat-value">

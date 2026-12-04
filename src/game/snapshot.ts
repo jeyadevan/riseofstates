@@ -2,14 +2,16 @@
  * The HUD snapshot: a plain, throttled (10 Hz) copy of what React needs.
  * React never reads the sim directly in a render pass.
  */
-import { AGE_NAMES, BUILDING_DEFS, UNIT_DEFS } from '../sim/config';
+import { AGE_NAMES, AGE_TECHS_REQUIRED, BUILDING_DEFS, TRACKS, UNIT_DEFS } from '../sim/config';
+import { ageAdvanceCost, ageBlocker, agesBehind, techCount } from '../sim/tech/ages';
+import { maxLevelForAge, researchBlocker, researchCost, TRACK_INFO } from '../sim/tech/tracks';
 import type { Command } from '../sim/commands';
 import { validateCommand } from '../sim/commands';
 import { BUILD_MENU } from '../sim/buildings/kinds';
 import { popLimit } from '../sim/buildings/production';
 import { cityLimit } from '../sim/territory/borders';
 import { unitName } from '../sim/units/kinds';
-import type { BuildingKind, Cost, EntityId, ResourceKind, UnitKind } from '../sim/types';
+import type { BuildingKind, Cost, EntityId, ResourceKind, TrackKind, UnitKind } from '../sim/types';
 import { RESOURCES } from '../sim/types';
 import { citiesOf, type World } from '../sim/world';
 
@@ -88,6 +90,8 @@ export interface Snapshot {
   selection: HudSelection;
   messages: HudMessage[];
   placing: BuildingKind | null;
+  research: HudResearch;
+  researchOpen: boolean;
 }
 
 export const BUILD_HOTKEYS: Record<BuildingKind, string> = {
@@ -202,4 +206,60 @@ function describeOrder(type: string, working: boolean): string {
     default:
       return 'Idle';
   }
+}
+
+// ── Research ────────────────────────────────────────────────────────────────
+
+export interface HudTrack {
+  key: TrackKind;
+  name: string;
+  effect: string;
+  level: number;
+  maxForAge: number;
+  cost: Cost | null;
+  ok: boolean;
+  reason: string;
+}
+
+export interface HudResearch {
+  tracks: HudTrack[];
+  age: number;
+  nextAge: string | null;
+  techs: number;
+  techsNeeded: number;
+  advanceCost: Cost | null;
+  advanceOk: boolean;
+  advanceReason: string;
+  catchUp: 0 | 1 | 2;
+}
+
+export function hudResearch(world: World, id: number): HudResearch {
+  const p = world.players[id];
+  if (!p) throw new Error('no player');
+  const next = p.age < 3 ? p.age + 1 : null;
+  const advanceReason = ageBlocker(world, p);
+  const behind = agesBehind(world, p);
+  return {
+    tracks: TRACKS.map((t) => {
+      const reason = researchBlocker(world, p, t);
+      return {
+        key: t,
+        name: TRACK_INFO[t].name,
+        effect: TRACK_INFO[t].effect,
+        level: p.research[t],
+        maxForAge: maxLevelForAge(p.age),
+        cost: researchCost(p, t),
+        ok: reason === null,
+        reason: reason ?? '',
+      };
+    }),
+    age: p.age,
+    nextAge: next === null ? null : AGE_NAMES[next] ?? null,
+    techs: techCount(p.research),
+    techsNeeded: next === null ? 0 : AGE_TECHS_REQUIRED[next] ?? 0,
+    advanceCost: ageAdvanceCost(world, p),
+    advanceOk: advanceReason === null,
+    advanceReason: advanceReason ?? '',
+    catchUp: behind >= 2 ? 2 : behind >= 1 ? 1 : 0,
+  };
 }

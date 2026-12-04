@@ -7,14 +7,14 @@ import { BUILDING_DEFS, MAX_TICKS_PER_FRAME, MAX_ZOOM, MIN_ZOOM, TICK_MS, TILE_P
 import type { Command } from '../sim/commands';
 import { checkPlacement, type PlacementResult } from '../sim/buildings/placement';
 import { Session } from '../sim/session';
-import type { BuildingKind, EntityId, UnitKind } from '../sim/types';
+import type { BuildingKind, EntityId, TrackKind, UnitKind } from '../sim/types';
 import { BUILD_MENU } from '../sim/buildings/kinds';
 import { buildingCenter, type World, type WorldSetup } from '../sim/world';
 import { Camera } from '../render/camera';
 import { Renderer } from '../render/canvas';
 import { FixedStepLoop, RateCounter } from './loop';
 import { pickAt, pruneSelection, unitsInRect } from './selection';
-import { BUILD_HOTKEYS, hudPlayer, hudSelection, TRAIN_HOTKEYS, type HudMessage, type Snapshot } from './snapshot';
+import { BUILD_HOTKEYS, hudPlayer, hudResearch, hudSelection, TRAIN_HOTKEYS, type HudMessage, type Snapshot } from './snapshot';
 
 type Listener = () => void;
 
@@ -31,6 +31,7 @@ export class GameController {
   readonly localPlayer = 0;
   readonly selection = new Set<EntityId>();
   placing: BuildingKind | null = null;
+  researchOpen = false;
   private renderer: Renderer;
   private loop: FixedStepLoop;
   private fps = new RateCounter();
@@ -109,6 +110,19 @@ export class GameController {
   beginPlacement(kind: BuildingKind): void {
     if (this.selectedCitizens().length === 0) return;
     this.placing = kind;
+  }
+
+  toggleResearch(): void {
+    this.researchOpen = !this.researchOpen;
+    this.lastSnapshot = 0;
+  }
+
+  research(track: TrackKind): void {
+    this.issue({ kind: 'research', track });
+  }
+
+  advanceAge(): void {
+    this.issue({ kind: 'advanceAge' });
   }
 
   cancelPlacement(): void {
@@ -194,6 +208,8 @@ export class GameController {
       selection: hudSelection(this.world, this.localPlayer, [...this.selection]),
       messages: [...this.messages],
       placing: this.placing,
+      research: hudResearch(this.world, this.localPlayer),
+      researchOpen: this.researchOpen,
     };
   }
 
@@ -277,6 +293,11 @@ export class GameController {
     if (k === 'Escape') {
       if (this.placing) this.placing = null;
       else this.selection.clear();
+      return;
+    }
+    if (k === 'Tab') {
+      e.preventDefault();
+      this.toggleResearch();
       return;
     }
     if (k === 'H') {

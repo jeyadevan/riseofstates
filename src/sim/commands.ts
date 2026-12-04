@@ -8,9 +8,11 @@ import { canAfford, missing, pay, refund } from './economy/resources';
 import { trains } from './buildings/kinds';
 import { checkPlacement } from './buildings/placement';
 import { popLimit, queuedCount } from './buildings/production';
-import type { BuildingKind, EntityId, PlayerId, TilePos, UnitKind, Vec2 } from './types';
+import type { BuildingKind, EntityId, PlayerId, TilePos, TrackKind, UnitKind, Vec2 } from './types';
 import { getBuilding, getUnit, placeBuilding, type Unit, type World } from './world';
 import { resetNav } from './units/movement';
+import { advanceAge, ageBlocker } from './tech/ages';
+import { applyResearch, researchBlocker } from './tech/tracks';
 
 export type Command =
   | { kind: 'move'; units: EntityId[]; to: Vec2 }
@@ -20,7 +22,9 @@ export type Command =
   | { kind: 'construct'; units: EntityId[]; site: EntityId }
   | { kind: 'train'; building: EntityId; unit: UnitKind }
   | { kind: 'cancelTrain'; building: EntityId }
-  | { kind: 'rally'; building: EntityId; to: Vec2 };
+  | { kind: 'rally'; building: EntityId; to: Vec2 }
+  | { kind: 'research'; track: TrackKind }
+  | { kind: 'advanceAge' };
 
 export interface PlayerCommand {
   player: PlayerId;
@@ -118,6 +122,14 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       if (!b || b.owner !== player) return fail('Not your building');
       return inMap(world, cmd.to) ? OK : fail('Outside the map');
     }
+    case 'research': {
+      const why = researchBlocker(world, p, cmd.track);
+      return why ? fail(why) : OK;
+    }
+    case 'advanceAge': {
+      const why = ageBlocker(world, p);
+      return why ? fail(why) : OK;
+    }
   }
 }
 
@@ -199,6 +211,12 @@ export function applyCommand(world: World, player: PlayerId, cmd: Command): Vali
       }
       break;
     }
+    case 'research':
+      applyResearch(world, p, cmd.track);
+      break;
+    case 'advanceAge':
+      advanceAge(world, p);
+      break;
   }
   return v;
 }
