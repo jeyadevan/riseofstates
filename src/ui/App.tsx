@@ -17,7 +17,7 @@ export function App() {
         { name: 'You', nation: 'traders' },
         { name: 'Rival', nation: 'legion' },
       ],
-    });
+    }, new URLSearchParams(window.location.search).get('demo'));
     g.start();
     setGame(g);
     return () => g.dispose();

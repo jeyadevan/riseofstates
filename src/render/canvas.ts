@@ -10,6 +10,7 @@ import type { Camera } from './camera';
 import { BordersLayer } from './layers/borders';
 import { EffectsLayer } from './layers/effects';
 import { drawEntities, type ViewBounds } from './layers/entities';
+import { drawAttritionMarks, drawCaptureRings, drawSupplyRadius } from './layers/overlays';
 import { TerrainLayer } from './layers/terrain';
 
 export interface ViewState {
@@ -51,7 +52,10 @@ export class Renderer {
     const tl = cam.screenToWorld(0, 0);
     const br = cam.screenToWorld(cam.viewW, cam.viewH);
     const bounds: ViewBounds = { x0: tl.x / tile, y0: tl.y / tile, x1: br.x / tile, y1: br.y / tile };
+    drawSupplyRadius(ctx, this.world, alpha, tile, bounds, view.localPlayer, view.selection, cam.zoom);
+    drawCaptureRings(ctx, this.world, tile, cam.zoom);
     drawEntities(ctx, this.world, alpha, tile, bounds, view.selection, cam.zoom);
+    drawAttritionMarks(ctx, this.world, alpha, tile, bounds, view.localPlayer, now);
     this.effects.draw(ctx, tile, now, cam.zoom);
     if (view.ghost) this.drawGhost(ctx, view.ghost);
 

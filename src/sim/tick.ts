@@ -10,6 +10,7 @@ import { updateBorders } from './territory/borders';
 import { updateBehaviors } from './units/behavior';
 import { integrateMovement } from './units/movement';
 import { resolveDeaths, updateCombat } from './units/combat';
+import { updateAttrition } from './territory/attrition';
 import type { World } from './world';
 
 export function rebuildSpatial(world: World): void {
@@ -39,6 +40,7 @@ export function tick(world: World, commands: readonly PlayerCommand[]): void {
   updateBehaviors(world);
   integrateMovement(world);
   updateCombat(world);
+  updateAttrition(world);
   resolveDeaths(world);
   updateConstruction(world);
   countPop(world);

@@ -13,6 +13,7 @@ import { buildingCenter, type World, type WorldSetup } from '../sim/world';
 import { Camera } from '../render/camera';
 import { Renderer } from '../render/canvas';
 import { FixedStepLoop, RateCounter } from './loop';
+import { applyDemo } from './scenarios';
 import { pickAt, pruneSelection, unitsInRect } from './selection';
 import { BUILD_HOTKEYS, hudPlayer, hudResearch, hudSelection, TRAIN_HOTKEYS, type HudMessage, type Snapshot } from './snapshot';
 
@@ -55,6 +56,7 @@ export class GameController {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     setup: WorldSetup,
+    demo: string | null = null,
   ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D unavailable');
@@ -67,6 +69,10 @@ export class GameController {
     this.snapshot = this.buildSnapshot(0);
     this.resize();
     this.focusHome();
+    if (demo) {
+      const at = applyDemo(this.session.world, demo);
+      if (at) this.camera.centerOn(at.x * TILE_PX, at.y * TILE_PX);
+    }
     this.bindInput();
   }
 
