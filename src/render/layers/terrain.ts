@@ -7,7 +7,7 @@ import { T_FOREST, T_GRASS, T_HILLS, T_MOUNTAIN, T_WATER, type TileMap } from '.
 
 const BAKE_PX = 16; // pixels per tile in the baked image
 
-const BASE: Record<number, string> = {
+export const TERRAIN_COLORS: Record<number, string> = {
   [T_GRASS]: '#5f7d3c',
   [T_FOREST]: '#3e6430',
   [T_HILLS]: '#8c7c55',
@@ -40,7 +40,7 @@ export class TerrainLayer {
       for (let x = 0; x < width; x++) {
         const t = terrain[y * width + x] as number;
         const n = hash2(x, y);
-        ctx.fillStyle = BASE[t] ?? '#000';
+        ctx.fillStyle = TERRAIN_COLORS[t] ?? '#000';
         ctx.fillRect(x * p, y * p, p, p);
         // subtle per-tile value noise so large areas don't look flat
         ctx.fillStyle = n > 0.5 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.022)';

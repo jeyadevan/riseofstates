@@ -101,6 +101,9 @@ export interface Snapshot {
   research: HudResearch;
   researchOpen: boolean;
   victory: HudVictory;
+  /** Match time in seconds. */
+  clock: number;
+  menuOpen: boolean;
 }
 
 export const BUILD_HOTKEYS: Record<BuildingKind, string> = {

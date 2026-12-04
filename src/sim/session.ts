@@ -17,13 +17,24 @@ export interface LoggedCommand {
 }
 
 export class Session {
-  readonly log: LoggedCommand[] = [];
-  private pending: LoggedCommand[] = [];
+  readonly log: LoggedCommand[];
+  private pending: LoggedCommand[];
 
+  /** A fresh match, or (with world, log and pending) one restored from a save. */
   constructor(
     readonly setup: WorldSetup,
     readonly world: World = createWorld(setup),
-  ) {}
+    log: LoggedCommand[] = [],
+    pending: LoggedCommand[] = [],
+  ) {
+    this.log = log;
+    this.pending = pending;
+  }
+
+  /** Commands issued since the last tick (they apply at the next one). */
+  get pendingCommands(): readonly LoggedCommand[] {
+    return this.pending;
+  }
 
   /** Validate now; queue for the next tick if valid. */
   issue(player: PlayerId, cmd: Command): Validation {
@@ -53,11 +64,16 @@ export class Session {
   }
 }
 
-/** Rebuild a world by replaying a command log from the setup. */
+/**
+ * Rebuild a world by replaying a command log from the setup. AI players still
+ * think each tick, so their memory matches the original, but their commands
+ * come from the log rather than being issued again.
+ */
 export function replay(setup: WorldSetup, log: readonly LoggedCommand[], toTick: number): World {
   const world = createWorld(setup);
   let k = 0;
   while (world.tick < toTick) {
+    for (const p of world.players) if (p.ai) runAi(world, p.id, (cmd) => validateCommand(world, p.id, cmd));
     const batch = [];
     while (k < log.length && (log[k] as LoggedCommand).tick === world.tick) batch.push(log[k++] as LoggedCommand);
     tick(world, batch);

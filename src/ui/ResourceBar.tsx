@@ -45,7 +45,17 @@ function ResourceCell({ r }: { r: HudResource }) {
   );
 }
 
-export function ResourceBar({ player, onLibrary, researchReady }: { player: HudPlayer; onLibrary?: () => void; researchReady?: boolean }) {
+export function ResourceBar({
+  player,
+  onLibrary,
+  researchReady,
+  onMenu,
+}: {
+  player: HudPlayer;
+  onLibrary?: () => void;
+  researchReady?: boolean;
+  onMenu?: () => void;
+}) {
   const popFull = player.pop >= player.popLimit;
   return (
     <header className="resource-bar">
@@ -80,6 +90,11 @@ export function ResourceBar({ player, onLibrary, researchReady }: { player: HudP
           <span className="stat-label">Territory</span>
           <span className="stat-value">{player.territoryPct.toFixed(1)}%</span>
         </div>
+        {onMenu && (
+          <button className="library-btn" onClick={onMenu} title="Pause, save or load (F10)">
+            Menu <kbd>F10</kbd>
+          </button>
+        )}
       </div>
     </header>
   );

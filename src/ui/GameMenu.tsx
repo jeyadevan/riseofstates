@@ -1,0 +1,98 @@
+import { useRef, useState } from 'react';
+import type { GameController } from '../game/controller';
+import type { Snapshot } from '../game/snapshot';
+import { loadGame } from '../sim/save';
+import type { Session } from '../sim/session';
+import { nationName } from './ResourceBar';
+import { describeSave, downloadText, matchClock, readSave, readSaveMeta, writeSave } from './storage';
+
+/** The pause menu: the match stops while it is open. */
+export function GameMenu({
+  game,
+  snap,
+  onLoad,
+  onQuit,
+}: {
+  game: GameController;
+  snap: Snapshot;
+  onLoad: (s: Session) => void;
+  onQuit: () => void;
+}) {
+  const [status, setStatus] = useState<{ text: string; tone: 'info' | 'warn' } | null>(null);
+  const [meta, setMeta] = useState(readSaveMeta);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const save = () => {
+    try {
+      const m = { clock: snap.clock, ageName: snap.player.ageName, nation: nationName(snap.player.nation), savedAt: new Date().toISOString() };
+      writeSave(game.saveText(), m);
+      setMeta(m);
+      setStatus({ text: `Saved at ${matchClock(snap.clock)}.`, tone: 'info' });
+    } catch (e) {
+      setStatus({ text: (e as Error).message, tone: 'warn' });
+    }
+  };
+
+  const load = (text: string | null) => {
+    if (!text) {
+      setStatus({ text: 'There is no saved game in this browser yet.', tone: 'warn' });
+      return;
+    }
+    try {
+      onLoad(loadGame(text));
+    } catch (e) {
+      setStatus({ text: (e as Error).message, tone: 'warn' });
+    }
+  };
+
+  const openFile = async (file: File | undefined) => {
+    if (file) load(await file.text());
+  };
+
+  return (
+    <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+      <div className="menu-card">
+        <h1 id="menu-title">Paused</h1>
+        <p className="menu-sub">{matchClock(snap.clock)} into the match</p>
+        <button className="primary menu-wide" onClick={() => game.setMenuOpen(false)} autoFocus>
+          Resume
+        </button>
+        <div className="menu-group">
+          <button className="cmd menu-wide" onClick={save}>
+            Save game
+          </button>
+          <button className="cmd menu-wide" onClick={() => load(readSave())} disabled={!meta}>
+            Load saved game
+          </button>
+          {meta && <p className="menu-note">Saved game: {describeSave(meta)}</p>}
+        </div>
+        <div className="menu-group">
+          <button className="cmd menu-wide" onClick={() => downloadText(`rise-of-states-${matchClock(snap.clock).replace(/:/g, '-')}.json`, game.saveText())}>
+            Download save file
+          </button>
+          <button className="cmd menu-wide" onClick={() => fileRef.current?.click()}>
+            Open save file
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              void openFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+        </div>
+        <button className="link menu-quit" onClick={onQuit}>
+          Quit to the start screen
+        </button>
+        {status && (
+          <p className={`menu-status ${status.tone === 'warn' ? 'warn-text' : ''}`} role="status">
+            {status.text}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

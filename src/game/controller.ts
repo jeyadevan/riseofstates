@@ -3,15 +3,17 @@
  * and input together. React only talks to it through `subscribe`/`getSnapshot`
  * (a 10 Hz HUD snapshot) and the intent methods.
  */
-import { BUILDING_DEFS, MAX_TICKS_PER_FRAME, MAX_ZOOM, MIN_ZOOM, TICK_MS, TILE_PX } from '../sim/config';
+import { BUILDING_DEFS, MAX_TICKS_PER_FRAME, MAX_ZOOM, MIN_ZOOM, TICK_RATE, TICK_MS, TILE_PX } from '../sim/config';
 import type { Command } from '../sim/commands';
 import { checkPlacement, type PlacementResult } from '../sim/buildings/placement';
+import { saveGame } from '../sim/save';
 import { Session } from '../sim/session';
 import type { BuildingKind, EntityId, TrackKind, UnitKind } from '../sim/types';
 import { BUILD_MENU } from '../sim/buildings/kinds';
 import { buildingCenter, type World, type WorldSetup } from '../sim/world';
 import { Camera } from '../render/camera';
 import { Renderer } from '../render/canvas';
+import { MinimapRenderer } from '../render/minimap';
 import { FixedStepLoop, RateCounter } from './loop';
 import { applyDemo } from './scenarios';
 import { pickAt, pruneSelection, unitsInRect } from './selection';
@@ -35,6 +37,9 @@ export class GameController {
   researchOpen = false;
   /** Next left click issues an attack-move. */
   attackMoveArmed = false;
+  /** The game menu is open; the match is paused while it is. */
+  menuOpen = false;
+  private minimap: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; size: number; renderer: MinimapRenderer; last: number } | null = null;
   private renderer: Renderer;
   private loop: FixedStepLoop;
   private fps = new RateCounter();
@@ -55,13 +60,13 @@ export class GameController {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    setup: WorldSetup,
+    start: WorldSetup | Session,
     demo: string | null = null,
   ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D unavailable');
     this.ctx = ctx;
-    this.session = new Session(setup);
+    this.session = start instanceof Session ? start : new Session(start);
     const { map } = this.session.world;
     this.camera = new Camera(map.width * TILE_PX, map.height * TILE_PX, MIN_ZOOM, MAX_ZOOM);
     this.renderer = new Renderer(this.session.world, this.camera);
@@ -112,6 +117,72 @@ export class GameController {
     if (last && last.text === text && this.now - last.at < 1500) return;
     this.messages.push({ id: this.nextMessageId++, text, tone, at: this.now });
     if (this.messages.length > 5) this.messages.shift();
+  }
+
+  // ── Menu, pause, save ────────────────────────────────────────────────────
+  setMenuOpen(open: boolean): void {
+    if (this.menuOpen && !open) this.loop.resetClock(); // no catch-up burst for the paused time
+    this.menuOpen = open;
+    if (open) {
+      this.placing = null;
+      this.attackMoveArmed = false;
+      this.box = null;
+    }
+    this.publish();
+  }
+
+  /** The whole match as save-file text. */
+  saveText(): string {
+    return saveGame(this.session);
+  }
+
+  // ── Minimap ───────────────────────────────────────────────────────────────
+  /** Draw the minimap into `canvas` (CSS size `size`) and let it steer the camera and units. */
+  attachMinimap(canvas: HTMLCanvasElement, size: number): () => void {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return () => undefined;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const renderer = new MinimapRenderer(this.world);
+    this.minimap = { canvas, ctx, size, renderer, last: -Infinity };
+    let dragging = false;
+    const at = (e: MouseEvent) => {
+      const r = canvas.getBoundingClientRect();
+      return renderer.toTile(e.clientX - r.left, e.clientY - r.top, size);
+    };
+    const look = (e: MouseEvent) => {
+      const t = at(e);
+      this.camera.centerOn(t.x * TILE_PX, t.y * TILE_PX);
+    };
+    const down = (e: MouseEvent) => {
+      e.preventDefault();
+      if (this.menuOpen) return;
+      if (e.button === 0) {
+        dragging = true;
+        look(e);
+      } else if (e.button === 2) {
+        const units = this.ownSelectedUnits();
+        if (units.length) this.issue({ kind: e.shiftKey ? 'attackMove' : 'move', units, to: at(e) });
+      }
+    };
+    const move = (e: MouseEvent) => {
+      if (dragging) look(e);
+    };
+    const up = () => (dragging = false);
+    const menu = (e: MouseEvent) => e.preventDefault();
+    canvas.addEventListener('mousedown', down);
+    canvas.addEventListener('contextmenu', menu);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    return () => {
+      canvas.removeEventListener('mousedown', down);
+      canvas.removeEventListener('contextmenu', menu);
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      if (this.minimap?.canvas === canvas) this.minimap = null;
+    };
   }
 
   // ── Intents (HUD buttons call these) ─────────────────────────────────────
@@ -213,7 +284,7 @@ export class GameController {
 
   private frame(now: number): void {
     this.now = now;
-    const ran = this.loop.frame(now);
+    const ran = this.menuOpen ? 0 : this.loop.frame(now);
     this.tps.mark(now, ran);
     this.fps.mark(now);
     const pan = 14;
@@ -230,11 +301,20 @@ export class GameController {
       box: this.box,
       ghost: this.currentGhost(),
     }, now);
+    const mm = this.minimap;
+    if (mm && now - mm.last >= 66) {
+      mm.last = now;
+      mm.renderer.draw(mm.ctx, mm.size, this.camera, this.localPlayer);
+    }
     if (now - this.lastSnapshot >= 100) {
       this.lastSnapshot = now;
-      this.snapshot = this.buildSnapshot(now);
-      for (const l of this.listeners) l();
+      this.publish();
     }
+  }
+
+  private publish(): void {
+    this.snapshot = this.buildSnapshot(this.now);
+    for (const l of this.listeners) l();
   }
 
   private currentGhost(): Ghost | null {
@@ -259,6 +339,8 @@ export class GameController {
       research: hudResearch(this.world, this.localPlayer),
       researchOpen: this.researchOpen,
       victory: hudVictory(this.world, this.localPlayer),
+      clock: this.world.tick / TICK_RATE,
+      menuOpen: this.menuOpen,
     };
   }
 
@@ -344,6 +426,15 @@ export class GameController {
 
   private onKey(e: KeyboardEvent): void {
     const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    if (k === 'F10') {
+      e.preventDefault();
+      this.setMenuOpen(!this.menuOpen);
+      return;
+    }
+    if (this.menuOpen) {
+      if (k === 'Escape') this.setMenuOpen(false);
+      return;
+    }
     if (k === 'Escape') {
       this.attackMoveArmed = false;
       if (this.placing) this.placing = null;
