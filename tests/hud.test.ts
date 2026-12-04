@@ -31,3 +31,25 @@ describe('resource bar', () => {
     expect((html.match(/class="rate-cap"/g) ?? []).length).toBe(4);
   });
 });
+
+describe('territorial countdown', () => {
+  it('is shown to every player while someone holds 70%, and the game-over screen names the result', async () => {
+    const { hudVictory } = await import('../src/game/snapshot');
+    const { GameOver, TerritoryCountdown } = await import('../src/ui/VictoryUi');
+    const world = emptyWorld(flatMap(24, 24), undefined, false);
+    placeBuilding(world, 0, 'city', 10, 10, true);
+    spawnUnit(world, 1, 'citizen', 1.5, 22.5);
+    const s = new Session({ seed: 1, players: [] }, world);
+    s.run(20 * 30);
+    const mine = renderToStaticMarkup(createElement(TerritoryCountdown, { v: hudVictory(world, 0) }));
+    const theirs = renderToStaticMarkup(createElement(TerritoryCountdown, { v: hudVictory(world, 1) }));
+    expect(mine).toContain('2:30');
+    expect(mine).toContain('You hold');
+    expect(theirs).toContain('2:30');
+    expect(theirs).toContain('P0 holds');
+    s.run(20 * 151);
+    const over = renderToStaticMarkup(createElement(GameOver, { v: hudVictory(world, 1), onRestart: () => {} }));
+    expect(over).toContain('Defeat');
+    expect(over).toContain('seventy percent');
+  });
+});

@@ -21,12 +21,13 @@ export function paint(map: GeneratedMap, x0: number, y0: number, x1: number, y1:
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) map.terrain[y * map.width + x] = t;
 }
 
-/** Empty two-player world on a custom map (no starting entities). */
-export function emptyWorld(map: GeneratedMap = flatMap(), nations: NationKind[] = ['traders', 'builders']): World {
+/** Empty two-player world on a custom map (no starting entities). Sandbox unless told otherwise. */
+export function emptyWorld(map: GeneratedMap = flatMap(), nations: NationKind[] = ['traders', 'builders'], sandbox = true): World {
   return createWorld({
     seed: 1,
     map,
     empty: true,
+    sandbox,
     players: nations.map((nation, i) => ({ name: `P${i}`, nation })),
   });
 }

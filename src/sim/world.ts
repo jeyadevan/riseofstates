@@ -153,6 +153,8 @@ export interface WorldSetup {
   map?: GeneratedMap;
   /** Skip the standard starting city and citizens (tests). */
   empty?: boolean;
+  /** Sandbox: no victory or elimination checks (system tests, demos). */
+  sandbox?: boolean;
 }
 
 // ── Events (transient, for the renderer / HUD) ─────────────────────────────
@@ -192,6 +194,8 @@ export interface World {
   nextGroup: number;
   players: Player[];
   victory: Victory;
+  /** No victory or elimination checks. */
+  sandbox: boolean;
   /** Per-AI-player plain-data state (owned by sim/ai). */
   ai: unknown[];
   // ── derived ──
@@ -262,6 +266,7 @@ export function makeWorld(seed: number, map: TileMap, starts: TilePos[], players
     nextGroup: 1,
     players,
     victory: { winner: -1, reason: '', territorialHolder: -1, territorialTime: 0 },
+    sandbox: false,
     ai: players.map(() => null),
     buildingAt: new Int32Array(n),
     passable: new Uint8Array(n),
@@ -287,6 +292,7 @@ export function createWorld(setup: WorldSetup): World {
   const gen = setup.map ?? generateMap(setup.seed);
   const players = setup.players.map((p, i) => makePlayer(i, p));
   const world = makeWorld(setup.seed, gen, gen.starts.map((s) => ({ ...s })), players);
+  world.sandbox = setup.sandbox ?? false;
   if (!setup.empty) {
     players.forEach((p, i) => {
       const s = gen.starts[i];

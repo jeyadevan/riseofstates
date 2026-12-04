@@ -131,3 +131,15 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 .unit-commands { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .cmd { padding: 4px 9px; background: var(--ink-2); border: 1px solid var(--ink-line); border-radius: 3px; cursor: pointer; font-family: var(--serif); }
 .cmd:hover { border-color: var(--brass); }
+
+/* ── Victory ──────────────────────────────────────────────── */
+.countdown { position: absolute; top: 82px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: rgba(27,35,48,0.95); border: 1px solid var(--brass); border-radius: 4px; pointer-events: none; max-width: 640px; }
+.countdown.theirs { border-color: var(--madder); }
+.countdown-clock { font-family: var(--serif); font-size: 26px; font-variant-numeric: tabular-nums; color: var(--brass); }
+.countdown.theirs .countdown-clock { color: var(--madder); }
+.gameover { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(10,13,18,0.66); }
+.gameover-card { min-width: 360px; padding: 28px 34px; text-align: center; background: var(--ink); border: 1px solid var(--brass); border-radius: 4px; }
+.gameover h1 { margin: 0 0 8px; font-family: var(--serif); font-weight: 600; font-size: 44px; letter-spacing: 0.02em; }
+.gameover p { margin: 0 0 20px; color: var(--parchment-dim); }
+.primary { padding: 9px 22px; font-family: var(--serif); font-size: 16px; color: var(--ink); background: var(--brass); border: none; border-radius: 3px; cursor: pointer; }
+.primary:hover { background: #d8b56a; }

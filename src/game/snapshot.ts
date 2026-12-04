@@ -10,6 +10,7 @@ import { validateCommand } from '../sim/commands';
 import { BUILD_MENU } from '../sim/buildings/kinds';
 import { garrisonCapacity } from '../sim/buildings/cities';
 import { canFight } from '../sim/units/combat';
+import { territorialTimeLeft, territoryFraction } from '../sim/victory';
 import { popLimit } from '../sim/buildings/production';
 import { cityLimit } from '../sim/territory/borders';
 import { unitName } from '../sim/units/kinds';
@@ -99,6 +100,7 @@ export interface Snapshot {
   attackMoveArmed: boolean;
   research: HudResearch;
   researchOpen: boolean;
+  victory: HudVictory;
 }
 
 export const BUILD_HOTKEYS: Record<BuildingKind, string> = {
@@ -282,4 +284,35 @@ export function garrisonCount(world: World, city: EntityId): number {
     if (u && u.type === 'unit' && u.garrisonedIn === city) n++;
   }
   return n;
+}
+
+// ── Victory ─────────────────────────────────────────────────────────────────
+
+export interface HudVictory {
+  winner: number;
+  reason: '' | 'conquest' | 'territorial';
+  youWon: boolean;
+  winnerName: string;
+  holder: number;
+  holderName: string;
+  holderIsYou: boolean;
+  holderPct: number;
+  timeLeft: number;
+}
+
+export function hudVictory(world: World, local: number): HudVictory {
+  const v = world.victory;
+  const holder = world.players[v.territorialHolder];
+  const winner = world.players[v.winner];
+  return {
+    winner: v.winner,
+    reason: v.reason,
+    youWon: v.winner === local,
+    winnerName: winner?.name ?? '',
+    holder: v.territorialHolder,
+    holderName: holder?.name ?? '',
+    holderIsYou: v.territorialHolder === local,
+    holderPct: holder ? (100 * territoryFraction(world, holder.id)) : 0,
+    timeLeft: territorialTimeLeft(world),
+  };
 }

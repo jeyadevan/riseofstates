@@ -3,6 +3,7 @@ import { GameController } from '../game/controller';
 import { ResearchPanel } from './ResearchPanel';
 import { ResourceBar } from './ResourceBar';
 import { SelectionPanel } from './SelectionPanel';
+import { GameOver, TerritoryCountdown } from './VictoryUi';
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -37,6 +38,7 @@ function Hud({ game }: { game: GameController }) {
     <>
       <ResourceBar player={snap.player} onLibrary={() => game.toggleResearch()} researchReady={snap.research.advanceOk} />
       {snap.researchOpen && <ResearchPanel r={snap.research} game={game} />}
+      <TerritoryCountdown v={snap.victory} />
       <div className="bottom-left">
         <SelectionPanel sel={snap.selection} game={game} />
       </div>
@@ -55,6 +57,7 @@ function Hud({ game }: { game: GameController }) {
           Placing {snap.placing}. Click to place, Shift-click to place several, right-click or Esc to cancel.
         </div>
       )}
+      <GameOver v={snap.victory} onRestart={() => window.location.reload()} />
       <div className="perf">
         {snap.fps} fps, {snap.tps} tps
       </div>

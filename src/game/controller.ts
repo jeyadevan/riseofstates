@@ -15,7 +15,7 @@ import { Renderer } from '../render/canvas';
 import { FixedStepLoop, RateCounter } from './loop';
 import { applyDemo } from './scenarios';
 import { pickAt, pruneSelection, unitsInRect } from './selection';
-import { BUILD_HOTKEYS, hudPlayer, hudResearch, hudSelection, TRAIN_HOTKEYS, type HudMessage, type Snapshot } from './snapshot';
+import { BUILD_HOTKEYS, hudPlayer, hudResearch, hudSelection, hudVictory, TRAIN_HOTKEYS, type HudMessage, type Snapshot } from './snapshot';
 
 type Listener = () => void;
 
@@ -258,6 +258,7 @@ export class GameController {
       attackMoveArmed: this.attackMoveArmed,
       research: hudResearch(this.world, this.localPlayer),
       researchOpen: this.researchOpen,
+      victory: hudVictory(this.world, this.localPlayer),
     };
   }
 

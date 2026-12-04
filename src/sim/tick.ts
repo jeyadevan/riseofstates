@@ -11,6 +11,7 @@ import { updateBehaviors } from './units/behavior';
 import { integrateMovement } from './units/movement';
 import { resolveDeaths, updateCombat } from './units/combat';
 import { updateAttrition } from './territory/attrition';
+import { updateVictory } from './victory';
 import type { World } from './world';
 
 export function rebuildSpatial(world: World): void {
@@ -25,6 +26,11 @@ export function rebuildSpatial(world: World): void {
 
 export function tick(world: World, commands: readonly PlayerCommand[]): void {
   world.events.length = 0;
+  if (world.victory.winner >= 0) {
+    // The match is over: the world is frozen.
+    world.tick++;
+    return;
+  }
   updateBorders(world); // only does work if something marked them dirty
   for (const id of world.ids) {
     const e = world.entities.get(id);
@@ -49,6 +55,7 @@ export function tick(world: World, commands: readonly PlayerCommand[]): void {
   updateEconomy(world);
   updateCityTiers(world);
   updateBorders(world);
+  updateVictory(world);
 
   world.tick++;
 }
