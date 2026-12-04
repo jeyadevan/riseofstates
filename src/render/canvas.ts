@@ -5,9 +5,10 @@
 import { BUILDING_DEFS, TILE_PX } from '../sim/config';
 import type { PlacementResult } from '../sim/buildings/placement';
 import type { BuildingKind } from '../sim/types';
-import type { World } from '../sim/world';
+import type { SimEvent, World } from '../sim/world';
 import type { Camera } from './camera';
 import { BordersLayer } from './layers/borders';
+import { EffectsLayer } from './layers/effects';
 import { drawEntities, type ViewBounds } from './layers/entities';
 import { TerrainLayer } from './layers/terrain';
 
@@ -22,6 +23,7 @@ export interface ViewState {
 export class Renderer {
   private terrain: TerrainLayer;
   private borders: BordersLayer;
+  private effects = new EffectsLayer();
 
   constructor(
     private readonly world: World,
@@ -31,7 +33,11 @@ export class Renderer {
     this.borders = new BordersLayer(world);
   }
 
-  draw(ctx: CanvasRenderingContext2D, alpha: number, view: ViewState): void {
+  addEvents(events: readonly SimEvent[], now: number): void {
+    this.effects.add(this.world, events, now);
+  }
+
+  draw(ctx: CanvasRenderingContext2D, alpha: number, view: ViewState, now = 0): void {
     const cam = this.camera;
     const tile = TILE_PX;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -46,6 +52,7 @@ export class Renderer {
     const br = cam.screenToWorld(cam.viewW, cam.viewH);
     const bounds: ViewBounds = { x0: tl.x / tile, y0: tl.y / tile, x1: br.x / tile, y1: br.y / tile };
     drawEntities(ctx, this.world, alpha, tile, bounds, view.selection, cam.zoom);
+    this.effects.draw(ctx, tile, now, cam.zoom);
     if (view.ghost) this.drawGhost(ctx, view.ghost);
 
     // screen-space overlays

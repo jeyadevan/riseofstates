@@ -128,3 +128,6 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 .advance { margin-top: 12px; }
 .advance-rule { margin: 0 0 6px; color: var(--parchment-dim); }
 .catchup { margin: 0 0 6px; color: var(--verdigris); }
+.unit-commands { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.cmd { padding: 4px 9px; background: var(--ink-2); border: 1px solid var(--ink-line); border-radius: 3px; cursor: pointer; font-family: var(--serif); }
+.cmd:hover { border-color: var(--brass); }

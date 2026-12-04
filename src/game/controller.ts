@@ -32,6 +32,8 @@ export class GameController {
   readonly selection = new Set<EntityId>();
   placing: BuildingKind | null = null;
   researchOpen = false;
+  /** Next left click issues an attack-move. */
+  attackMoveArmed = false;
   private renderer: Renderer;
   private loop: FixedStepLoop;
   private fps = new RateCounter();
@@ -125,6 +127,44 @@ export class GameController {
     this.issue({ kind: 'advanceAge' });
   }
 
+  armAttackMove(): void {
+    if (this.ownSelectedUnits().length) this.attackMoveArmed = true;
+  }
+
+  stopSelected(): void {
+    const units = this.ownSelectedUnits();
+    if (units.length) this.issue({ kind: 'stop', units });
+  }
+
+  /** Send the selected units into the nearest own city. */
+  garrisonSelected(): void {
+    const units = this.ownSelectedUnits();
+    if (!units.length) return;
+    const first = this.world.entities.get(units[0] ?? 0);
+    if (!first || first.type !== 'unit') return;
+    let best = 0;
+    let bestD = Infinity;
+    for (const id of this.world.ids) {
+      const e = this.world.entities.get(id);
+      if (!e || e.type !== 'building' || e.kind !== 'city' || e.owner !== this.localPlayer || e.reduced || e.progress < 1) continue;
+      const c = buildingCenter(e);
+      const d = (c.x - first.x) ** 2 + (c.y - first.y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    if (!best) {
+      this.message('No city to garrison in', 'warn');
+      return;
+    }
+    this.issue({ kind: 'garrison', units, city: best });
+  }
+
+  ungarrison(city: EntityId): void {
+    this.issue({ kind: 'ungarrison', city });
+  }
+
   cancelPlacement(): void {
     this.placing = null;
   }
@@ -158,6 +198,7 @@ export class GameController {
   // ── Frame ─────────────────────────────────────────────────────────────────
   private stepSim(): void {
     this.session.step();
+    this.renderer.addEvents(this.world.events, this.now);
     for (const ev of this.world.events) {
       if (ev.kind === 'reject' && ev.player === this.localPlayer) this.message(ev.reason, 'warn');
       else if (ev.kind === 'notice' && ev.player === this.localPlayer) this.message(ev.text);
@@ -182,7 +223,7 @@ export class GameController {
       selection: this.selection,
       box: this.box,
       ghost: this.currentGhost(),
-    });
+    }, now);
     if (now - this.lastSnapshot >= 100) {
       this.lastSnapshot = now;
       this.snapshot = this.buildSnapshot(now);
@@ -208,6 +249,7 @@ export class GameController {
       selection: hudSelection(this.world, this.localPlayer, [...this.selection]),
       messages: [...this.messages],
       placing: this.placing,
+      attackMoveArmed: this.attackMoveArmed,
       research: hudResearch(this.world, this.localPlayer),
       researchOpen: this.researchOpen,
     };
@@ -255,9 +297,14 @@ export class GameController {
         e.preventDefault();
       } else if (e.button === 0) {
         if (this.placing) this.placeAt(e.shiftKey);
-        else this.box = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY };
+        else if (this.attackMoveArmed) {
+          const units = this.ownSelectedUnits();
+          if (units.length) this.issue({ kind: 'attackMove', units, to: this.toTile(e.offsetX, e.offsetY) });
+          this.attackMoveArmed = e.shiftKey && units.length > 0;
+        } else this.box = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY };
       } else if (e.button === 2) {
         if (this.placing) this.placing = null;
+        else if (this.attackMoveArmed) this.attackMoveArmed = false;
         else this.onRightClick(e.offsetX, e.offsetY, e.shiftKey);
       }
     });
@@ -291,6 +338,7 @@ export class GameController {
   private onKey(e: KeyboardEvent): void {
     const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
     if (k === 'Escape') {
+      this.attackMoveArmed = false;
       if (this.placing) this.placing = null;
       else this.selection.clear();
       return;
@@ -309,8 +357,15 @@ export class GameController {
       return;
     }
     if (k === 'X') {
-      const units = this.ownSelectedUnits();
-      if (units.length) this.issue({ kind: 'stop', units });
+      this.stopSelected();
+      return;
+    }
+    if (k === 'G' && this.selectedCitizens().length === 0 && this.ownSelectedUnits().length > 0) {
+      this.garrisonSelected();
+      return;
+    }
+    if (k === 'A' && this.ownSelectedUnits().length > this.selectedCitizens().length) {
+      this.attackMoveArmed = true;
       return;
     }
     // Contextual: citizens → build menu; a single own building → train.
@@ -421,6 +476,10 @@ export class GameController {
     const targetId = pickAt(this.world, p.x, p.y);
     const target = targetId ? this.world.entities.get(targetId) : undefined;
     const citizens = this.selectedCitizens();
+    if (target && target.owner !== this.localPlayer && citizens.length < units.length) {
+      this.issue({ kind: 'attack', units, target: target.id });
+      return;
+    }
     if (target && target.type === 'building' && target.owner === this.localPlayer && citizens.length === units.length) {
       if (target.progress < 1) {
         this.issue({ kind: 'construct', units: citizens, site: target.id });

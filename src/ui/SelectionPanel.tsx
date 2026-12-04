@@ -76,6 +76,22 @@ export function SelectionPanel({ sel, game }: { sel: HudSelection; game: GameCon
             {sel.workers === 0 && sel.own && <div className="hint">Select citizens and right-click here to put them to work.</div>}
           </div>
         )}
+        {sel.kind === 'city' && sel.own && (
+          <div className="sel-block">
+            Garrison {sel.garrison} of {sel.garrisonCap}
+            {sel.garrison > 0 && (
+              <button className="link" onClick={() => game.ungarrison(sel.id)}>
+                Release
+              </button>
+            )}
+          </div>
+        )}
+        {sel.capture && (
+          <div className="sel-block warn-text">
+            Being occupied: {Math.floor(sel.capture.frac * 100)}%
+            <Bar frac={sel.capture.frac} tone="progress" />
+          </div>
+        )}
         {sel.queue.length > 0 && (
           <div className="sel-block queue">
             <span>Training {sel.queue[0]?.name}</span>
@@ -126,6 +142,23 @@ export function SelectionPanel({ sel, game }: { sel: HudSelection; game: GameCon
               {g.count} {g.name}
             </span>
           ))}
+        </div>
+      )}
+      {sel.own && (
+        <div className="unit-commands">
+          {sel.canFight && (
+            <button className="cmd" onClick={() => game.armAttackMove()}>
+              Attack-move <kbd>A</kbd>
+            </button>
+          )}
+          <button className="cmd" onClick={() => game.stopSelected()}>
+            Stop <kbd>X</kbd>
+          </button>
+          {sel.builds.length === 0 && (
+            <button className="cmd" onClick={() => game.garrisonSelected()}>
+              Garrison <kbd>G</kbd>
+            </button>
+          )}
         </div>
       )}
       {sel.builds.length > 0 && (

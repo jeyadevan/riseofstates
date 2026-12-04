@@ -1,9 +1,12 @@
 /**
  * Per-unit order logic: decides where each unit wants to go this tick and
- * sets its desired velocity. Runs in ascending id order.
+ * which entity it is fighting. Sets desired velocity and `target`; the combat
+ * system resolves hits afterwards. Runs in ascending id order.
  */
-import { ARRIVE_EPSILON, WORK_DISTANCE } from '../config';
-import { distToBuilding, type Unit, type World } from '../world';
+import { ARRIVE_EPSILON, LEASH_FACTOR, UNIT_DEFS, WORK_DISTANCE } from '../config';
+import { garrisonCapacity } from '../buildings/cities';
+import { distToBuilding, type Entity, type Unit, type World } from '../world';
+import { acquireTarget, canFight, inRange, validTarget } from './combat';
 import { navigate, resetNav, unitRadius } from './movement';
 
 export function groupArriveRadius(groupSize: number): number {
@@ -60,6 +63,60 @@ export function stepPointMove(world: World, u: Unit, gx: number, gy: number, gro
   return false;
 }
 
+/** Close to attack range of `t` (or hold still if already in range). */
+function engage(world: World, u: Unit, t: Entity): void {
+  u.target = t.id;
+  if (inRange(u, t)) return;
+  if (t.type === 'unit') {
+    navigate(world, u, t.x, t.y, false);
+  } else {
+    const px = Math.min(t.tx + t.size + 0.4, Math.max(t.tx - 0.4, u.x));
+    const py = Math.min(t.ty + t.size + 0.4, Math.max(t.ty - 0.4, u.y));
+    navigate(world, u, px, py, false);
+  }
+}
+
+/** Staggered so not every unit searches every tick. */
+function shouldScan(world: World, u: Unit): boolean {
+  return (world.tick + u.id) % 4 === 0;
+}
+
+function stepIdle(world: World, u: Unit): void {
+  if (!canFight(u)) {
+    u.target = 0;
+    return;
+  }
+  const sight = UNIT_DEFS[u.kind].sight;
+  let t = u.target ? validTarget(world, u.owner, u.target) : null;
+  if (t) {
+    // Leash: give up a chase that drags the unit too far from its post.
+    const lx = (t.type === 'unit' ? t.x : t.tx + t.size / 2) - u.homeX;
+    const ly = (t.type === 'unit' ? t.y : t.ty + t.size / 2) - u.homeY;
+    if (lx * lx + ly * ly > (sight * LEASH_FACTOR) ** 2) t = null;
+  }
+  if (!t && shouldScan(world, u)) {
+    const id = acquireTarget(world, u, sight, u.kind === 'siege');
+    t = id ? validTarget(world, u.owner, id) : null;
+  }
+  if (t) {
+    engage(world, u, t);
+    return;
+  }
+  const chased = u.target !== 0;
+  u.target = 0;
+  const hx = u.homeX - u.x;
+  const hy = u.homeY - u.y;
+  if (chased && hx * hx + hy * hy > 4) {
+    // A chase ended away from the post: walk back.
+    u.order = { type: 'move', x: u.homeX, y: u.homeY, group: world.nextGroup++, groupSize: 1 };
+    resetNav(world, u);
+    return;
+  }
+  // Otherwise the post follows the unit (separation nudges are not chases).
+  u.homeX = u.x;
+  u.homeY = u.y;
+}
+
 export function updateBehaviors(world: World): void {
   for (const id of world.ids) {
     const u = world.entities.get(id);
@@ -70,19 +127,49 @@ export function updateBehaviors(world: World): void {
     if (o.type !== 'gather' && o.type !== 'construct') u.working = false;
     switch (o.type) {
       case 'idle':
+        stepIdle(world, u);
         break;
       case 'move':
-      case 'attackMove':
+        u.target = 0;
         if (stepPointMove(world, u, o.x, o.y, o.group, o.groupSize)) {
           becomeIdle(world, u);
           u.arrivedGroup = o.group;
         }
         break;
+      case 'attackMove': {
+        let t = u.target ? validTarget(world, u.owner, u.target) : null;
+        if (!t && canFight(u) && shouldScan(world, u)) {
+          const tid = acquireTarget(world, u, UNIT_DEFS[u.kind].sight, true);
+          t = tid ? validTarget(world, u.owner, tid) : null;
+        }
+        if (t && canFight(u)) {
+          engage(world, u, t);
+          u.bestDistTick = world.tick; // fighting is not being stuck
+        } else {
+          u.target = 0;
+          if (stepPointMove(world, u, o.x, o.y, o.group, o.groupSize)) {
+            becomeIdle(world, u);
+            u.arrivedGroup = o.group;
+          }
+        }
+        break;
+      }
+      case 'attack': {
+        const t = validTarget(world, u.owner, o.target);
+        if (!t || !canFight(u)) {
+          u.target = 0;
+          becomeIdle(world, u);
+        } else engage(world, u, t);
+        break;
+      }
       case 'gather':
       case 'construct':
+        u.target = 0;
         stepWork(world, u, o.site, o.type === 'construct');
         break;
-      default:
+      case 'garrison':
+        u.target = 0;
+        stepGarrison(world, u, o.city);
         break;
     }
   }
@@ -105,5 +192,36 @@ function stepWork(world: World, u: Unit, siteId: number, construct: boolean): vo
   // Aim for the point on the footprint's edge nearest the unit.
   const px = Math.min(b.tx + b.size + 0.6, Math.max(b.tx - 0.6, u.x));
   const py = Math.min(b.ty + b.size + 0.6, Math.max(b.ty - 0.6, u.y));
+  navigate(world, u, px, py, false);
+}
+
+/** Walk to an own city and go inside (garrison capacity checked on entry). */
+function stepGarrison(world: World, u: Unit, cityId: number): void {
+  const c = world.entities.get(cityId);
+  if (!c || c.type !== 'building' || c.kind !== 'city' || c.owner !== u.owner || c.reduced) {
+    becomeIdle(world, u);
+    return;
+  }
+  if (distToBuilding(c, u.x, u.y) - unitRadius(u) <= WORK_DISTANCE) {
+    let inside = 0;
+    for (const id of world.ids) {
+      const g = world.entities.get(id);
+      if (g && g.type === 'unit' && g.garrisonedIn === c.id) inside++;
+    }
+    if (inside >= garrisonCapacity(c)) {
+      world.events.push({ kind: 'notice', player: u.owner, text: 'The city garrison is full' });
+      becomeIdle(world, u);
+      return;
+    }
+    u.garrisonedIn = c.id;
+    u.order = { type: 'idle' };
+    u.target = 0;
+    u.vx = 0;
+    u.vy = 0;
+    resetNav(world, u);
+    return;
+  }
+  const px = Math.min(c.tx + c.size + 0.6, Math.max(c.tx - 0.6, u.x));
+  const py = Math.min(c.ty + c.size + 0.6, Math.max(c.ty - 0.6, u.y));
   navigate(world, u, px, py, false);
 }

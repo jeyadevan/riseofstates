@@ -2,12 +2,14 @@
  * The HUD snapshot: a plain, throttled (10 Hz) copy of what React needs.
  * React never reads the sim directly in a render pass.
  */
-import { AGE_NAMES, AGE_TECHS_REQUIRED, BUILDING_DEFS, TRACKS, UNIT_DEFS } from '../sim/config';
+import { AGE_NAMES, AGE_TECHS_REQUIRED, CAPTURE_SECONDS, BUILDING_DEFS, TRACKS, UNIT_DEFS } from '../sim/config';
 import { ageAdvanceCost, ageBlocker, agesBehind, techCount } from '../sim/tech/ages';
 import { maxLevelForAge, researchBlocker, researchCost, TRACK_INFO } from '../sim/tech/tracks';
 import type { Command } from '../sim/commands';
 import { validateCommand } from '../sim/commands';
 import { BUILD_MENU } from '../sim/buildings/kinds';
+import { garrisonCapacity } from '../sim/buildings/cities';
+import { canFight } from '../sim/units/combat';
 import { popLimit } from '../sim/buildings/production';
 import { cityLimit } from '../sim/territory/borders';
 import { unitName } from '../sim/units/kinds';
@@ -54,6 +56,7 @@ export type HudSelection =
       groups: { kind: UnitKind; name: string; count: number }[];
       single: { name: string; hp: number; maxHp: number; order: string; owner: number } | null;
       builds: HudAction[];
+      canFight: boolean;
     }
   | {
       type: 'building';
@@ -73,6 +76,9 @@ export type HudSelection =
       trains: HudAction[];
       tier: number;
       reduced: boolean;
+      garrison: number;
+      garrisonCap: number;
+      capture: { by: number; frac: number } | null;
     };
 
 export interface HudMessage {
@@ -90,6 +96,7 @@ export interface Snapshot {
   selection: HudSelection;
   messages: HudMessage[];
   placing: BuildingKind | null;
+  attackMoveArmed: boolean;
   research: HudResearch;
   researchOpen: boolean;
 }
@@ -159,6 +166,9 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
         : [],
       tier: first.tier,
       reduced: first.reduced,
+      garrison: first.kind === 'city' ? garrisonCount(world, first.id) : 0,
+      garrisonCap: first.kind === 'city' ? garrisonCapacity(first) : 0,
+      capture: first.kind === 'city' && first.captureBy >= 0 ? { by: first.captureBy, frac: first.captureTime / CAPTURE_SECONDS } : null,
     };
   }
   const units = ents.filter((e) => e.type === 'unit');
@@ -176,6 +186,7 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
     single: single
       ? { name: unitName(single.kind, single.tier), hp: single.hp, maxHp: single.maxHp, order: describeOrder(single.order.type, single.working), owner: single.owner }
       : null,
+    canFight: own && units.some((u) => canFight(u)),
     builds:
       own && citizens.length > 0 && p
         ? BUILD_MENU.map((k) => {
@@ -262,4 +273,13 @@ export function hudResearch(world: World, id: number): HudResearch {
     advanceReason: advanceReason ?? '',
     catchUp: behind >= 2 ? 2 : behind >= 1 ? 1 : 0,
   };
+}
+
+export function garrisonCount(world: World, city: EntityId): number {
+  let n = 0;
+  for (const id of world.ids) {
+    const u = world.entities.get(id);
+    if (u && u.type === 'unit' && u.garrisonedIn === city) n++;
+  }
+  return n;
 }

@@ -47,6 +47,9 @@ function Hud({ game }: { game: GameController }) {
           </div>
         ))}
       </div>
+      {snap.attackMoveArmed && (
+        <div className="placing-hint">Attack-move: click a destination. Units fight anything they meet on the way.</div>
+      )}
       {snap.placing && (
         <div className="placing-hint">
           Placing {snap.placing}. Click to place, Shift-click to place several, right-click or Esc to cancel.

@@ -153,12 +153,12 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
   },
   heavy: {
     kind: 'heavy', names: ['Spearman', 'Hoplite', 'Pikeman', 'Musketeer'],
-    hp: 130, damage: 10, range: 0.3, period: 1.2, sight: 6, speed: 1.9, radius: 0.36,
+    hp: 130, damage: 9, range: 0.3, period: 1.2, sight: 6, speed: 1.9, radius: 0.36,
     cost: { food: 30, metal: 40 }, trainTime: 8, minAge: 1, trainedAt: 'barracks', military: true,
   },
   ranged: {
     kind: 'ranged', names: ['Archer', 'Composite Archer', 'Crossbowman', 'Arquebusier'],
-    hp: 55, damage: 8, range: 5, period: 1.4, sight: 7, speed: 2.1, radius: 0.32,
+    hp: 65, damage: 9, range: 5, period: 1.4, sight: 7, speed: 2.1, radius: 0.32,
     cost: { food: 30, timber: 40 }, trainTime: 7, minAge: 0, trainedAt: 'barracks', military: true,
   },
   cavalry: {

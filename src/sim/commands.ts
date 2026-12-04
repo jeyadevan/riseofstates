@@ -11,6 +11,7 @@ import { popLimit, queuedCount } from './buildings/production';
 import type { BuildingKind, EntityId, PlayerId, TilePos, TrackKind, UnitKind, Vec2 } from './types';
 import { getBuilding, getUnit, placeBuilding, type Unit, type World } from './world';
 import { resetNav } from './units/movement';
+import { canFight, ejectFromGarrison, validTarget } from './units/combat';
 import { advanceAge, ageBlocker } from './tech/ages';
 import { applyResearch, researchBlocker } from './tech/tracks';
 
@@ -23,6 +24,10 @@ export type Command =
   | { kind: 'train'; building: EntityId; unit: UnitKind }
   | { kind: 'cancelTrain'; building: EntityId }
   | { kind: 'rally'; building: EntityId; to: Vec2 }
+  | { kind: 'attack'; units: EntityId[]; target: EntityId }
+  | { kind: 'attackMove'; units: EntityId[]; to: Vec2 }
+  | { kind: 'garrison'; units: EntityId[]; city: EntityId }
+  | { kind: 'ungarrison'; city: EntityId }
   | { kind: 'research'; track: TrackKind }
   | { kind: 'advanceAge' };
 
@@ -122,6 +127,33 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       if (!b || b.owner !== player) return fail('Not your building');
       return inMap(world, cmd.to) ? OK : fail('Outside the map');
     }
+    case 'attack': {
+      const us = ownUnits(world, player, cmd.units);
+      if (typeof us === 'string') return fail(us);
+      if (!us.some(canFight)) return fail('Those units cannot fight');
+      if (!validTarget(world, player, cmd.target)) return fail('Not a valid target');
+      return OK;
+    }
+    case 'attackMove': {
+      const us = ownUnits(world, player, cmd.units);
+      if (typeof us === 'string') return fail(us);
+      if (!inMap(world, cmd.to)) return fail('Outside the map');
+      return OK;
+    }
+    case 'garrison': {
+      const us = ownUnits(world, player, cmd.units);
+      if (typeof us === 'string') return fail(us);
+      const city = getBuilding(world, cmd.city);
+      if (!city || city.kind !== 'city' || city.owner !== player) return fail('Garrison only in your own cities');
+      if (city.reduced) return fail('City is reduced');
+      if (city.progress < 1) return fail('City is still being built');
+      return OK;
+    }
+    case 'ungarrison': {
+      const city = getBuilding(world, cmd.city);
+      if (!city || city.kind !== 'city' || city.owner !== player) return fail('Not your city');
+      return OK;
+    }
     case 'research': {
       const why = researchBlocker(world, p, cmd.track);
       return why ? fail(why) : OK;
@@ -208,6 +240,34 @@ export function applyCommand(world: World, player: PlayerId, cmd: Command): Vali
       if (b) {
         b.rallyX = cmd.to.x;
         b.rallyY = cmd.to.y;
+      }
+      break;
+    }
+    case 'attack':
+      orderUnits(world, cmd.units, (u) => {
+        if (!canFight(u)) return;
+        u.order = { type: 'attack', target: cmd.target };
+        u.target = cmd.target;
+      });
+      break;
+    case 'attackMove': {
+      const group = world.nextGroup++;
+      orderUnits(world, cmd.units, (u) => {
+        u.order = { type: 'attackMove', x: cmd.to.x, y: cmd.to.y, group, groupSize: cmd.units.length };
+      });
+      break;
+    }
+    case 'garrison':
+      orderUnits(world, cmd.units, (u) => {
+        u.order = { type: 'garrison', city: cmd.city };
+      });
+      break;
+    case 'ungarrison': {
+      const city = getBuilding(world, cmd.city);
+      if (!city) break;
+      for (const id of world.ids) {
+        const u = world.entities.get(id);
+        if (u && u.type === 'unit' && u.garrisonedIn === city.id) ejectFromGarrison(world, u, city);
       }
       break;
     }
