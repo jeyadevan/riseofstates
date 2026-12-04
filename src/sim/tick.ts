@@ -3,7 +3,7 @@
  * Order of systems is fixed; every system iterates entities by ascending id.
  */
 import { applyCommand, type PlayerCommand } from './commands';
-import { updateCityTiers } from './buildings/cities';
+import { updateCapture, updateCityTiers } from './buildings/cities';
 import { countPop, updateConstruction, updateTraining } from './buildings/production';
 import { updateEconomy } from './economy/gather';
 import { updateBorders } from './territory/borders';
@@ -42,6 +42,7 @@ export function tick(world: World, commands: readonly PlayerCommand[]): void {
   updateCombat(world);
   updateAttrition(world);
   resolveDeaths(world);
+  updateCapture(world);
   updateConstruction(world);
   countPop(world);
   updateTraining(world);
