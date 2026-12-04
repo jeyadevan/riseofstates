@@ -380,7 +380,7 @@ export function placeBuilding(
   world.entities.set(id, b);
   world.ids.push(id);
   setFootprint(world, b, id);
-  if (kind === 'city') world.bordersDirty = true;
+  if (kind === 'city' && complete) world.bordersDirty = true;
   evictUnitsFrom(world, b);
   return b;
 }

@@ -43,7 +43,7 @@ export class TerrainLayer {
         ctx.fillStyle = BASE[t] ?? '#000';
         ctx.fillRect(x * p, y * p, p, p);
         // subtle per-tile value noise so large areas don't look flat
-        ctx.fillStyle = n > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)';
+        ctx.fillStyle = n > 0.5 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.022)';
         ctx.fillRect(x * p, y * p, p, p);
         const cx = x * p + p / 2;
         const cy = y * p + p / 2;

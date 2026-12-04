@@ -25,6 +25,10 @@ export function checkPlacement(world: World, player: PlayerId, kind: BuildingKin
   if (!p) return { ok: false, reason: 'No such player' };
   const def = BUILDING_DEFS[kind];
   if (p.age < def.minAge) return { ok: false, reason: `${def.name} requires the ${AGE_NAMES[def.minAge]} Age` };
+  if (kind === 'city') {
+    const n = citiesOf(world, player).length;
+    if (n >= cityLimit(world, player)) return { ok: false, reason: `City limit reached (${n}) — research Civics` };
+  }
   const { width } = world.map;
   let outside = false;
   for (let y = ty; y < ty + def.size; y++)
@@ -45,8 +49,6 @@ export function checkPlacement(world: World, player: PlayerId, kind: BuildingKin
     return { ok: false, reason: "A woodcutter's camp must be next to forest" };
   if (kind === 'mine' && !nearTerrain(world, tx, ty, def.size, T_HILLS)) return { ok: false, reason: 'A mine must be next to hills' };
   if (kind === 'city') {
-    const mine = citiesOf(world, player);
-    if (mine.length >= cityLimit(world, player)) return { ok: false, reason: `City limit reached (${mine.length}) — research Civics` };
     const cx = tx + def.size / 2;
     const cy = ty + def.size / 2;
     for (const id of world.ids) {

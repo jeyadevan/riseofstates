@@ -7,6 +7,7 @@ import type { PlacementResult } from '../sim/buildings/placement';
 import type { BuildingKind } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Camera } from './camera';
+import { BordersLayer } from './layers/borders';
 import { drawEntities, type ViewBounds } from './layers/entities';
 import { TerrainLayer } from './layers/terrain';
 
@@ -20,12 +21,14 @@ export interface ViewState {
 
 export class Renderer {
   private terrain: TerrainLayer;
+  private borders: BordersLayer;
 
   constructor(
     private readonly world: World,
     private readonly camera: Camera,
   ) {
     this.terrain = new TerrainLayer(world.map);
+    this.borders = new BordersLayer(world);
   }
 
   draw(ctx: CanvasRenderingContext2D, alpha: number, view: ViewState): void {
@@ -37,6 +40,7 @@ export class Renderer {
 
     ctx.setTransform(cam.zoom, 0, 0, cam.zoom, -cam.x * cam.zoom, -cam.y * cam.zoom);
     this.terrain.draw(ctx, tile);
+    this.borders.draw(ctx, tile, cam.zoom);
 
     const tl = cam.screenToWorld(0, 0);
     const br = cam.screenToWorld(cam.viewW, cam.viewH);

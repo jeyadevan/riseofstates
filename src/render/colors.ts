@@ -8,10 +8,10 @@ export interface PlayerPalette {
 }
 
 export const PLAYER_COLORS: readonly PlayerPalette[] = [
-  { fill: '#3b7dd8', dark: '#1d3f70', light: '#9cc3f5', tint: 'rgba(59,125,216,0.20)', line: 'rgba(140,190,255,0.95)' },
-  { fill: '#d0453a', dark: '#6e1f19', light: '#f3a49c', tint: 'rgba(208,69,58,0.20)', line: 'rgba(255,150,140,0.95)' },
-  { fill: '#d6a531', dark: '#6b5214', light: '#f3d98e', tint: 'rgba(214,165,49,0.20)', line: 'rgba(255,220,130,0.95)' },
-  { fill: '#41a65a', dark: '#1f5229', light: '#a5e0b2', tint: 'rgba(65,166,90,0.20)', line: 'rgba(150,240,170,0.95)' },
+  { fill: '#3b7dd8', dark: '#1d3f70', light: '#9cc3f5', tint: 'rgba(59,125,216,0.20)', line: '#8cbeff' },
+  { fill: '#d0453a', dark: '#6e1f19', light: '#f3a49c', tint: 'rgba(208,69,58,0.20)', line: '#ff968c' },
+  { fill: '#d6a531', dark: '#6b5214', light: '#f3d98e', tint: 'rgba(214,165,49,0.20)', line: '#ffdc82' },
+  { fill: '#41a65a', dark: '#1f5229', light: '#a5e0b2', tint: 'rgba(65,166,90,0.20)', line: '#96f0aa' },
 ];
 
 export function palette(owner: number): PlayerPalette {
