@@ -5,6 +5,7 @@
  * match exactly.
  */
 import { type Command, type Validation, validateCommand } from './commands';
+import { runAi } from './ai/brain';
 import { tick } from './tick';
 import type { PlayerId } from './types';
 import { createWorld, type World, type WorldSetup } from './world';
@@ -31,7 +32,13 @@ export class Session {
     return v;
   }
 
+  /** AI players decide before the tick; their commands are logged like anyone's. */
+  runAis(): void {
+    for (const p of this.world.players) if (p.ai) runAi(this.world, p.id, (cmd) => this.issue(p.id, cmd));
+  }
+
   step(): void {
+    this.runAis();
     const batch = this.pending;
     this.pending = [];
     for (const c of batch) {

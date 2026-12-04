@@ -12,13 +12,15 @@ export function App() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const demo = new URLSearchParams(window.location.search).get('demo');
     const g = new GameController(canvas, {
       seed: 42,
       players: [
         { name: 'You', nation: 'traders' },
-        { name: 'Rival', nation: 'legion' },
+        // Dev scenarios script the rival's units, so the AI sits those out.
+        { name: 'Rival', nation: 'legion', ai: demo ? null : 'normal' },
       ],
-    }, new URLSearchParams(window.location.search).get('demo'));
+    }, demo);
     g.start();
     setGame(g);
     return () => g.dispose();

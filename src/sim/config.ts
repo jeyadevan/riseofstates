@@ -246,3 +246,19 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
 
 export const TRAIN_QUEUE_MAX = 5;
 export const START_CITIZENS = 5;
+
+// ── AI ─────────────────────────────────────────────────────────────────────
+/**
+ * Difficulty changes how often the AI decides and how big an economy it runs
+ * (an economic handicap) — never its resources: every AI plays by the same
+ * rules and the same validator as a human.
+ */
+export const AI_DIFFICULTY = {
+  easy: { interval: 60, citizens: 20, armyBase: 5, armyPerAge: 3, attackRatio: 2.0 },
+  normal: { interval: 30, citizens: 34, armyBase: 7, armyPerAge: 5, attackRatio: 1.5 },
+  hard: { interval: 12, citizens: 42, armyBase: 9, armyPerAge: 6, attackRatio: 1.3 },
+} as const;
+/** The AI trains this many citizens before saving for research. */
+export const AI_CORE_CITIZENS = 14;
+/** A stockpile above this is a surplus: the AI moves workers off it. */
+export const AI_SURPLUS = 300;
