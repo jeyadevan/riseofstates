@@ -5,6 +5,7 @@
  * cripples an invasion; it does not silently delete armies.
  */
 import { ATTRITION_DPS, ATTRITION_FLOOR, ATTRITION_MIN_AGE, DT, SUPPLY_RADIUS } from '../config';
+import { AIR_UNITS, NAVAL_UNITS } from '../types';
 import { hostile, type Unit, type World } from '../world';
 
 export function isSupplyProvider(u: Unit): boolean {
@@ -35,7 +36,7 @@ export function inHostileTerritory(world: World, u: Unit): boolean {
 }
 
 export function suffersAttrition(world: World, u: Unit): boolean {
-  if (u.garrisonedIn || !inHostileTerritory(world, u)) return false;
+  if (u.garrisonedIn || AIR_UNITS.has(u.kind) || NAVAL_UNITS.has(u.kind) || !inHostileTerritory(world, u)) return false;
   return !isSupplied(world, u.owner, u.x, u.y);
 }
 
@@ -50,7 +51,8 @@ export function updateAttrition(world: World): void {
   const r2 = SUPPLY_RADIUS * SUPPLY_RADIUS;
   for (const id of world.ids) {
     const u = world.entities.get(id);
-    if (!u || u.type !== 'unit' || u.garrisonedIn || u.hp <= 0) continue;
+    // aircraft fly home to their own lines: no attrition in the air
+    if (!u || u.type !== 'unit' || u.garrisonedIn || u.hp <= 0 || AIR_UNITS.has(u.kind) || NAVAL_UNITS.has(u.kind)) continue;
     const floor = u.maxHp * ATTRITION_FLOOR;
     if (u.hp <= floor || !inHostileTerritory(world, u)) continue;
     let supplied = false;

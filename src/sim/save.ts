@@ -15,13 +15,14 @@
  */
 import type { GeneratedMap } from './map/generate';
 import { terrainPassable } from './map/tiles';
+import { openLand, seatsOf } from './map/generate';
 import { fnv1a } from './hash';
 import { Session, type LoggedCommand } from './session';
 import type { EntityId, TilePos } from './types';
-import { makeCache, type Entity, type Player, type Victory, type World, type WorldSetup } from './world';
+import { deriveWater, exploreCells, makeCache, type Entity, type Player, type Victory, type World, type WorldSetup } from './world';
 
 export const SAVE_FORMAT = 'rise-of-states-save';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 3; // 2: eight ages, oil, aircraft and missiles; 3: the central sea and ships
 
 /** Run-length encoding: [value, count, value, count, …]. */
 type Rle = number[];
@@ -50,6 +51,8 @@ interface SavedWorld {
   victory: Victory;
   sandbox: boolean;
   ai: unknown[];
+  /** Absent in saves from before scouts explored. */
+  explored?: Rle[];
   passVersion: number;
   owner: Rle;
   ownerCity: Rle;
@@ -135,6 +138,7 @@ export function serializeWorld(world: World): SavedWorld {
     victory: world.victory,
     sandbox: world.sandbox,
     ai: world.ai,
+    explored: world.explored.map((e) => rle(e)),
     passVersion: world.passVersion,
     owner: rle(world.owner),
     ownerCity: rle(world.ownerCity),
@@ -150,8 +154,17 @@ export function deserializeWorld(saved: SavedWorld): World {
   const { width, height } = s.map;
   const n = width * height;
   const map = { width, height, terrain: unrle(s.map.terrain, new Uint8Array(n)) };
+  // saves from when troops walked through forest: clear tracks to any land the woods now shut in
+  if (s.starts[0]) openLand(map, s.starts[0], seatsOf(s.starts));
   const entities = new Map<EntityId, Entity>();
-  for (const e of s.entities) entities.set(e.id, e);
+  for (const e of s.entities) {
+    // saves from before units carried momentum start them at rest
+    if (e.type === 'unit') {
+      e.mvx ??= 0;
+      e.mvy ??= 0;
+    } else e.era ??= 0;
+    entities.set(e.id, e);
+  }
   const world: World = {
     tick: s.tick,
     seed: s.seed,
@@ -162,13 +175,23 @@ export function deserializeWorld(saved: SavedWorld): World {
     ids: s.entities.map((e) => e.id),
     nextId: s.nextId,
     nextGroup: s.nextGroup,
-    players: s.players,
+    players: s.players.map((p) => ({ ...p, wonders: p.wonders ?? 0 })),
     victory: s.victory,
     sandbox: s.sandbox,
     ai: s.ai,
+    explored: s.players.map((_, i) => {
+      const grid = new Uint8Array(exploreCells(map).n);
+      const e = s.explored?.[i];
+      return e ? unrle(e, grid) : grid;
+    }),
     buildingAt: new Int32Array(n),
     passable: new Uint8Array(n),
     passVersion: s.passVersion,
+    navigable: new Uint8Array(n),
+    waterBody: new Int32Array(n),
+    waterSize: [0],
+    landRegion: new Int32Array(n),
+    shoals: [],
     owner: unrle(s.owner, new Int8Array(n)),
     ownerCity: unrle(s.ownerCity, new Int32Array(n)),
     bordersDirty: s.bordersDirty,
@@ -178,6 +201,7 @@ export function deserializeWorld(saved: SavedWorld): World {
     stats: s.stats,
     cache: makeCache(map),
   };
+  deriveWater(world);
   // Derived grids: terrain first, then every building footprint.
   for (let i = 0; i < n; i++) world.passable[i] = terrainPassable(map.terrain[i] as number) ? 1 : 0;
   for (const id of world.ids) {

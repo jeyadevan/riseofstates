@@ -8,6 +8,7 @@
  * tick. `Borders.recompute` is an object method so tests can spy on it.
  */
 import {
+  BORDER_FULL_CIVICS_LEVELS,
   BORDER_RADIUS_BASE,
   BORDER_RADIUS_PER_CIVICS,
   BUILDERS_RADIUS_BONUS,
@@ -23,7 +24,9 @@ import { buildingCenter, type Building, type World } from '../world';
 export function borderRadius(world: World, city: Building): number {
   const p = world.players[city.owner];
   if (!p) return 0;
-  let r = BORDER_RADIUS_BASE + BORDER_RADIUS_PER_CIVICS * p.research.civics;
+  const civ = p.research.civics;
+  const full = Math.min(civ, BORDER_FULL_CIVICS_LEVELS);
+  let r = BORDER_RADIUS_BASE + BORDER_RADIUS_PER_CIVICS * full + (civ - full);
   if (p.nation === 'builders') r += BUILDERS_RADIUS_BONUS;
   if (city.tier === 1) r += LARGE_CITY_RADIUS_BONUS;
   return r;

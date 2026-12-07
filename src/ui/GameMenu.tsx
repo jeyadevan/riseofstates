@@ -21,6 +21,12 @@ export function GameMenu({
   const [status, setStatus] = useState<{ text: string; tone: 'info' | 'warn' } | null>(null);
   const [meta, setMeta] = useState(readSaveMeta);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [fog, setFog] = useState(game.fogEnabled);
+  const [sound, setSound] = useState(game.sound.settings);
+  const tune = (patch: Partial<typeof sound>) => {
+    game.sound.set(patch);
+    setSound(game.sound.settings);
+  };
 
   const save = () => {
     try {
@@ -83,6 +89,45 @@ export function GameMenu({
               e.target.value = '';
             }}
           />
+        </div>
+        <div className="menu-group">
+          <label className="menu-toggle">
+            <input type="checkbox" checked={!sound.muted} onChange={(e) => tune({ muted: !e.target.checked })} />
+            Sound
+          </label>
+          {(
+            [
+              ['master', 'Volume'],
+              ['effects', 'Effects'],
+              ['music', 'Music'],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="menu-slider">
+              <span>{label}</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(sound[key] * 100)}
+                disabled={sound.muted}
+                onChange={(e) => tune({ [key]: Number(e.target.value) / 100 })}
+              />
+            </label>
+          ))}
+        </div>
+        <div className="menu-group">
+          <label className="menu-toggle">
+            <input
+              type="checkbox"
+              checked={fog}
+              onChange={(e) => {
+                game.fogEnabled = e.target.checked;
+                setFog(e.target.checked);
+              }}
+            />
+            Fog of war
+          </label>
+          <p className="menu-note">{fog ? 'Enemies show only where your units, buildings and borders can see.' : 'The whole map is shown.'}</p>
         </div>
         <button className="link menu-quit" onClick={onQuit}>
           Quit to the start screen

@@ -9,8 +9,10 @@ import { updateEconomy } from './economy/gather';
 import { updateBorders } from './territory/borders';
 import { updateBehaviors } from './units/behavior';
 import { integrateMovement } from './units/movement';
+import { carryCargo } from './units/transport';
 import { resolveDeaths, updateCombat } from './units/combat';
 import { updateAttrition } from './territory/attrition';
+import { updateAgents } from './units/agents';
 import { updateVictory } from './victory';
 import type { World } from './world';
 
@@ -43,8 +45,10 @@ export function tick(world: World, commands: readonly PlayerCommand[]): void {
   for (const c of commands) applyCommand(world, c.player, c.cmd);
 
   rebuildSpatial(world);
+  updateAgents(world);
   updateBehaviors(world);
   integrateMovement(world);
+  carryCargo(world);
   updateCombat(world);
   updateAttrition(world);
   resolveDeaths(world);

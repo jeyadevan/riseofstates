@@ -1,6 +1,9 @@
 import type { HudPlayer, HudResource } from '../game/snapshot';
+import { HudTab } from './HudTab';
 
-const LABEL: Record<string, string> = { food: 'Food', timber: 'Timber', metal: 'Metal', knowledge: 'Knowledge' };
+const LABEL: Record<string, string> = { food: 'Food', timber: 'Timber', metal: 'Metal', knowledge: 'Knowledge', oil: 'Oil' };
+/** Oil only matters from the Industrial Age; until then its cell stays hidden. */
+const OIL_AGE = 5;
 
 /**
  * The cap gauge: income fills toward a hard brass line (the commerce limit).
@@ -50,24 +53,64 @@ export function ResourceBar({
   onLibrary,
   researchReady,
   onMenu,
+  onEconomy,
+  economyOpen,
+  open = true,
+  onToggle,
 }: {
   player: HudPlayer;
   onLibrary?: () => void;
   researchReady?: boolean;
   onMenu?: () => void;
+  /** Opens the economy ledger: the resource meters are its button. */
+  onEconomy?: () => void;
+  economyOpen?: boolean;
+  /** In full (else a slim strip of the stores alone). */
+  open?: boolean;
+  /** Tucks the bar away or brings it back (no tab without it). */
+  onToggle?: () => void;
 }) {
   const popFull = player.pop >= player.popLimit;
+  const shown = player.resources.filter((r) => r.key !== 'oil' || player.age >= OIL_AGE || r.stored > 0);
+  const tab = onToggle && <HudTab edge="top" open={open} what="the resource bar" onToggle={onToggle} />;
+  if (!open)
+    return (
+      <header className="resource-bar slim">
+        <span className="slim-age">{player.ageName} Age</span>
+        {shown.map((r) => (
+          <span key={r.key} className={`slim-res res-${r.key}`} title={`${LABEL[r.key]}: ${Math.round(r.effective)} per min`}>
+            <span className="slim-name">{LABEL[r.key]}</span> {Math.floor(r.stored)}
+          </span>
+        ))}
+        <span className={`slim-res${popFull ? ' full' : ''}`}>
+          <span className="slim-name">Population</span> {player.pop}/{player.popLimit}
+        </span>
+        {onMenu && (
+          <button className="slim-btn" onClick={onMenu} title="Pause, save or load (F10)">
+            Menu
+          </button>
+        )}
+        {tab}
+      </header>
+    );
   return (
     <header className="resource-bar">
       <div className="age-plate">
         <span className="age-name">{player.ageName} Age</span>
         <span className="nation">{nationName(player.nation)}</span>
       </div>
-      <div className="res-row">
-        {player.resources.map((r) => (
+      <button
+        type="button"
+        className={`res-row${economyOpen ? ' open' : ''}`}
+        onClick={onEconomy}
+        disabled={!onEconomy}
+        aria-expanded={onEconomy ? economyOpen : undefined}
+        aria-label="Resources: open the economy ledger"
+      >
+        {shown.map((r) => (
           <ResourceCell key={r.key} r={r} />
         ))}
-      </div>
+      </button>
       <div className="civic-stats">
         {onLibrary && (
           <button className={`library-btn${researchReady ? ' ready' : ''}`} onClick={onLibrary} title="Open the Library (Tab)">
@@ -96,6 +139,7 @@ export function ResourceBar({
           </button>
         )}
       </div>
+      {tab}
     </header>
   );
 }

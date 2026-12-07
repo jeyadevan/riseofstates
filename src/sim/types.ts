@@ -14,18 +14,45 @@ export interface TilePos {
   ty: number;
 }
 
-export type ResourceKind = 'food' | 'timber' | 'metal' | 'knowledge';
-export const RESOURCES: readonly ResourceKind[] = ['food', 'timber', 'metal', 'knowledge'];
+export type ResourceKind = 'food' | 'timber' | 'metal' | 'knowledge' | 'oil';
+export const RESOURCES: readonly ResourceKind[] = ['food', 'timber', 'metal', 'knowledge', 'oil'];
 /** Resources governed by the commerce limit. Knowledge has its own cap. */
-export const COMMERCE_RESOURCES: readonly ResourceKind[] = ['food', 'timber', 'metal'];
+export const COMMERCE_RESOURCES: readonly ResourceKind[] = ['food', 'timber', 'metal', 'oil'];
 
 export type Cost = Partial<Record<ResourceKind, number>>;
 
 export type TrackKind = 'military' | 'commerce' | 'civics' | 'science';
 
-export type Age = 0 | 1 | 2 | 3;
+/** Ancient, Classical, Medieval, Gunpowder, Enlightenment, Industrial, Modern, Information. */
+export type Age = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export const LAST_AGE: Age = 7;
 
-export type UnitKind = 'citizen' | 'light' | 'heavy' | 'ranged' | 'cavalry' | 'siege' | 'supply' | 'general';
+export type UnitKind =
+  | 'citizen'
+  | 'light'
+  | 'heavy'
+  | 'ranged'
+  | 'cavalry'
+  | 'siege'
+  | 'supply'
+  | 'general'
+  | 'scout'
+  | 'spy'
+  | 'fighter'
+  | 'bomber'
+  | 'helicopter'
+  | 'missile'
+  | 'warship'
+  | 'battleship'
+  | 'submarine'
+  | 'fishingBoat'
+  | 'transport'
+  | 'caravan'
+  | 'merchant';
+/** Units that fly: they ignore terrain, and only some units can hit them. */
+export const AIR_UNITS: ReadonlySet<UnitKind> = new Set<UnitKind>(['fighter', 'bomber', 'helicopter', 'missile']);
+/** Units that sail: they move only on water, and only some units can hit them. */
+export const NAVAL_UNITS: ReadonlySet<UnitKind> = new Set<UnitKind>(['warship', 'battleship', 'submarine', 'fishingBoat', 'transport', 'merchant']);
 export type MilitaryRole = 'light' | 'heavy' | 'ranged' | 'cavalry' | 'siege';
 export const MILITARY_ROLES: readonly MilitaryRole[] = ['light', 'heavy', 'ranged', 'cavalry', 'siege'];
 
@@ -39,9 +66,15 @@ export type BuildingKind =
   | 'barracks'
   | 'stable'
   | 'siegeWorks'
-  | 'fort';
+  | 'fort'
+  | 'oilWell'
+  | 'airfield'
+  | 'missileSilo'
+  | 'dock'
+  | 'market'
+  | 'wonder';
 export const BUILDING_KINDS: readonly BuildingKind[] = [
-  'city', 'farm', 'woodcutter', 'mine', 'library', 'university', 'barracks', 'stable', 'siegeWorks', 'fort',
+  'city', 'farm', 'woodcutter', 'mine', 'library', 'university', 'barracks', 'stable', 'siegeWorks', 'fort', 'oilWell', 'airfield', 'missileSilo', 'dock', 'market', 'wonder',
 ];
 
 export type NationKind = 'traders' | 'builders' | 'legion';

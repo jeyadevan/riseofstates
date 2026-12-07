@@ -2,21 +2,24 @@
  * The HUD snapshot: a plain, throttled (10 Hz) copy of what React needs.
  * React never reads the sim directly in a render pass.
  */
-import { AGE_NAMES, AGE_TECHS_REQUIRED, CAPTURE_SECONDS, BUILDING_DEFS, TRACKS, UNIT_DEFS } from '../sim/config';
+import { AGE_NAMES, AGE_TECHS_REQUIRED, CAPTURE_SECONDS, BUILDING_DEFS, DT, buildingName, TRACKS, TRANSPORT_CAPACITY, UNIT_DEFS, WONDERS } from '../sim/config';
 import { ageAdvanceCost, ageBlocker, agesBehind, techCount } from '../sim/tech/ages';
 import { maxLevelForAge, researchBlocker, researchCost, TRACK_INFO } from '../sim/tech/tracks';
 import type { Command } from '../sim/commands';
 import { validateCommand } from '../sim/commands';
-import { BUILD_MENU } from '../sim/buildings/kinds';
+import { BUILD_MENU, buildCost } from '../sim/buildings/kinds';
 import { garrisonCapacity } from '../sim/buildings/cities';
 import { canFight } from '../sim/units/combat';
+import { cargoCount } from '../sim/units/transport';
 import { territorialTimeLeft, territoryFraction } from '../sim/victory';
 import { popLimit } from '../sim/buildings/production';
 import { cityLimit } from '../sim/territory/borders';
-import { unitName } from '../sim/units/kinds';
+import { isAir, isNaval, unitName } from '../sim/units/kinds';
 import type { BuildingKind, Cost, EntityId, ResourceKind, TrackKind, UnitKind } from '../sim/types';
-import { RESOURCES } from '../sim/types';
-import { citiesOf, type World } from '../sim/world';
+import { LAST_AGE, RESOURCES } from '../sim/types';
+import { citiesOf, type Unit, type World } from '../sim/world';
+import { restLeft } from '../sim/units/agents';
+import { cityName } from '../render/names';
 
 export interface HudResource {
   key: ResourceKind;
@@ -55,9 +58,19 @@ export type HudSelection =
       own: boolean;
       count: number;
       groups: { kind: UnitKind; name: string; count: number }[];
-      single: { name: string; hp: number; maxHp: number; order: string; owner: number } | null;
+      single: { name: string; hp: number; maxHp: number; order: string; owner: number; note: string | null } | null;
       builds: HudAction[];
+      /** What the scouts, generals and spies in the selection can do: explore, forcedMarch, sabotage, bribe. */
+      abilities: HudAction[];
       canFight: boolean;
+      /** Some of the selection could shelter in a city (ships and aircraft cannot). */
+      canGarrison: boolean;
+      /** Some of the selection are transports with troops aboard. */
+      canUnload: boolean;
+      /** A single transport's load. */
+      cargo: { count: number; cap: number } | null;
+      owner: number;
+      ownerAge: number;
     }
   | {
       type: 'building';
@@ -66,6 +79,13 @@ export type HudSelection =
       owner: number;
       kind: BuildingKind;
       name: string;
+      /** The city's place name (cities only). */
+      place: string | null;
+      /** What the building does, when that is not plain (a wonder's power). */
+      note: string | null;
+      ownerAge: number;
+      /** The age it is drawn in (a wonder keeps the look of the age it was founded in). */
+      lookAge: number;
       hp: number;
       maxHp: number;
       progress: number;
@@ -80,6 +100,8 @@ export type HudSelection =
       garrison: number;
       garrisonCap: number;
       capture: { by: number; frac: number } | null;
+      /** Seconds it stays sabotaged (0 if it is not). */
+      sabotaged: number;
     };
 
 export interface HudMessage {
@@ -87,6 +109,18 @@ export interface HudMessage {
   text: string;
   tone: 'info' | 'warn';
   at: number;
+}
+
+export interface HudScore {
+  id: number;
+  name: string;
+  nation: string;
+  age: number;
+  territoryPct: number;
+  cities: number;
+  pop: number;
+  eliminated: boolean;
+  you: boolean;
 }
 
 export interface Snapshot {
@@ -98,16 +132,36 @@ export interface Snapshot {
   messages: HudMessage[];
   placing: BuildingKind | null;
   attackMoveArmed: boolean;
+  /** A spy's errand waiting for its target. */
+  spyArmed: 'sabotage' | 'bribe' | null;
   research: HudResearch;
   researchOpen: boolean;
+  /** The economy ledger, while it is open. */
+  economy: HudEconomy | null;
   victory: HudVictory;
   /** Match time in seconds. */
   clock: number;
   menuOpen: boolean;
+  scores: HudScore[];
 }
 
 export const BUILD_HOTKEYS: Record<BuildingKind, string> = {
-  farm: 'F', woodcutter: 'W', mine: 'M', library: 'L', university: 'U', barracks: 'B', stable: 'S', siegeWorks: 'G', fort: 'T', city: 'C',
+  farm: 'F',
+  woodcutter: 'W',
+  mine: 'M',
+  library: 'L',
+  university: 'U',
+  barracks: 'B',
+  stable: 'S',
+  siegeWorks: 'G',
+  fort: 'T',
+  city: 'C',
+  oilWell: 'O',
+  airfield: 'A',
+  missileSilo: 'N',
+  dock: 'D',
+  market: 'K',
+  wonder: 'V',
 };
 export const TRAIN_HOTKEYS = ['Q', 'W', 'E', 'R'];
 
@@ -126,6 +180,20 @@ export function hudPlayer(world: World, id: number): HudPlayer {
     cityLimit: cityLimit(world, id),
     territoryPct: world.landTiles ? (100 * p.territory) / world.landTiles : 0,
   };
+}
+
+export function hudScores(world: World, local: number): HudScore[] {
+  return world.players.map((p) => ({
+    id: p.id,
+    name: p.name,
+    nation: p.nation,
+    age: p.age,
+    territoryPct: world.landTiles ? (100 * p.territory) / world.landTiles : 0,
+    cities: citiesOf(world, p.id).length,
+    pop: p.pop,
+    eliminated: p.eliminated,
+    you: p.id === local,
+  }));
 }
 
 function check(world: World, player: number, cmd: Command): { ok: boolean; reason: string } {
@@ -147,7 +215,19 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
       own,
       owner: first.owner,
       kind: first.kind,
-      name: first.kind === 'city' ? (first.tier === 1 ? 'Large City' : 'Small City') : def.name,
+      name:
+        first.kind === 'city'
+          ? first.tier === 1
+            ? 'Large City'
+            : 'Small City'
+          : buildingName(first.kind, first.kind === 'wonder' ? first.era : (world.players[first.owner]?.age ?? 0)),
+      place: first.kind === 'city' ? cityName(first.id) : null,
+      note:
+        first.kind === 'wonder'
+          ? `${AGE_NAMES[first.era] ?? ''} wonder: ${WONDERS[first.era]?.effect ?? ''}${first.progress < 1 ? ', once finished' : ''}`
+          : null,
+      lookAge: first.kind === 'wonder' ? first.era : (world.players[first.owner]?.age ?? 0),
+      ownerAge: world.players[first.owner]?.age ?? 0,
       hp: first.hp,
       maxHp: first.maxHp,
       progress: first.progress,
@@ -174,6 +254,7 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
       garrison: first.kind === 'city' ? garrisonCount(world, first.id) : 0,
       garrisonCap: first.kind === 'city' ? garrisonCapacity(first) : 0,
       capture: first.kind === 'city' && first.captureBy >= 0 ? { by: first.captureBy, frac: first.captureTime / CAPTURE_SECONDS } : null,
+      sabotaged: Math.max(0, ((first.disabledUntil ?? 0) - world.tick) * DT),
     };
   }
   const units = ents.filter((e) => e.type === 'unit');
@@ -189,26 +270,84 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
     count: units.length,
     groups: [...counts.entries()].map(([kind, count]) => ({ kind, count, name: unitName(kind, units.find((u) => u.kind === kind)?.tier ?? 0) })),
     single: single
-      ? { name: unitName(single.kind, single.tier), hp: single.hp, maxHp: single.maxHp, order: describeOrder(single.order.type, single.working), owner: single.owner }
+      ? {
+          name: unitName(single.kind, single.tier),
+          hp: single.hp,
+          maxHp: single.maxHp,
+          order: describeOrder(single.order.type, single.working, repairing(world, single.order)),
+          owner: single.owner,
+          note: agentNote(world, single, player),
+        }
       : null,
+    abilities: own ? abilities(world, player, units) : [],
     canFight: own && units.some((u) => canFight(u)),
+    canGarrison: own && units.some((u) => !isAir(u.kind) && !isNaval(u.kind)),
+    canUnload: own && units.some((u) => u.kind === 'transport' && cargoCount(world, u) > 0),
+    cargo: single && single.kind === 'transport' ? { count: cargoCount(world, single), cap: TRANSPORT_CAPACITY } : null,
+    owner: units[0]?.owner ?? player,
+    ownerAge: world.players[units[0]?.owner ?? player]?.age ?? 0,
     builds:
       own && citizens.length > 0 && p
-        ? BUILD_MENU.map((k) => {
+        ? BUILD_MENU.filter((k) => BUILDING_DEFS[k].minAge <= p.age + 1).map((k) => {
+            // buildings more than one age away stay hidden, so the card stays readable
             const def = BUILDING_DEFS[k];
+            const cost = buildCost(world, p, k);
             let reason = '';
             if (p.age < def.minAge) reason = `Requires the ${AGE_NAMES[def.minAge]} Age`;
-            else if (RESOURCES.some((r) => (def.cost[r] ?? 0) > p.stored[r] + 1e-9)) reason = 'Not enough resources';
-            return { key: k, label: def.name, hotkey: BUILD_HOTKEYS[k], cost: def.cost, ok: reason === '', reason };
+            else if (k === 'wonder' && raisedThisAge(world, p.id, p.age)) reason = 'One wonder an age, and this age has its wonder';
+            else if (RESOURCES.some((r) => (cost[r] ?? 0) > p.stored[r] + 1e-9)) reason = 'Not enough resources';
+            const label = k === 'wonder' ? `${buildingName(k, p.age)} (${WONDERS[p.age]?.effect ?? ''})` : buildingName(k, p.age);
+            return { key: k, label, hotkey: BUILD_HOTKEYS[k], cost, ok: reason === '', reason };
           })
         : [],
   };
 }
 
-function describeOrder(type: string, working: boolean): string {
+/** A word on a general's or spy's state: resting, marching, hidden or found out. */
+function agentNote(world: World, u: Unit, player: number): string | null {
+  const rest = Math.ceil(restLeft(world, u));
+  if (u.kind === 'general') return rest > 0 ? `Forced march ready in ${rest} s` : 'Forced march ready';
+  if (u.kind === 'spy') {
+    if (u.owner !== player) return null;
+    const rivals = (u.seenBy ?? 0) & ~(1 << u.owner);
+    const seen = rivals ? 'Found out: rivals can see it' : 'Unseen by rivals';
+    return rest > 0 ? `${seen}. Ready again in ${rest} s` : seen;
+  }
+  if (u.marchLeft) return `Forced march: ${Math.ceil(u.marchLeft)} s left`;
+  return null;
+}
+
+/** The special orders the scouts, generals and spies among `units` can be given. */
+function abilities(world: World, player: number, units: readonly Unit[]): HudAction[] {
+  const out: HudAction[] = [];
+  const ids = (kind: UnitKind) => units.filter((u) => u.kind === kind && !u.garrisonedIn).map((u) => u.id);
+  const scouts = ids('scout');
+  if (scouts.length) out.push({ key: 'explore', label: 'Explore', hotkey: 'E', cost: {}, ...check(world, player, { kind: 'explore', units: scouts }) });
+  const generals = ids('general');
+  if (generals.length)
+    out.push({ key: 'forcedMarch', label: 'Forced march', hotkey: 'F', cost: {}, ...check(world, player, { kind: 'forcedMarch', units: generals }) });
+  // a resting spy may still set out: it waits by its target until it is ready
+  if (ids('spy').length) {
+    out.push({ key: 'sabotage', label: 'Sabotage', hotkey: 'S', cost: {}, ok: true, reason: '' });
+    out.push({ key: 'bribe', label: 'Bribe', hotkey: 'B', cost: {}, ok: true, reason: '' });
+  }
+  return out;
+}
+
+/** Is this a construct order on a finished building (a repair)? */
+function repairing(world: World, o: { type: string; site?: EntityId }): boolean {
+  if (o.type !== 'construct' || !o.site) return false;
+  const b = world.entities.get(o.site);
+  return !!b && b.type === 'building' && b.progress >= 1;
+}
+
+function describeOrder(type: string, working: boolean, repair = false): string {
+  if (repair) return working ? 'Repairing' : 'Walking to repair';
   switch (type) {
     case 'gather':
       return working ? 'Gathering' : 'Walking to work';
+    case 'fish':
+      return working ? 'Fishing' : 'Sailing to the fishing grounds';
     case 'construct':
       return working ? 'Building' : 'Walking to build';
     case 'move':
@@ -219,6 +358,20 @@ function describeOrder(type: string, working: boolean): string {
       return 'Attacking';
     case 'garrison':
       return 'Garrisoning';
+    case 'embark':
+      return 'Boarding a transport';
+    case 'trade':
+      return 'Trading';
+    case 'unload':
+      return 'Sailing to land the troops';
+    case 'ferry':
+      return 'Taking troops aboard';
+    case 'explore':
+      return 'Exploring';
+    case 'sabotage':
+      return 'Going to sabotage a building';
+    case 'bribe':
+      return 'Going to bribe a soldier';
     default:
       return 'Idle';
   }
@@ -252,7 +405,7 @@ export interface HudResearch {
 export function hudResearch(world: World, id: number): HudResearch {
   const p = world.players[id];
   if (!p) throw new Error('no player');
-  const next = p.age < 3 ? p.age + 1 : null;
+  const next = p.age < LAST_AGE ? p.age + 1 : null;
   const advanceReason = ageBlocker(world, p);
   const behind = agesBehind(world, p);
   return {
@@ -270,14 +423,117 @@ export function hudResearch(world: World, id: number): HudResearch {
       };
     }),
     age: p.age,
-    nextAge: next === null ? null : AGE_NAMES[next] ?? null,
+    nextAge: next === null ? null : (AGE_NAMES[next] ?? null),
     techs: techCount(p.research),
-    techsNeeded: next === null ? 0 : AGE_TECHS_REQUIRED[next] ?? 0,
+    techsNeeded: next === null ? 0 : (AGE_TECHS_REQUIRED[next] ?? 0),
     advanceCost: ageAdvanceCost(world, p),
     advanceOk: advanceReason === null,
     advanceReason: advanceReason ?? '',
     catchUp: behind >= 2 ? 2 : behind >= 1 ? 1 : 0,
   };
+}
+
+// ── Economy ledger ──────────────────────────────────────────────────────────
+
+/** One kind of workplace for a resource: how many work there, of how many places. */
+export interface HudSource {
+  name: string;
+  sites: number;
+  working: number;
+  slots: number;
+}
+
+export interface HudLedgerRow {
+  key: ResourceKind;
+  stored: number;
+  raw: number;
+  effective: number;
+  cap: number;
+  sources: HudSource[];
+}
+
+export interface HudEconomy {
+  rows: HudLedgerRow[];
+  citizens: number;
+  idle: number;
+  /** Caravans and merchant ships, and how many of them are on a route. */
+  traders: number;
+  trading: number;
+}
+
+const SOURCES: Record<ResourceKind, [BuildingKind | 'fishing', string][]> = {
+  food: [
+    ['farm', 'Farms'],
+    ['fishing', 'Fishing boats'],
+  ],
+  timber: [['woodcutter', 'Woodcutters']],
+  metal: [['mine', 'Mines']],
+  knowledge: [
+    ['library', 'Libraries'],
+    ['university', 'Universities'],
+  ],
+  oil: [['oilWell', 'Oil wells']],
+};
+
+/** Where each resource comes from, for the ledger opened from the resource bar. */
+export function hudEconomy(world: World, id: number): HudEconomy {
+  const p = world.players[id];
+  if (!p) throw new Error('no player');
+  const tally = new Map<string, HudSource>();
+  const at = (k: string): HudSource => {
+    let t = tally.get(k);
+    if (!t) tally.set(k, (t = { name: '', sites: 0, working: 0, slots: 0 }));
+    return t;
+  };
+  let citizens = 0;
+  let idle = 0;
+  let traders = 0;
+  let trading = 0;
+  for (const eid of world.ids) {
+    const e = world.entities.get(eid);
+    if (!e || e.owner !== id) continue;
+    if (e.type === 'building') {
+      const def = BUILDING_DEFS[e.kind];
+      if (!def.resource || e.progress < 1) continue;
+      const t = at(e.kind);
+      t.sites++;
+      t.slots += def.slots;
+      t.working += Math.min(e.workers, def.slots);
+    } else if (e.kind === 'fishingBoat') {
+      const t = at('fishing');
+      t.sites++;
+      t.slots++;
+      if (e.working && e.order.type === 'fish') t.working++;
+    } else if (e.kind === 'caravan' || e.kind === 'merchant') {
+      traders++;
+      if (e.order.type === 'trade') trading++;
+    } else if (e.kind === 'citizen') {
+      citizens++;
+      if (e.order.type === 'idle' && !e.garrisonedIn) idle++;
+    }
+  }
+  return {
+    rows: RESOURCES.map((r) => ({
+      key: r,
+      stored: p.stored[r],
+      raw: p.rates[r].raw,
+      effective: p.rates[r].effective,
+      cap: p.rates[r].cap,
+      sources: SOURCES[r].map(([k, name]) => ({ ...(tally.get(k) ?? { sites: 0, working: 0, slots: 0 }), name })),
+    })),
+    citizens,
+    idle,
+    traders,
+    trading,
+  };
+}
+
+function raisedThisAge(world: World, player: number, age: number): boolean {
+  for (const id of world.ids) {
+    const e = world.entities.get(id);
+    if (e && e.type === 'building' && e.kind === 'wonder' && e.owner === player && e.era === age) return true;
+  }
+  return false;
 }
 
 export function garrisonCount(world: World, city: EntityId): number {
@@ -295,6 +551,8 @@ export interface HudVictory {
   winner: number;
   reason: '' | 'conquest' | 'territorial';
   youWon: boolean;
+  /** You have fallen while others still fight on (several rivals). */
+  youOut: boolean;
   winnerName: string;
   holder: number;
   holderName: string;
@@ -311,11 +569,12 @@ export function hudVictory(world: World, local: number): HudVictory {
     winner: v.winner,
     reason: v.reason,
     youWon: v.winner === local,
+    youOut: v.winner < 0 && (world.players[local]?.eliminated ?? false),
     winnerName: winner?.name ?? '',
     holder: v.territorialHolder,
     holderName: holder?.name ?? '',
     holderIsYou: v.territorialHolder === local,
-    holderPct: holder ? (100 * territoryFraction(world, holder.id)) : 0,
+    holderPct: holder ? 100 * territoryFraction(world, holder.id) : 0,
     timeLeft: territorialTimeLeft(world),
   };
 }

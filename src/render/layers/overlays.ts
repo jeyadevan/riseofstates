@@ -6,7 +6,20 @@ import { CAPTURE_RADIUS, CAPTURE_SECONDS, SUPPLY_RADIUS } from '../../sim/config
 import { suffersAttrition, isSupplyProvider } from '../../sim/territory/attrition';
 import { buildingCenter, type World } from '../../sim/world';
 import { palette } from '../colors';
-import { lerpPos, type ViewBounds } from './entities';
+import { UNIT_HEIGHT } from '../art/units';
+import { tileToIso } from '../iso';
+import type { Unit } from '../../sim/world';
+
+export interface ViewBounds {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export function lerpPos(u: Unit, alpha: number): { x: number; y: number } {
+  return { x: u.px + (u.x - u.px) * alpha, y: u.py + (u.y - u.py) * alpha };
+}
 
 export function drawSupplyRadius(
   ctx: CanvasRenderingContext2D,
@@ -39,12 +52,11 @@ export function drawSupplyRadius(
   }
 }
 
-/** A small madder drop above each own unit currently losing HP to attrition. */
+/** A small madder drop above each own unit currently losing HP to attrition. Iso space. */
 export function drawAttritionMarks(
   ctx: CanvasRenderingContext2D,
   world: World,
   alpha: number,
-  tile: number,
   view: ViewBounds,
   localPlayer: number,
   now: number,
@@ -56,13 +68,14 @@ export function drawAttritionMarks(
     const p = lerpPos(u, alpha);
     if (p.x < view.x0 || p.y < view.y0 || p.x > view.x1 || p.y > view.y1) continue;
     if (u.hp <= u.maxHp * 0.2 + 1e-6 || !suffersAttrition(world, u)) continue;
-    const x = p.x * tile + tile * 0.55;
-    const y = p.y * tile - tile * 0.05;
+    const s = tileToIso(p.x, p.y);
+    const x = s.x + 8;
+    const y = s.y - UNIT_HEIGHT[u.kind] - 4;
     ctx.fillStyle = `rgba(214,84,60,${pulse})`;
     ctx.beginPath();
-    ctx.moveTo(x, y - tile * 0.26);
-    ctx.quadraticCurveTo(x + tile * 0.19, y + tile * 0.03, x, y + tile * 0.13);
-    ctx.quadraticCurveTo(x - tile * 0.19, y + tile * 0.03, x, y - tile * 0.26);
+    ctx.moveTo(x, y - 6);
+    ctx.quadraticCurveTo(x + 4.5, y + 1, x, y + 3);
+    ctx.quadraticCurveTo(x - 4.5, y + 1, x, y - 6);
     ctx.fill();
   }
 }

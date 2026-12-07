@@ -74,7 +74,7 @@ describe('save and load', () => {
 
   it('refuses a file that is not a save, or from another version, with a reason', () => {
     expect(() => loadGame('{"hello":1}')).toThrow(/not a Rise of States save/);
-    const text = saveGame(liveMatch()).replace('"version":1', '"version":999');
+    const text = saveGame(liveMatch()).replace('"version":3', '"version":999');
     expect(() => loadGame(text)).toThrow(/version 999/);
   });
 });

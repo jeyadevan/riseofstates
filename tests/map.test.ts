@@ -3,6 +3,9 @@ import { generateMap } from '../src/sim/map/generate';
 import { SpatialGrid } from '../src/sim/map/spatial';
 import { T_FOREST, T_HILLS, T_WATER, terrainPassable } from '../src/sim/map/tiles';
 import { createRng, nextFloat } from '../src/sim/rng';
+import { buildingCenter, createWorld, landRegionAt } from '../src/sim/world';
+import { Borders } from '../src/sim/territory/borders';
+import { checkPlacement } from '../src/sim/buildings/placement';
 
 function fnv(bytes: Uint8Array): number {
   let h = 0x811c9dc5;
@@ -29,12 +32,12 @@ describe('map generation', () => {
     expect(fnv(generateMap(1).terrain)).not.toBe(fnv(generateMap(2).terrain));
   });
 
-  it('is 128×128 with all five terrain kinds and two symmetric starts', () => {
+  it('is 128×128 with all six terrain kinds (oil included) and two symmetric starts', () => {
     const m = generateMap(99);
     expect(m.width).toBe(128);
     expect(m.height).toBe(128);
     const kinds = new Set(m.terrain);
-    expect(kinds.size).toBe(5);
+    expect(kinds.size).toBe(6);
     expect(m.starts).toHaveLength(2);
     const [a, b] = m.starts;
     expect(a!.tx + b!.tx).toBe(127);
@@ -143,5 +146,60 @@ describe('spatial grid', () => {
     // 16× the area: allow for timer noise but reject O(N) behaviour (which would make them equal-ish and large)
     expect(t16 / t4).toBeGreaterThan(4);
     expect(t16 / t4).toBeLessThan(40);
+  });
+});
+
+describe('island maps', () => {
+  it('are deterministic and point-symmetric', () => {
+    const a = generateMap(77, 128, 128, 'islands');
+    const b = generateMap(77, 128, 128, 'islands');
+    expect(fnv(a.terrain)).toBe(fnv(b.terrain));
+    expect(fnv(a.terrain)).not.toBe(fnv(generateMap(77).terrain));
+    for (let i = 0; i < a.terrain.length; i++) expect(a.terrain[i]).toBe(a.terrain[a.terrain.length - 1 - i]);
+  });
+
+  it('put each start on its own island, with one sea joining them and a harbour inside the first border', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const world = createWorld({ seed, mapKind: 'islands', players: [{ name: 'A', nation: 'traders' }, { name: 'B', nation: 'builders' }] });
+      Borders.recompute(world);
+      const [a, b] = world.starts;
+      const ra = landRegionAt(world, a!.tx + 0.5, a!.ty + 0.5);
+      const rb = landRegionAt(world, b!.tx + 0.5, b!.ty + 0.5);
+      expect(ra).toBeGreaterThan(0);
+      expect(rb).toBeGreaterThan(0);
+      expect(ra).not.toBe(rb);
+      // one body of water covers most of the sea
+      const biggest = Math.max(...world.waterSize);
+      const water = world.waterSize.reduce((s, n) => s + n, 0);
+      expect(biggest / water).toBeGreaterThan(0.95);
+      for (const p of world.players) {
+        p.age = 1;
+        const city = [...world.entities.values()].find((e) => e.type === 'building' && e.kind === 'city' && e.owner === p.id);
+        const c = buildingCenter(city as never);
+        let found = false;
+        for (let y = Math.floor(c.y) - 12; y <= c.y + 12 && !found; y++)
+          for (let x = Math.floor(c.x) - 12; x <= c.x + 12 && !found; x++) if (checkPlacement(world, p.id, 'dock', x, y).ok) found = true;
+        expect(found).toBe(true);
+      }
+    }
+  });
+
+  it('give every start open ground, forest and hills nearby', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const m = generateMap(seed, 128, 128, 'islands');
+      for (const s of m.starts) {
+        let forest = 0;
+        let hills = 0;
+        for (let dy = -11; dy <= 11; dy++)
+          for (let dx = -11; dx <= 11; dx++) {
+            const t = m.terrain[(s.ty + dy) * m.width + s.tx + dx];
+            if (t === T_FOREST) forest++;
+            if (t === T_HILLS) hills++;
+          }
+        expect(forest).toBeGreaterThan(5);
+        expect(hills).toBeGreaterThan(5);
+        expect(terrainPassable(m.terrain[s.ty * m.width + s.tx]!)).toBe(true);
+      }
+    }
   });
 });

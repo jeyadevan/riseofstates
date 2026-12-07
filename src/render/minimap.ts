@@ -1,18 +1,19 @@
 /**
- * The minimap: the whole map at a glance, with territory, every building and
- * unit, and the camera's view. Terrain and territory are baked into a
- * one-pixel-per-tile image, re-baked only when borders change. Entities and
- * the view frame are drawn over it each refresh.
+ * The minimap: the whole map as an isometric diamond, matching the main
+ * view's orientation, with territory, every building and unit, and the
+ * camera's view as a rectangle. Terrain and territory are baked into a
+ * one-pixel-per-tile image, re-baked only when borders change; it is drawn
+ * through the same 2:1 shear as the main view.
  *
- * `drawMapPreview` uses the same terrain colours for the start screen's
- * preview of a seed's map.
+ * `drawMapPreview` uses the same projection for the start screen's preview.
  */
-import { TILE_PX } from '../sim/config';
 import type { TileMap } from '../sim/map/tiles';
 import type { TilePos } from '../sim/types';
 import type { World } from '../sim/world';
 import type { Camera } from './camera';
+import type { Fog } from './fog';
 import { palette } from './colors';
+import { ISO_HH, ISO_HW, isoToTile } from './iso';
 import { TERRAIN_COLORS } from './layers/terrain';
 
 function rgb(hex: string): [number, number, number] {
@@ -36,9 +37,9 @@ function bakeTiles(map: TileMap, owner: Int8Array | null): HTMLCanvasElement {
     const o = owner ? (owner[i] as number) : -1;
     const t = o >= 0 ? tint[o] : undefined;
     if (t) {
-      r = r * 0.55 + t[0] * 0.45;
-      g = g * 0.55 + t[1] * 0.45;
-      b = b * 0.55 + t[2] * 0.45;
+      r = r * 0.5 + t[0] * 0.5;
+      g = g * 0.5 + t[1] * 0.5;
+      b = b * 0.5 + t[2] * 0.5;
     }
     img.data[i * 4] = r;
     img.data[i * 4 + 1] = g;
@@ -49,77 +50,103 @@ function bakeTiles(map: TileMap, owner: Int8Array | null): HTMLCanvasElement {
   return c;
 }
 
+/** Fit a map's diamond into a w×h box: scale and offset from iso pixels. */
+export function diamondFit(mapW: number, mapH: number, w: number, h: number): { s: number; ox: number; oy: number } {
+  const isoW = (mapW + mapH) * ISO_HW;
+  const isoH = (mapW + mapH) * ISO_HH;
+  const s = Math.min(w / isoW, h / isoH);
+  return { s, ox: (w - isoW * s) / 2 + mapH * ISO_HW * s, oy: (h - isoH * s) / 2 };
+}
+
+/** Set a transform that draws tile coordinates into the fitted diamond. */
+function tileTransform(ctx: CanvasRenderingContext2D, dpr: number, fit: { s: number; ox: number; oy: number }): void {
+  const a = ISO_HW * fit.s * dpr;
+  const b = ISO_HH * fit.s * dpr;
+  ctx.setTransform(a, b, -a, b, fit.ox * dpr, fit.oy * dpr);
+}
+
 export class MinimapRenderer {
   private base: HTMLCanvasElement | null = null;
   private bakedVersion = -1;
 
   constructor(private readonly world: World) {}
 
-  /** Tile under a point on a minimap of `size` CSS pixels. */
-  toTile(px: number, py: number, size: number): { x: number; y: number } {
+  /** Tile under a point on a minimap of w×h CSS pixels. */
+  toTile(px: number, py: number, w: number, h: number): { x: number; y: number } {
     const { width, height } = this.world.map;
-    const s = size / Math.max(width, height);
-    return { x: Math.min(width, Math.max(0, px / s)), y: Math.min(height, Math.max(0, py / s)) };
+    const fit = diamondFit(width, height, w, h);
+    const t = isoToTile((px - fit.ox) / fit.s, (py - fit.oy) / fit.s);
+    return { x: Math.min(width, Math.max(0, t.x)), y: Math.min(height, Math.max(0, t.y)) };
   }
 
-  draw(ctx: CanvasRenderingContext2D, size: number, camera: Camera, localPlayer: number): void {
+  draw(ctx: CanvasRenderingContext2D, w: number, h: number, camera: Camera, localPlayer: number, fog: Fog | null = null): void {
     const world = this.world;
     const { width, height } = world.map;
     if (!this.base || this.bakedVersion !== world.bordersVersion) {
       this.base = bakeTiles(world.map, world.owner);
       this.bakedVersion = world.bordersVersion;
     }
-    const s = size / Math.max(width, height);
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, size, size);
-    ctx.drawImage(this.base, 0, 0, width * s, height * s);
+    const dpr = ctx.canvas.width / w;
+    const fit = diamondFit(width, height, w, h);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    tileTransform(ctx, dpr, fit);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.base, 0, 0);
+    const veil = fog?.tiles();
+    if (veil) ctx.drawImage(veil, 0, 0);
 
     // Buildings, then units on top; the local player's last so they read first.
     for (const pass of [0, 1] as const) {
       for (const id of world.ids) {
         const e = world.entities.get(id);
-        if (!e || (e.owner === localPlayer) !== (pass === 1)) continue;
+        if (!e || (e.owner === localPlayer) !== (pass === 1) || (fog && !fog.shows(e))) continue;
         const pal = palette(e.owner);
         if (e.type === 'building') {
-          ctx.fillStyle = e.progress < 1 ? pal.dark : pal.fill;
           const big = e.kind === 'city' ? 1 : 0;
-          ctx.fillRect((e.tx - big) * s, (e.ty - big) * s, (e.size + 2 * big) * s, (e.size + 2 * big) * s);
+          ctx.fillStyle = e.kind === 'city' ? '#f4ecd8' : e.progress < 1 ? pal.dark : pal.fill;
+          ctx.fillRect(e.tx - big, e.ty - big, e.size + 2 * big, e.size + 2 * big);
           if (e.kind === 'city') {
-            ctx.strokeStyle = pal.light;
-            ctx.lineWidth = 1;
-            ctx.strokeRect((e.tx - big) * s + 0.5, (e.ty - big) * s + 0.5, (e.size + 2 * big) * s - 1, (e.size + 2 * big) * s - 1);
+            ctx.fillStyle = pal.fill;
+            ctx.fillRect(e.tx - big + 0.8, e.ty - big + 0.8, e.size + 2 * big - 1.6, e.size + 2 * big - 1.6);
           }
         } else if (!e.garrisonedIn) {
           ctx.fillStyle = pal.light;
-          const d = Math.max(2, s * 1.2);
-          ctx.fillRect(e.x * s - d / 2, e.y * s - d / 2, d, d);
+          ctx.fillRect(e.x - 1, e.y - 1, 2, 2);
         }
       }
     }
 
-    // The camera's view.
-    const tl = camera.screenToWorld(0, 0);
-    const br = camera.screenToWorld(camera.viewW, camera.viewH);
-    const x0 = Math.max(0, (tl.x / TILE_PX) * s);
-    const y0 = Math.max(0, (tl.y / TILE_PX) * s);
-    const x1 = Math.min(width * s, (br.x / TILE_PX) * s);
-    const y1 = Math.min(height * s, (br.y / TILE_PX) * s);
-    ctx.strokeStyle = '#c9a456';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x0 + 0.75, y0 + 0.75, Math.max(0, x1 - x0 - 1.5), Math.max(0, y1 - y0 - 1.5));
+    // The camera's view: a rectangle on the diamond.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const v = camera.isoView();
+    const x0 = fit.ox + v.x0 * fit.s;
+    const y0 = fit.oy + v.y0 * fit.s;
+    const x1 = fit.ox + v.x1 * fit.s;
+    const y1 = fit.oy + v.y1 * fit.s;
+    ctx.strokeStyle = 'rgba(10,8,4,0.6)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.strokeStyle = '#f0e2b6';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
   }
 }
 
 /** Start-screen preview: the terrain of a map with each player's start marked. */
-export function drawMapPreview(ctx: CanvasRenderingContext2D, size: number, map: TileMap, starts: readonly TilePos[], you: number): void {
-  const s = size / Math.max(map.width, map.height);
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, size, size);
-  ctx.drawImage(bakeTiles(map, null), 0, 0, map.width * s, map.height * s);
+export function drawMapPreview(ctx: CanvasRenderingContext2D, w: number, h: number, map: TileMap, starts: readonly TilePos[], you: number): void {
+  const dpr = ctx.canvas.width / w;
+  const fit = diamondFit(map.width, map.height, w, h);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  tileTransform(ctx, dpr, fit);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(bakeTiles(map, null), 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   starts.forEach((p, i) => {
     const pal = palette(i);
-    const cx = (p.tx + 0.5) * s;
-    const cy = (p.ty + 0.5) * s;
+    const cx = fit.ox + (p.tx + 0.5 - (p.ty + 0.5)) * ISO_HW * fit.s;
+    const cy = fit.oy + (p.tx + 0.5 + p.ty + 0.5) * ISO_HH * fit.s;
     ctx.beginPath();
     ctx.arc(cx, cy, i === you ? 9 : 7, 0, Math.PI * 2);
     ctx.fillStyle = pal.fill;

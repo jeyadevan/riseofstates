@@ -3,11 +3,17 @@
  * which entity it is fighting. Sets desired velocity and `target`; the combat
  * system resolves hits afterwards. Runs in ascending id order.
  */
-import { ARRIVE_EPSILON, LEASH_FACTOR, UNIT_DEFS, WORK_DISTANCE } from '../config';
+import { ARRIVE_EPSILON, FISH_REACH, LEASH_FACTOR, UNIT_DEFS, WORK_DISTANCE } from '../config';
 import { garrisonCapacity } from '../buildings/cities';
-import { distToBuilding, type Entity, type Unit, type World } from '../world';
-import { acquireTarget, canFight, inRange, validTarget } from './combat';
-import { navigate, resetNav, unitRadius } from './movement';
+import { distToBuilding, type Entity, type FormationSlot, type Unit, type World } from '../world';
+import { acquireTarget, canFight, canHit, inRange, validTarget } from './combat';
+import { stepMissile } from './missiles';
+import { marchInFormation, updateAnchors } from './formation';
+import { gridOf, navigate, resetNav, unitRadius, unitSpeed } from './movement';
+import { lineClear } from './pathfinding';
+import { stepEmbark, stepFerry, stepUnload } from './transport';
+import { stepTrade } from '../economy/trade';
+import { stepExplore, stepSpy } from './agents';
 
 export function groupArriveRadius(groupSize: number): number {
   return 0.5 + 0.6 * Math.sqrt(groupSize);
@@ -28,7 +34,14 @@ export function becomeIdle(world: World, u: Unit): void {
  * already arrived counts as arriving — so a crowd settles around the point
  * instead of fighting over it.
  */
-export function stepPointMove(world: World, u: Unit, gx: number, gy: number, group: number, groupSize: number): boolean {
+export function stepPointMove(world: World, u: Unit, gx: number, gy: number, group: number, groupSize: number, form?: FormationSlot): boolean {
+  // in formation, the unit's goal is its own place in the block
+  const cx = gx;
+  const cy = gy;
+  if (form) {
+    gx = form.sx;
+    gy = form.sy;
+  }
   const dx = gx - u.x;
   const dy = gy - u.y;
   const d = Math.sqrt(dx * dx + dy * dy);
@@ -59,8 +72,24 @@ export function stepPointMove(world: World, u: Unit, gx: number, gy: number, gro
     u.bestDist = d;
     u.bestDistTick = world.tick;
   }
+  if (form) {
+    // the last stretch: straight to its place, still at the block's pace
+    const { width, height } = world.map;
+    if (d <= 6 && (isAirLayer(form) || lineClear(gridOf(world, u), width, height, u.x, u.y, gx, gy, unitRadius(u) * 0.9))) {
+      navigate(world, u, gx, gy, false, Math.min(unitSpeed(u), form.pace * 1.2));
+      return false;
+    }
+    if (marchInFormation(world, u, form)) return false;
+    // out of the line: make its own way toward the destination
+    if (!navigate(world, u, cx, cy, true)) return true;
+    return false;
+  }
   if (!navigate(world, u, gx, gy, groupSize > 1)) return true; // unreachable: give up
   return false;
+}
+
+function isAirLayer(form: FormationSlot): boolean {
+  return form.key % 4 === 1;
 }
 
 /** Close to attack range of `t` (or hold still if already in range). */
@@ -95,7 +124,7 @@ function stepIdle(world: World, u: Unit): void {
     if (lx * lx + ly * ly > (sight * LEASH_FACTOR) ** 2) t = null;
   }
   if (!t && shouldScan(world, u)) {
-    const id = acquireTarget(world, u, sight, u.kind === 'siege');
+    const id = acquireTarget(world, u, sight, u.kind === 'siege' || u.kind === 'bomber' || u.kind === 'battleship');
     t = id ? validTarget(world, u.owner, id) : null;
   }
   if (t) {
@@ -118,20 +147,25 @@ function stepIdle(world: World, u: Unit): void {
 }
 
 export function updateBehaviors(world: World): void {
+  updateAnchors(world);
   for (const id of world.ids) {
     const u = world.entities.get(id);
     if (!u || u.type !== 'unit' || u.garrisonedIn) continue;
     u.vx = 0;
     u.vy = 0;
+    if (u.kind === 'missile') {
+      stepMissile(world, u);
+      continue;
+    }
     const o = u.order;
-    if (o.type !== 'gather' && o.type !== 'construct') u.working = false;
+    if (o.type !== 'gather' && o.type !== 'construct' && o.type !== 'fish') u.working = false;
     switch (o.type) {
       case 'idle':
         stepIdle(world, u);
         break;
       case 'move':
         u.target = 0;
-        if (stepPointMove(world, u, o.x, o.y, o.group, o.groupSize)) {
+        if (stepPointMove(world, u, o.x, o.y, o.group, o.groupSize, o.form)) {
           becomeIdle(world, u);
           u.arrivedGroup = o.group;
         }
@@ -147,7 +181,7 @@ export function updateBehaviors(world: World): void {
           u.bestDistTick = world.tick; // fighting is not being stuck
         } else {
           u.target = 0;
-          if (stepPointMove(world, u, o.x, o.y, o.group, o.groupSize)) {
+          if (stepPointMove(world, u, o.x, o.y, o.group, o.groupSize, o.form)) {
             becomeIdle(world, u);
             u.arrivedGroup = o.group;
           }
@@ -156,7 +190,7 @@ export function updateBehaviors(world: World): void {
       }
       case 'attack': {
         const t = validTarget(world, u.owner, o.target);
-        if (!t || !canFight(u)) {
+        if (!t || !canFight(u) || !canHit(u.kind, t)) {
           u.target = 0;
           becomeIdle(world, u);
         } else engage(world, u, t);
@@ -171,14 +205,76 @@ export function updateBehaviors(world: World): void {
         u.target = 0;
         stepGarrison(world, u, o.city);
         break;
+      case 'fish':
+        u.target = 0;
+        stepFish(world, u, o.shoal);
+        break;
+      case 'embark':
+        u.target = 0;
+        stepEmbark(world, u, o.ship, o.x, o.y);
+        break;
+      case 'unload':
+        u.target = 0;
+        stepUnload(world, u, o);
+        break;
+      case 'ferry':
+        u.target = 0;
+        stepFerry(world, u, o);
+        break;
+      case 'trade':
+        u.target = 0;
+        stepTrade(world, u, o.a, o.b, o.leg);
+        break;
+      case 'explore':
+        u.target = 0;
+        stepExplore(world, u, o);
+        break;
+      case 'sabotage':
+      case 'bribe':
+        u.target = 0;
+        stepSpy(world, u, o);
+        break;
     }
   }
+}
+
+/** Where boats lie round a shoal, so several can fish it without crowding: a ring, picked by id. */
+const FISH_BERTHS: readonly [number, number][] = [
+  [0.9, 0],
+  [0.45, 0.78],
+  [-0.45, 0.78],
+  [-0.9, 0],
+  [-0.45, -0.78],
+  [0.45, -0.78],
+];
+
+/** Sail to a shoal and fish it: lie to at a berth beside it, nets out. */
+function stepFish(world: World, u: Unit, index: number): void {
+  const s = world.shoals[index];
+  if (!s || u.kind !== 'fishingBoat') {
+    u.working = false;
+    becomeIdle(world, u);
+    return;
+  }
+  const [ox, oy] = FISH_BERTHS[u.id % FISH_BERTHS.length] as [number, number];
+  const { width } = world.map;
+  let bx = s.x + ox;
+  let by = s.y + oy;
+  if (!world.navigable[Math.floor(by) * width + Math.floor(bx)]) {
+    bx = s.x;
+    by = s.y;
+  }
+  u.working = (s.x - u.x) ** 2 + (s.y - u.y) ** 2 <= FISH_REACH * FISH_REACH;
+  // at the berth: lie still (separation keeps the boats apart)
+  if ((bx - u.x) ** 2 + (by - u.y) ** 2 < 0.04) return;
+  navigate(world, u, bx, by, false);
 }
 
 /** Walk to a site and work it once within reach. */
 function stepWork(world: World, u: Unit, siteId: number, construct: boolean): void {
   const b = world.entities.get(siteId);
-  if (!b || b.type !== 'building' || b.owner !== u.owner || (construct && b.progress >= 1)) {
+  // builders stop when it is built, or (repairing) when it is whole again
+  if (!b || b.type !== 'building' || b.owner !== u.owner || (construct && b.progress >= 1 && b.hp >= b.maxHp)) {
     u.working = false;
     becomeIdle(world, u);
     return;

@@ -11,6 +11,7 @@ import {
   START_STORED,
   TRADERS_MAX_OVER_CAP,
   TRADERS_STEP,
+  WONDER_CAP,
 } from '../config';
 import type { ResourceKind } from '../types';
 import type { Player } from '../world';
@@ -30,7 +31,9 @@ export function knowledgeCap(age: number): number {
 }
 
 export function capFor(player: Player, r: ResourceKind): number {
-  return r === 'knowledge' ? knowledgeCap(player.age) : commerceCap(player.research.commerce);
+  if (r === 'knowledge') return knowledgeCap(player.age);
+  // the Royal Exchange (a wonder of the Enlightenment) raises the limit
+  return commerceCap(player.research.commerce) + (player.wonders & (1 << 4) ? WONDER_CAP : 0);
 }
 
 /**

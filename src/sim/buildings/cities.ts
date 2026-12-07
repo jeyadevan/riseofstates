@@ -20,7 +20,7 @@ import {
   SMALL_CITY_GARRISON,
 } from '../config';
 import { borderRadius, inCityRadius } from '../territory/borders';
-import type { BuildingKind, PlayerId } from '../types';
+import { AIR_UNITS, NAVAL_UNITS, type BuildingKind, type PlayerId } from '../types';
 import { buildingCenter, hostile, type Building, type World } from '../world';
 
 export function largeCityThreshold(world: World, city: Building): number {
@@ -82,7 +82,8 @@ function militaryAround(world: World, city: Building): Map<number, number> {
   world.cache.spatial.queryRadius(x, y, CAPTURE_RADIUS, near);
   for (const id of near) {
     const u = world.entities.get(id);
-    if (!u || u.type !== 'unit' || u.garrisonedIn || u.hp <= 0 || !UNIT_DEFS[u.kind].military) continue;
+    // aircraft cannot hold ground
+    if (!u || u.type !== 'unit' || u.garrisonedIn || u.hp <= 0 || !UNIT_DEFS[u.kind].military || AIR_UNITS.has(u.kind) || NAVAL_UNITS.has(u.kind)) continue;
     counts.set(u.owner, (counts.get(u.owner) ?? 0) + 1);
   }
   return counts;

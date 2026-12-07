@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { generateMap } from '../sim/map/generate';
+import { matchMap, type MapKind } from '../sim/map/generate';
 import { loadGame } from '../sim/save';
 import type { Session } from '../sim/session';
 import type { AiDifficulty, NationKind } from '../sim/types';
 import type { WorldSetup } from '../sim/world';
+import { palette } from '../render/colors';
 import { drawMapPreview } from '../render/minimap';
 import { describeSave, readSave, readSaveMeta } from './storage';
 
@@ -19,29 +20,57 @@ const DIFFICULTIES: { kind: AiDifficulty; name: string; note: string }[] = [
   { kind: 'hard', name: 'Hard', note: 'Acts quickly, runs a bigger economy and attacks sooner.' },
 ];
 
-const PREVIEW = 420;
+const MAPS: { kind: MapKind; name: string; note: string }[] = [
+  { kind: 'continent', name: 'Continent', note: 'One land with a sea in the middle: armies march to war, fleets fight for the water.' },
+  { kind: 'islands', name: 'Islands', note: 'Each side on its own island, with more to claim between. Armies cross only by transport.' },
+];
 
-/** The rival plays one of the other two nations, chosen by the map seed. */
-export function matchSetup(nation: NationKind, difficulty: AiDifficulty, seed: number): WorldSetup {
+const RIVALS: { count: number; name: string; note: string }[] = [
+  { count: 1, name: 'One', note: 'One against one, from opposite corners.' },
+  { count: 2, name: 'Two', note: 'Three nations, each for itself, on a larger map with a corner left free to settle.' },
+  { count: 3, name: 'Three', note: 'Four nations, each for itself, one in every corner of a larger map.' },
+];
+
+/** With several rivals, each is called by its colour (see PLAYER_COLORS). */
+const RIVAL_NAMES = ['Red', 'Gold', 'Green'];
+
+const PREVIEW_W = 480;
+const PREVIEW_H = 270;
+
+/**
+ * The rivals play the other two nations first, in an order chosen by the map
+ * seed; a third rival plays your own nation. Rivals take the corners
+ * clockwise from yours.
+ */
+export function matchSetup(nation: NationKind, difficulty: AiDifficulty, seed: number, mapKind: MapKind = 'continent', rivals = 1): WorldSetup {
   const others = NATIONS.map((n) => n.kind).filter((k) => k !== nation);
+  const order = [others[seed % others.length], others[(seed + 1) % others.length], nation];
   return {
     seed,
+    mapKind,
     players: [
       { name: 'You', nation },
-      { name: 'Rival', nation: others[seed % others.length] ?? 'legion', ai: difficulty },
+      ...order.slice(0, rivals).map((k, i) => ({ name: rivals === 1 ? 'Rival' : (RIVAL_NAMES[i] ?? 'Rival'), nation: k ?? 'legion', ai: difficulty })),
     ],
   };
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(items: string[]): string {
+  return items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
 export function StartScreen({ onStart, onContinue }: { onStart: (setup: WorldSetup) => void; onContinue: (s: Session) => void }) {
   const [nation, setNation] = useState<NationKind>('traders');
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal');
   const [seedText, setSeedText] = useState('42');
+  const [mapKind, setMapKind] = useState<MapKind>('continent');
+  const [rivals, setRivals] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const meta = useMemo(readSaveMeta, []);
   const seed = Math.abs(Math.floor(Number(seedText))) >>> 0;
   const seedOk = seedText.trim() !== '' && Number.isFinite(Number(seedText));
-  const map = useMemo(() => (seedOk ? generateMap(seed) : null), [seed, seedOk]);
+  const map = useMemo(() => (seedOk ? matchMap(seed, mapKind, 1 + rivals) : null), [seed, seedOk, mapKind, rivals]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -49,14 +78,14 @@ export function StartScreen({ onStart, onContinue }: { onStart: (setup: WorldSet
     const ctx = c?.getContext('2d');
     if (!c || !ctx || !map) return;
     const dpr = window.devicePixelRatio || 1;
-    c.width = PREVIEW * dpr;
-    c.height = PREVIEW * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawMapPreview(ctx, PREVIEW, map, map.starts, 0);
-  }, [map]);
+    c.width = PREVIEW_W * dpr;
+    c.height = PREVIEW_H * dpr;
+    drawMapPreview(ctx, PREVIEW_W, PREVIEW_H, map, map.starts.slice(0, 1 + rivals), 0);
+  }, [map, rivals]);
 
-  const rival = matchSetup(nation, difficulty, seed).players[1]?.nation;
-  const rivalName = NATIONS.find((n) => n.kind === rival)?.name ?? 'Rival';
+  const setup = matchSetup(nation, difficulty, seed, mapKind, rivals);
+  const nationOf = (k: NationKind) => NATIONS.find((n) => n.kind === k)?.name ?? k;
+  const opponents = setup.players.slice(1);
 
   const continueSaved = () => {
     try {
@@ -76,7 +105,7 @@ export function StartScreen({ onStart, onContinue }: { onStart: (setup: WorldSet
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (seedOk) onStart(matchSetup(nation, difficulty, seed));
+            if (seedOk) onStart(setup);
           }}
         >
           <fieldset className="start-field">
@@ -91,8 +120,17 @@ export function StartScreen({ onStart, onContinue }: { onStart: (setup: WorldSet
           </fieldset>
 
           <fieldset className="start-field">
-            <legend>Opponent</legend>
-            <div className="segmented" role="radiogroup">
+            <legend>Rivals</legend>
+            <div className="segmented" role="radiogroup" aria-label="Number of rivals">
+              {RIVALS.map((r) => (
+                <label key={r.count} className={`segment${rivals === r.count ? ' on' : ''}`}>
+                  <input type="radio" name="rivals" value={r.count} checked={rivals === r.count} onChange={() => setRivals(r.count)} />
+                  {r.name}
+                </label>
+              ))}
+            </div>
+            <p className="choice-note">{RIVALS.find((r) => r.count === rivals)?.note}</p>
+            <div className="segmented" role="radiogroup" aria-label="Difficulty">
               {DIFFICULTIES.map((d) => (
                 <label key={d.kind} className={`segment${difficulty === d.kind ? ' on' : ''}`}>
                   <input type="radio" name="difficulty" value={d.kind} checked={difficulty === d.kind} onChange={() => setDifficulty(d.kind)} />
@@ -101,12 +139,24 @@ export function StartScreen({ onStart, onContinue }: { onStart: (setup: WorldSet
               ))}
             </div>
             <p className="choice-note">
-              {DIFFICULTIES.find((d) => d.kind === difficulty)?.note} The rival plays the {rivalName}.
+              {DIFFICULTIES.find((d) => d.kind === difficulty)?.note}{' '}
+              {opponents.length === 1
+                ? `The rival plays the ${nationOf(opponents[0]!.nation)}.`
+                : `${listed(opponents.map((p) => `${p.name} plays the ${nationOf(p.nation)}`))}.`}
             </p>
           </fieldset>
 
           <fieldset className="start-field">
             <legend>Map</legend>
+            <div className="segmented" role="radiogroup">
+              {MAPS.map((m) => (
+                <label key={m.kind} className={`segment${mapKind === m.kind ? ' on' : ''}`}>
+                  <input type="radio" name="map" value={m.kind} checked={mapKind === m.kind} onChange={() => setMapKind(m.kind)} />
+                  {m.name}
+                </label>
+              ))}
+            </div>
+            <p className="choice-note">{MAPS.find((m) => m.kind === mapKind)?.note}</p>
             <div className="seed-row">
               <label className="seed-label" htmlFor="seed">
                 Seed
@@ -139,9 +189,17 @@ export function StartScreen({ onStart, onContinue }: { onStart: (setup: WorldSet
       </section>
 
       <figure className="start-map">
-        <canvas ref={canvasRef} style={{ width: PREVIEW, height: PREVIEW }} aria-label={`Map for seed ${seed}`} />
+        <canvas ref={canvasRef} style={{ width: PREVIEW_W, height: PREVIEW_H }} aria-label={`Map for seed ${seed}`} />
         <figcaption>
-          You start at the <span className="you-mark">blue</span> city, the rival at the <span className="rival-mark">red</span>. Forests give timber, hills give metal.
+          You start at the <span className="you-mark">blue</span> city,{' '}
+          {opponents.length === 1 ? 'the rival at the ' : 'your rivals at the '}
+          {opponents.map((p, i) => (
+            <span key={i}>
+              {i > 0 && (i === opponents.length - 1 ? ' and ' : ', ')}
+              <span style={{ color: palette(i + 1).line }}>{['red', 'gold', 'green'][i]}</span>
+            </span>
+          ))}
+          . Forests give timber, hills give metal.
         </figcaption>
       </figure>
     </main>

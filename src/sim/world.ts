@@ -10,13 +10,15 @@
  */
 import {
   BUILDING_DEFS,
+  DOCK_MIN_WATER,
+  EXPLORE_CELL,
+  SHOAL_SPACING,
   START_CITIZENS,
   START_STORED,
   UNIT_DEFS,
-  UNIT_TIER_SCALE,
   SPATIAL_CELL,
 } from './config';
-import { generateMap, type GeneratedMap } from './map/generate';
+import { inFirstPart, matchMap, orbit, seatsOf, type GeneratedMap, type MapKind } from './map/generate';
 import { SpatialGrid } from './map/spatial';
 import { inBounds, isLand, terrainPassable, type TileMap } from './map/tiles';
 import { createRng, type Rng } from './rng';
@@ -35,17 +37,51 @@ import type {
 import type { FlowField } from './units/pathfinding';
 import { PathFinder } from './units/pathfinding';
 import { Borders } from './territory/borders';
+import { tierScale } from './units/kinds';
 
 // ── Entities ────────────────────────────────────────────────────────────────
 
+/**
+ * A unit's place in a marching formation: its offset from the formation's
+ * centre (`ox`, `oy`), its final place on the ground (`sx`, `sy`), the pace
+ * the formation keeps (its slowest unit), and the key the formation's units
+ * share (group and layer).
+ */
+export interface FormationSlot {
+  ox: number;
+  oy: number;
+  sx: number;
+  sy: number;
+  pace: number;
+  key: number;
+}
+
 export type UnitOrder =
   | { type: 'idle' }
-  | { type: 'move'; x: number; y: number; group: number; groupSize: number }
-  | { type: 'attackMove'; x: number; y: number; group: number; groupSize: number }
+  | { type: 'move'; x: number; y: number; group: number; groupSize: number; form?: FormationSlot }
+  | { type: 'attackMove'; x: number; y: number; group: number; groupSize: number; form?: FormationSlot }
   | { type: 'attack'; target: EntityId }
   | { type: 'gather'; site: EntityId }
   | { type: 'construct'; site: EntityId }
-  | { type: 'garrison'; city: EntityId };
+  | { type: 'garrison'; city: EntityId }
+  | { type: 'fish'; shoal: number }
+  /** A land unit walking to the shore at (x, y) to board a transport. */
+  | { type: 'embark'; ship: EntityId; x: number; y: number }
+  /** A transport sailing to (wx, wy), off the land at (x, y), to put its troops ashore and send them on to (tx, ty). */
+  | { type: 'unload'; x: number; y: number; wx: number; wy: number; tx: number; ty: number }
+  /**
+   * A transport called to ferry troops: it waits at (wx, wy) while they
+   * board (`waited` ticks so far, with some aboard), then carries them over
+   * to land and sends them on to (tx, ty).
+   */
+  | { type: 'ferry'; wx: number; wy: number; tx: number; ty: number; waited: number }
+  /** A caravan or merchant ship plying between two own cities or docks; `leg` 0 is outward to `b`. */
+  | { type: 'trade'; a: EntityId; b: EntityId; leg: 0 | 1 }
+  /** A scout exploring on its own: making for (x, y), the nearest land it has not seen; it picks again at `pick`. */
+  | { type: 'explore'; x: number; y: number; pick: number }
+  /** A spy closing on an enemy building to sabotage it, or an enemy soldier to bribe. */
+  | { type: 'sabotage'; target: EntityId }
+  | { type: 'bribe'; target: EntityId };
 
 export interface Unit {
   id: EntityId;
@@ -57,6 +93,9 @@ export interface Unit {
   /** Desired velocity this tick (tiles/s), set by behaviour, consumed by movement. */
   vx: number;
   vy: number;
+  /** Actual velocity (tiles/s): it turns toward the desired one as fast as the unit can accelerate. */
+  mvx: number;
+  mvy: number;
   /** Position at the start of the tick, for render interpolation. */
   px: number;
   py: number;
@@ -79,10 +118,20 @@ export interface Unit {
   bestDistTick: number;
   /** At a gather/construct site and contributing. */
   working: boolean;
-  /** City this unit is garrisoned inside (0 = on the map). */
+  /** City this unit is garrisoned inside, or transport it is aboard (0 = on the map). */
   garrisonedIn: EntityId;
+  /** What a unit being ferried takes up once landed (to build or gather over the water); otherwise it marches on. */
+  after?: UnitOrder;
   /** Group id of the last move this unit arrived from (arrival contagion). */
   arrivedGroup: number;
+  /** Generals and spies: the tick their ability can next be used. */
+  readyAt?: number;
+  /** Forced march: seconds left of moving faster. */
+  marchLeft?: number;
+  /** Spies: seen by every rival until this tick (after acting). */
+  revealedUntil?: number;
+  /** Spies: the players who can see it this tick, one bit each (derived each tick). */
+  seenBy?: number;
   /** Anchor for idle auto-acquire leash. */
   homeX: number;
   homeY: number;
@@ -112,6 +161,10 @@ export interface Building {
   reduced: boolean;
   captureBy: PlayerId;
   captureTime: number;
+  /** The age the building was founded in (a wonder's look and power). */
+  era: number;
+  /** Sabotaged by a spy: it trains, gathers and shoots nothing until this tick. */
+  disabledUntil?: number;
 }
 
 export type Entity = Unit | Building;
@@ -138,6 +191,8 @@ export interface Player {
   territory: number;
   /** Units alive (including garrisoned), updated each tick. */
   pop: number;
+  /** Bit per age: the standing, finished wonders of that age the player holds (updated each tick). */
+  wonders: number;
 }
 
 export interface PlayerSetup {
@@ -151,6 +206,8 @@ export interface WorldSetup {
   players: PlayerSetup[];
   /** Optional pre-built map (tests). */
   map?: GeneratedMap;
+  /** The kind of map to generate from the seed (default a continent). */
+  mapKind?: MapKind;
   /** Skip the standard starting city and citizens (tests). */
   empty?: boolean;
   /** Sandbox: no victory or elimination checks (system tests, demos). */
@@ -161,10 +218,12 @@ export interface WorldSetup {
 
 export type SimEvent =
   | { kind: 'attack'; from: EntityId; to: EntityId; ranged: boolean }
-  | { kind: 'death'; x: number; y: number; owner: PlayerId }
+  | { kind: 'death'; x: number; y: number; owner: PlayerId; unit?: UnitKind; /** Lost aboard a ship that sank (no body on the ground). */ aboard?: boolean }
+  | { kind: 'nuke'; x: number; y: number; owner: PlayerId }
   | { kind: 'reject'; player: PlayerId; reason: string }
   | { kind: 'notice'; player: PlayerId; text: string }
-  | { kind: 'captured'; city: EntityId; from: PlayerId; to: PlayerId };
+  | { kind: 'captured'; city: EntityId; from: PlayerId; to: PlayerId }
+  | { kind: 'trade'; x: number; y: number; owner: PlayerId; amount: number };
 
 export interface Victory {
   winner: PlayerId;
@@ -179,6 +238,20 @@ export interface WorldCache {
   flowFields: Map<number, FlowField>;
   scratch: number[];
   scratch2: number[];
+  /** Marching formations this tick, by key: where their centre is, and where they are going. */
+  anchors: Map<number, FormationAnchor>;
+  /** Generals on the map this tick, for their leadership (derived each tick). */
+  generals: Unit[];
+}
+
+export interface FormationAnchor {
+  x: number;
+  y: number;
+  n: number;
+  /** The destination tile the formation's flow field leads to (-1 = unreachable). */
+  goal: number;
+  tx: number;
+  ty: number;
 }
 
 export interface World {
@@ -198,10 +271,28 @@ export interface World {
   sandbox: boolean;
   /** Per-AI-player plain-data state (owned by sim/ai). */
   ai: unknown[];
+  /**
+   * What each player has seen of the map, in cells of EXPLORE_CELL tiles
+   * (1 = seen): scouts exploring on their own make for the nearest unseen.
+   */
+  explored: Uint8Array[];
   // ── derived ──
   buildingAt: Int32Array;
   passable: Uint8Array;
   passVersion: number;
+  /** Water tiles ships can sail (fixed for the match). */
+  navigable: Uint8Array;
+  /** Connected body of water per tile (0 = land); sizes in `waterSize`, indexed by body. */
+  waterBody: Int32Array;
+  waterSize: number[];
+  /**
+   * Connected stretch of land troops can walk, per tile, by terrain alone
+   * (0 = forest, mountain or water). Troops cross between stretches only by
+   * transport.
+   */
+  landRegion: Int32Array;
+  /** Fishing grounds in open water (fixed for the match), indexed by `fish` orders. */
+  shoals: Shoal[];
   /** Territory owner per tile (-1 = none). */
   owner: Int8Array;
   /** City id whose border claims each tile (0 = none). */
@@ -222,6 +313,7 @@ function emptyRates(): Record<ResourceKind, RateInfo> {
     timber: { raw: 0, effective: 0, cap: 0 },
     metal: { raw: 0, effective: 0, cap: 0 },
     knowledge: { raw: 0, effective: 0, cap: 0 },
+    oil: { raw: 0, effective: 0, cap: 0 },
   };
 }
 
@@ -238,6 +330,7 @@ export function makePlayer(id: PlayerId, setup: PlayerSetup): Player {
     eliminated: false,
     territory: 0,
     pop: 0,
+    wonders: 0,
   };
 }
 
@@ -248,7 +341,16 @@ export function makeCache(map: TileMap): WorldCache {
     flowFields: new Map(),
     scratch: [],
     scratch2: [],
+    anchors: new Map(),
+    generals: [],
   };
+}
+
+/** The explored-cell grid over a map: its width and height in cells, and their count. */
+export function exploreCells(map: { width: number; height: number }): { w: number; h: number; n: number } {
+  const w = Math.ceil(map.width / EXPLORE_CELL);
+  const h = Math.ceil(map.height / EXPLORE_CELL);
+  return { w, h, n: w * h };
 }
 
 /** Build the world shell around a map, with derived grids. */
@@ -268,9 +370,15 @@ export function makeWorld(seed: number, map: TileMap, starts: TilePos[], players
     victory: { winner: -1, reason: '', territorialHolder: -1, territorialTime: 0 },
     sandbox: false,
     ai: players.map(() => null),
+    explored: players.map(() => new Uint8Array(exploreCells(map).n)),
     buildingAt: new Int32Array(n),
     passable: new Uint8Array(n),
     passVersion: 0,
+    navigable: new Uint8Array(n),
+    waterBody: new Int32Array(n),
+    waterSize: [0],
+    landRegion: new Int32Array(n),
+    shoals: [],
     owner: new Int8Array(n).fill(-1),
     ownerCity: new Int32Array(n),
     bordersDirty: true,
@@ -285,11 +393,136 @@ export function makeWorld(seed: number, map: TileMap, starts: TilePos[], players
     world.passable[i] = terrainPassable(t) ? 1 : 0;
     if (isLand(t)) world.landTiles++;
   }
+  deriveWater(world);
   return world;
 }
 
+/** Label each connected stretch of walkable land (4-way, by terrain). */
+export function deriveLand(world: World): void {
+  const { width, height } = world.map;
+  const n = width * height;
+  const region = world.landRegion;
+  region.fill(0);
+  const queue = new Int32Array(n);
+  let id = 0;
+  for (let s = 0; s < n; s++) {
+    if (region[s] || !terrainPassable(world.map.terrain[s] as number)) continue;
+    id++;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = s;
+    region[s] = id;
+    while (head < tail) {
+      const i = queue[head++] as number;
+      const x = i % width;
+      const y = (i / width) | 0;
+      const nb = [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1];
+      for (const j of nb) {
+        if (j < 0 || region[j] || !terrainPassable(world.map.terrain[j] as number)) continue;
+        region[j] = id;
+        queue[tail++] = j;
+      }
+    }
+  }
+}
+
+/** The stretch of land at (x, y), or 0 off the land. */
+export function landRegionAt(world: World, x: number, y: number): number {
+  const { width, height } = world.map;
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  if (tx < 0 || ty < 0 || tx >= width || ty >= height) return 0;
+  return world.landRegion[ty * width + tx] as number;
+}
+
+/** Mark the sailable tiles and label each connected body of water (4-way), so harbours can tell a sea from a pond. */
+export function deriveWater(world: World): void {
+  const { width, height } = world.map;
+  const n = width * height;
+  for (let i = 0; i < n; i++) world.navigable[i] = isLand(world.map.terrain[i] as number) ? 0 : 1;
+  world.waterBody.fill(0);
+  world.waterSize = [0];
+  const queue = new Int32Array(n);
+  for (let s = 0; s < n; s++) {
+    if (!world.navigable[s] || world.waterBody[s]) continue;
+    const id = world.waterSize.length;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = s;
+    world.waterBody[s] = id;
+    while (head < tail) {
+      const i = queue[head++] as number;
+      const x = i % width;
+      const y = (i / width) | 0;
+      const nb = [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1];
+      for (const j of nb) {
+        if (j < 0 || !world.navigable[j] || world.waterBody[j]) continue;
+        world.waterBody[j] = id;
+        queue[tail++] = j;
+      }
+    }
+    world.waterSize.push(tail);
+  }
+  deriveLand(world);
+  deriveShoals(world);
+}
+
+/** A fishing ground: the centre of a water tile, and the body of water it lies in. */
+export interface Shoal {
+  x: number;
+  y: number;
+  body: number;
+  /** Tiles to the nearest land. */
+  depth: number;
+}
+
+/**
+ * Fishing grounds: water two to seven tiles from shore in seas big enough
+ * for a harbour, at least SHOAL_SPACING apart. Tiles are taken with their
+ * images under the map's symmetry (mirrored through the centre, or turned
+ * four ways round it, as the map was made), so every side gets the same grounds.
+ */
+function deriveShoals(world: World): void {
+  const { width, height } = world.map;
+  const n = width * height;
+  // distance to land over the water
+  const dist = new Int32Array(n).fill(-1);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  for (let i = 0; i < n; i++)
+    if (!world.navigable[i]) {
+      dist[i] = 0;
+      queue[tail++] = i;
+    }
+  while (head < tail) {
+    const i = queue[head++] as number;
+    const x = i % width;
+    const y = (i / width) | 0;
+    const nb = [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1];
+    for (const j of nb) {
+      if (j < 0 || (dist[j] as number) >= 0) continue;
+      dist[j] = (dist[i] as number) + 1;
+      queue[tail++] = j;
+    }
+  }
+  const shoals: Shoal[] = [];
+  const s2 = SHOAL_SPACING * SHOAL_SPACING;
+  const take = (i: number) => {
+    const d = dist[i] as number;
+    if (d < 2 || d > 7 || (world.waterSize[world.waterBody[i] as number] ?? 0) < DOCK_MIN_WATER) return;
+    const x = (i % width) + 0.5;
+    const y = Math.floor(i / width) + 0.5;
+    for (const s of shoals) if ((s.x - x) ** 2 + (s.y - y) ** 2 < s2) return;
+    shoals.push({ x, y, body: world.waterBody[i] as number, depth: d });
+  };
+  const seats = seatsOf(world.starts);
+  for (let i = 0; i < n; i++) if (inFirstPart(i, width, height, seats)) for (const j of orbit(i, width, height, seats)) take(j);
+  world.shoals = shoals;
+}
+
 export function createWorld(setup: WorldSetup): World {
-  const gen = setup.map ?? generateMap(setup.seed);
+  const gen = setup.map ?? matchMap(setup.seed, setup.mapKind, setup.players.length);
   const players = setup.players.map((p, i) => makePlayer(i, p));
   const world = makeWorld(setup.seed, gen, gen.starts.map((s) => ({ ...s })), players);
   world.sandbox = setup.sandbox ?? false;
@@ -302,6 +535,8 @@ export function createWorld(setup: WorldSetup): World {
       const cy = city.ty + city.size + 0.8;
       for (let k = 0; k < START_CITIZENS; k++) spawnUnit(world, p.id, 'citizen', cx - 2 + k, cy);
       spawnUnit(world, p.id, 'light', cx + 3.5, cy - 2);
+      // every nation starts with a scout to look about it
+      spawnUnit(world, p.id, 'scout', cx - 3.5, cy - 2);
     });
   }
   Borders.recompute(world);
@@ -311,7 +546,7 @@ export function createWorld(setup: WorldSetup): World {
 // ── Entity helpers ─────────────────────────────────────────────────────────
 
 export function unitMaxHp(kind: UnitKind, tier: number): number {
-  return UNIT_DEFS[kind].hp * Math.pow(UNIT_TIER_SCALE, tier);
+  return UNIT_DEFS[kind].hp * tierScale(tier);
 }
 
 export function spawnUnit(world: World, owner: PlayerId, kind: UnitKind, x: number, y: number, tier = 0): Unit {
@@ -326,6 +561,8 @@ export function spawnUnit(world: World, owner: PlayerId, kind: UnitKind, x: numb
     y,
     vx: 0,
     vy: 0,
+    mvx: 0,
+    mvy: 0,
     px: x,
     py: y,
     hp: maxHp,
@@ -382,6 +619,7 @@ export function placeBuilding(
     reduced: false,
     captureBy: -1,
     captureTime: 0,
+    era: world.players[owner]?.age ?? 0,
   };
   world.entities.set(id, b);
   world.ids.push(id);
@@ -454,10 +692,13 @@ export function distToBuilding(b: Building, x: number, y: number): number {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-/** Nearest passable tile index to (tx, ty) within `maxR` rings, or -1. Deterministic scan order. */
-export function nearestPassableTile(world: World, tx: number, ty: number, maxR: number): number {
+/**
+ * Nearest passable tile index to (tx, ty) within `maxR` rings, or -1. Deterministic scan order.
+ * `grid` picks the layer: land (default) or `world.navigable` for ships.
+ */
+export function nearestPassableTile(world: World, tx: number, ty: number, maxR: number, grid: Uint8Array = world.passable): number {
   const { width, height } = world.map;
-  if (inBounds(world.map, tx, ty) && world.passable[ty * width + tx]) return ty * width + tx;
+  if (inBounds(world.map, tx, ty) && grid[ty * width + tx]) return ty * width + tx;
   for (let r = 1; r <= maxR; r++) {
     let best = -1;
     let bestD = Infinity;
@@ -468,7 +709,7 @@ export function nearestPassableTile(world: World, tx: number, ty: number, maxR: 
         const y = ty + dy;
         if (x < 0 || y < 0 || x >= width || y >= height) continue;
         const i = y * width + x;
-        if (!world.passable[i]) continue;
+        if (!grid[i]) continue;
         const d = dx * dx + dy * dy;
         if (d < bestD) {
           bestD = d;

@@ -5,7 +5,7 @@
  *  Civics    +1 city limit, +2 border radius
  *  Science   −15% cost on all research, compounding
  * A track can be researched at most one level beyond the current age index,
- * so level 4 is only reachable in the Gunpowder Age.
+ * so level 8 is only reachable in the Information Age.
  */
 import {
   AGE_NAMES,
@@ -16,13 +16,13 @@ import {
   TRACKS,
 } from '../config';
 import { canAfford, missing, pay, scaleCost } from '../economy/resources';
-import type { Cost, PlayerId, TrackKind } from '../types';
+import { LAST_AGE, type Cost, type PlayerId, type TrackKind } from '../types';
 import { unitMaxHp, type Player, type World } from '../world';
 import { trainTier } from '../units/kinds';
 
 export const TRACK_INFO: Record<TrackKind, { name: string; effect: string }> = {
   military: { name: 'Military', effect: '+25 population limit and the age’s stronger units' },
-  commerce: { name: 'Commerce', effect: '+100 commerce limit on food, timber and metal' },
+  commerce: { name: 'Commerce', effect: '+100 commerce limit on food, timber, metal and oil' },
   civics: { name: 'Civics', effect: '+1 city limit and +2 border radius' },
   science: { name: 'Science', effect: '15% off all future research' },
 };
@@ -58,7 +58,7 @@ export function researchBlocker(world: World, player: Player, track: TrackKind):
   if (!TRACKS.includes(track)) return 'Unknown track';
   const level = player.research[track];
   if (level >= TRACK_MAX_LEVEL) return 'Fully researched';
-  if (level + 1 > maxLevelForAge(player.age)) return `Advance to the ${AGE_NAMES[Math.min(3, player.age + 1)]} Age first`;
+  if (level + 1 > maxLevelForAge(player.age)) return `Advance to the ${AGE_NAMES[Math.min(LAST_AGE, player.age + 1)]} Age first`;
   if (!hasLibrary(world, player.id)) return 'Build a Library first';
   const cost = researchCost(player, track);
   if (!cost) return 'Fully researched';

@@ -3,7 +3,7 @@ import { aiState, runAi } from '../src/sim/ai/brain';
 import { validateCommand } from '../src/sim/commands';
 import { replay, Session } from '../src/sim/session';
 import type { AiDifficulty, NationKind, PlayerId } from '../src/sim/types';
-import { citiesOf, type WorldSetup } from '../src/sim/world';
+import { buildingCenter, citiesOf, landRegionAt, type WorldSetup } from '../src/sim/world';
 import { positionsHash } from './helpers';
 
 const MINUTE = 20 * 60;
@@ -73,4 +73,45 @@ describe('AI opponent', () => {
     const again = replay(cfg, s.log, s.world.tick);
     expect(positionsHash(again)).toBe(positionsHash(s.world));
   });
+
+  it('does not sit at home against an equal army: two normal AIs fight it out to a winner', () => {
+    const s = new Session({
+      seed: 3,
+      players: [
+        { name: 'A', nation: 'traders', ai: 'normal' },
+        { name: 'B', nation: 'legion', ai: 'normal' },
+      ],
+    });
+    while (s.world.victory.winner < 0 && s.world.tick < 50 * MINUTE) s.run(MINUTE);
+    expect(s.world.victory.winner).toBeGreaterThanOrEqual(0);
+  }, 300000);
+
+  it('on islands it builds a harbour and transports, settles other islands and invades over the sea to a winner', () => {
+    const s = new Session({
+      seed: 7,
+      mapKind: 'islands',
+      players: [
+        { name: 'A', nation: 'traders', ai: 'normal' },
+        { name: 'B', nation: 'legion', ai: 'normal' },
+      ],
+    });
+    const w = s.world;
+    const homes = w.starts.map((st) => landRegionAt(w, st.tx + 0.5, st.ty + 0.5));
+    let shipped = false;
+    let colony = false;
+    while (w.victory.winner < 0 && w.tick < 60 * MINUTE) {
+      s.run(MINUTE);
+      for (const id of w.ids) {
+        const e = w.entities.get(id);
+        if (e && e.type === 'unit' && e.garrisonedIn && w.entities.get(e.garrisonedIn)?.type === 'unit') shipped = true;
+        if (e && e.type === 'building' && e.kind === 'city' && e.progress >= 1) {
+          const c = buildingCenter(e);
+          if (!homes.includes(landRegionAt(w, c.x, c.y))) colony = true;
+        }
+      }
+    }
+    expect(shipped).toBe(true);
+    expect(colony).toBe(true);
+    expect(s.world.victory.winner).toBeGreaterThanOrEqual(0);
+  }, 300000);
 });

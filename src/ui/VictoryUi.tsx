@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { HudVictory } from '../game/snapshot';
 
 function clock(seconds: number): string {
@@ -21,9 +22,11 @@ export function TerritoryCountdown({ v }: { v: HudVictory }) {
 }
 
 export function GameOver({ v, onRestart }: { v: HudVictory; onRestart: () => void }) {
-  if (v.winner < 0) return null;
-  const how =
-    v.reason === 'territorial'
+  const [watching, setWatching] = useState(false);
+  if (v.winner < 0 && (!v.youOut || watching)) return null;
+  const how = v.youOut
+    ? 'You have no cities and no citizens left. Your rivals fight on without you.'
+    : v.reason === 'territorial'
       ? v.youWon
         ? 'You held seventy percent of the land for three minutes.'
         : `${v.winnerName} held seventy percent of the land for three minutes.`
@@ -38,6 +41,11 @@ export function GameOver({ v, onRestart }: { v: HudVictory; onRestart: () => voi
         <button className="primary" onClick={onRestart} autoFocus>
           New game
         </button>
+        {v.youOut && (
+          <button className="cmd" onClick={() => setWatching(true)}>
+            Watch the rest
+          </button>
+        )}
       </div>
     </div>
   );

@@ -14,7 +14,7 @@ const L = (military: number, commerce: number, civics: number, science: number):
 
 function rich(world: World, id = 0): Player {
   const p = world.players[id]!; // tests use two-player worlds
-  p.stored = { food: 1e6, timber: 1e6, metal: 1e6, knowledge: 1e6 };
+  p.stored = { food: 1e6, timber: 1e6, metal: 1e6, knowledge: 1e6, oil: 1e6 };
   return p;
 }
 

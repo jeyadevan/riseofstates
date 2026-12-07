@@ -6,7 +6,7 @@
  */
 import { AGE_COST, AGE_NAMES, AGE_TECHS_REQUIRED, CATCHUP_ONE_AHEAD, CATCHUP_TWO_AHEAD, TRACKS } from '../config';
 import { canAfford, missing, pay, scaleCost } from '../economy/resources';
-import type { Age, Cost, TrackKind } from '../types';
+import { LAST_AGE, type Age, type Cost, type TrackKind } from '../types';
 import type { Player, World } from '../world';
 import { applyUnitTiers } from './tracks';
 
@@ -48,7 +48,7 @@ export function ageAdvanceCost(world: World, player: Player): Cost | null {
 
 export function ageBlocker(world: World, player: Player): string | null {
   const target = player.age + 1;
-  if (target > 3) return 'Already in the final age';
+  if (target > LAST_AGE) return 'Already in the final age';
   const need = AGE_TECHS_REQUIRED[target] ?? Infinity;
   const have = techCount(player.research);
   if (have < need) return `Research ${need - have} more technolog${need - have === 1 ? 'y' : 'ies'}`;
@@ -64,7 +64,7 @@ export function advanceAge(world: World, player: Player): void {
   const cost = ageAdvanceCost(world, player);
   if (!cost) return;
   pay(player, cost);
-  player.age = Math.min(3, player.age + 1) as Age;
+  player.age = Math.min(LAST_AGE, player.age + 1) as Age;
   applyUnitTiers(world, player);
   for (const p of world.players)
     world.events.push({

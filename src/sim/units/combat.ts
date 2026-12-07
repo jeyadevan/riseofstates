@@ -4,8 +4,23 @@
  *  - Siege: ×4 against buildings and cities, ×0.3 against units.
  *  - Anti-focus-fire: damage × 1 / (1 + 0.25 (n − 1)), n = friendly units
  *    currently attacking the same unit. Armies spread out instead of balling.
+ *  - Air: only fighters, ranged infantry, warships and defensive buildings
+ *    can hit aircraft. Fighters hunt aircraft; gunships hover over troops,
+ *    hardest on siege and armour; bombers hit the ground, buildings hardest.
+ *    Missiles in flight cannot be hit at all.
+ *  - Sea: ships can be hit only by what can reach them — ranged troops, guns,
+ *    defensive buildings, aircraft and other ships. Warships hunt submarines,
+ *    submarines sink big ships, battleships shell the shore. Only warships and
+ *    submarines can find a submarine, and a submarine hits only ships.
  */
 import {
+  BOMBER_VS_BUILDING,
+  BOMBER_VS_UNIT,
+  HELI_VS_GROUND,
+  HELI_VS_SIEGE,
+  FIGHTER_VS_AIR,
+  FIGHTER_VS_GROUND,
+  GROUND_VS_AIR,
   COUNTER_BONUS,
   COUNTER_PENALTY,
   DT,
@@ -15,11 +30,18 @@ import {
   SIEGE_VS_UNIT,
   UNIT_DEFS,
   BUILDING_DEFS,
+  BATTLESHIP_VS_BUILDING,
+  SHORE_VS_SHIP,
+  SUB_VS_BATTLESHIP,
+  SUB_VS_WARSHIP,
+  WARSHIP_VS_SUB,
 } from '../config';
 import type { EntityId, MilitaryRole, UnitKind } from '../types';
 import { distToBuilding, hostile, removeEntity, type Building, type Entity, type Unit, type World } from '../world';
-import { roleOf, unitDamage } from './kinds';
+import { isAir, isNaval, roleOf, unitDamage } from './kinds';
 import { unitRadius } from './movement';
+import { disabled, leadership, visibleTo } from './agents';
+import { hasWonder, W_FORTS } from '../economy/trade';
 
 /**
  * Who beats whom. From the spec table: heavy > cavalry, ranged > heavy,
@@ -49,9 +71,43 @@ export function antiFocusMultiplier(n: number): number {
   return 1 / (1 + FOCUS_FIRE_STEP * (Math.max(1, n) - 1));
 }
 
+/**
+ * Can a unit of this kind (or a defensive building, 'building') hit this target
+ * at all? Aircraft are out of reach of most ground troops; missiles of everyone.
+ */
+export function canHit(attacker: UnitKind | 'building', target: Entity): boolean {
+  if (attacker === 'missile') return false;
+  if (target.type === 'building') return attacker !== 'building' && attacker !== 'submarine';
+  if (target.kind === 'missile') return false;
+  if (target.kind === 'submarine') return attacker === 'warship' || attacker === 'submarine';
+  if (attacker === 'submarine') return isNaval(target.kind);
+  if (attacker === 'bomber' || attacker === 'helicopter') return !isAir(target.kind);
+  if (isAir(target.kind)) return attacker === 'fighter' || attacker === 'ranged' || attacker === 'building' || attacker === 'warship';
+  if (isNaval(target.kind)) {
+    // a ship lies off the shore: swords and horses cannot reach it
+    return attacker === 'building' || attacker === 'ranged' || attacker === 'siege' || attacker === 'fighter' || isNaval(attacker);
+  }
+  return true;
+}
+
 /** Multiplier for an attacker kind hitting a target, before anti-focus. */
 export function damageMultiplier(attacker: UnitKind, target: Entity): number {
+  if (isNaval(attacker)) {
+    if (target.type === 'building') return attacker === 'battleship' ? BATTLESHIP_VS_BUILDING : NON_SIEGE_VS_BUILDING;
+    if (isAir(target.kind)) return GROUND_VS_AIR;
+    if (attacker === 'warship' && target.kind === 'submarine') return WARSHIP_VS_SUB;
+    if (attacker === 'submarine') return target.kind === 'battleship' ? SUB_VS_BATTLESHIP : target.kind === 'warship' ? SUB_VS_WARSHIP : 1;
+    return 1;
+  }
+  if (attacker === 'helicopter') {
+    if (target.type === 'building') return NON_SIEGE_VS_BUILDING;
+    return roleOf(target.kind) === 'siege' ? HELI_VS_SIEGE : HELI_VS_GROUND;
+  }
+  if (target.type === 'unit' && isNaval(target.kind) && attacker !== 'fighter' && attacker !== 'bomber') return SHORE_VS_SHIP;
+  if (attacker === 'fighter') return target.type === 'building' ? NON_SIEGE_VS_BUILDING : isAir(target.kind) ? FIGHTER_VS_AIR : FIGHTER_VS_GROUND;
+  if (attacker === 'bomber') return target.type === 'building' ? BOMBER_VS_BUILDING : BOMBER_VS_UNIT;
   if (target.type === 'building') return attacker === 'siege' ? SIEGE_VS_BUILDING : NON_SIEGE_VS_BUILDING;
+  if (isAir(target.kind)) return GROUND_VS_AIR;
   const siege = attacker === 'siege' ? SIEGE_VS_UNIT : 1;
   return counterMultiplier(roleOf(attacker), roleOf(target.kind)) * siege;
 }
@@ -81,29 +137,37 @@ export function inRange(u: Unit, t: Entity): boolean {
 export function validTarget(world: World, owner: number, id: EntityId): Entity | null {
   const t = world.entities.get(id);
   if (!t || !hostile(owner, t.owner)) return null;
-  if (t.type === 'unit') return t.garrisonedIn || t.hp <= 0 ? null : t;
+  if (t.type === 'unit') return t.garrisonedIn || t.hp <= 0 || !visibleTo(t, owner) ? null : t;
   if (t.hp <= 0 || (t.kind === 'city' && t.reduced)) return null;
   return t;
 }
 
 /**
- * Nearest hostile within `radius`. Units are preferred over buildings,
- * except siege, which prefers buildings. Ties break on lower id.
+ * Nearest hostile within `radius` that this unit can hit. Units are preferred
+ * over buildings, except by siege and bombers, which prefer buildings; fighters
+ * prefer aircraft. Ties break on lower id.
  */
 export function acquireTarget(world: World, u: Unit, radius: number, includeBuildings: boolean): EntityId {
   const near = world.cache.scratch2;
   world.cache.spatial.queryRadius(u.x, u.y, radius, near);
   let bestUnit = 0;
   let bestUnitD = Infinity;
+  let bestAir = 0;
+  let bestAirD = Infinity;
   for (const id of near) {
     const o = world.entities.get(id);
-    if (!o || o.type !== 'unit' || !hostile(u.owner, o.owner) || o.garrisonedIn || o.hp <= 0) continue;
+    if (!o || o.type !== 'unit' || !hostile(u.owner, o.owner) || o.garrisonedIn || o.hp <= 0 || !canHit(u.kind, o) || !visibleTo(o, u.owner)) continue;
     const d = (o.x - u.x) ** 2 + (o.y - u.y) ** 2;
     if (d < bestUnitD) {
       bestUnitD = d;
       bestUnit = id;
     }
+    if (isAir(o.kind) && d < bestAirD) {
+      bestAirD = d;
+      bestAir = id;
+    }
   }
+  if (u.kind === 'fighter' && bestAir) return bestAir;
   if (!includeBuildings) return bestUnit;
   let bestB = 0;
   let bestBD = Infinity;
@@ -125,7 +189,7 @@ export function acquireTarget(world: World, u: Unit, radius: number, includeBuil
         bestB = bid;
       }
     }
-  if (u.kind === 'siege') return bestB || bestUnit;
+  if (u.kind === 'siege' || u.kind === 'bomber' || u.kind === 'battleship') return bestB || bestUnit;
   return bestUnit || bestB;
 }
 
@@ -149,9 +213,9 @@ export function updateCombat(world: World): void {
     if (u.cooldown > 0) u.cooldown = Math.max(0, u.cooldown - DT);
     if (!u.target || u.cooldown > 0 || u.hp <= 0) continue;
     const t = validTarget(world, u.owner, u.target);
-    if (!t || !inRange(u, t)) continue;
+    if (!t || !inRange(u, t) || !canHit(u.kind, t)) continue;
     const n = focus.get(t.id * 16 + u.owner) ?? 1;
-    t.hp -= hitDamage(u, t, n);
+    t.hp -= hitDamage(u, t, n) * leadership(world, t);
     u.cooldown = UNIT_DEFS[u.kind].period;
     world.events.push({ kind: 'attack', from: u.id, to: t.id, ranged: UNIT_DEFS[u.kind].range > 1 });
   }
@@ -163,7 +227,7 @@ function buildingFire(world: World): void {
   const near = world.cache.scratch2;
   for (const id of world.ids) {
     const b = world.entities.get(id);
-    if (!b || b.type !== 'building' || b.progress < 1 || b.reduced) continue;
+    if (!b || b.type !== 'building' || b.progress < 1 || b.reduced || disabled(world, b)) continue;
     const atk = BUILDING_DEFS[b.kind].attack;
     if (!atk) continue;
     if (b.cooldown > 0) {
@@ -177,7 +241,7 @@ function buildingFire(world: World): void {
     let bestD = Infinity;
     for (const uid of near) {
       const o = world.entities.get(uid);
-      if (!o || o.type !== 'unit' || !hostile(b.owner, o.owner) || o.hp <= 0) continue;
+      if (!o || o.type !== 'unit' || !hostile(b.owner, o.owner) || o.hp <= 0 || !canHit('building', o) || !visibleTo(o, b.owner)) continue;
       const d = distToBuilding(b, o.x, o.y);
       if (d <= atk.range && d < bestD) {
         bestD = d;
@@ -186,7 +250,8 @@ function buildingFire(world: World): void {
     }
     if (!best) continue;
     const shots = 1 + garrisonBonus(world, b);
-    best.hp -= atk.damage * shots;
+    const walls = hasWonder(world, b.owner, W_FORTS) && (b.kind === 'city' || b.kind === 'fort') ? 1.5 : 1;
+    best.hp -= atk.damage * shots * walls * (isAir(best.kind) ? GROUND_VS_AIR : 1) * leadership(world, best);
     b.cooldown = atk.period;
     world.events.push({ kind: 'attack', from: b.id, to: best.id, ranged: true });
   }
@@ -203,16 +268,20 @@ export function garrisonBonus(world: World, b: Building): number {
   return Math.floor(n / 2);
 }
 
-/** Remove dead units and destroyed buildings; cities are reduced, never destroyed. */
+/**
+ * Remove dead units and destroyed buildings. A finished city is reduced,
+ * never destroyed (it is there to be captured); a city still being built is
+ * razed like any other building.
+ */
 export function resolveDeaths(world: World): void {
   const dead: EntityId[] = [];
   for (const id of world.ids) {
     const e = world.entities.get(id);
     if (!e || e.hp > 0) continue;
     if (e.type === 'unit') {
-      world.events.push({ kind: 'death', x: e.x, y: e.y, owner: e.owner });
+      world.events.push({ kind: 'death', x: e.x, y: e.y, owner: e.owner, unit: e.kind });
       dead.push(id);
-    } else if (e.kind === 'city') {
+    } else if (e.kind === 'city' && e.progress >= 1) {
       if (!e.reduced) {
         e.reduced = true;
         e.hp = 0;
@@ -229,7 +298,18 @@ export function resolveDeaths(world: World): void {
       }
       e.hp = 0;
     } else {
-      world.events.push({ kind: 'notice', player: e.owner, text: `${BUILDING_DEFS[e.kind].name} destroyed` });
+      world.events.push({ kind: 'notice', player: e.owner, text: e.kind === 'city' ? 'An unfinished city was razed' : `${BUILDING_DEFS[e.kind].name} destroyed` });
+      dead.push(id);
+    }
+  }
+  // troops aboard a ship that sinks go down with it
+  if (dead.length) {
+    const sunk = new Set<EntityId>();
+    for (const id of dead) if (world.entities.get(id)?.type === 'unit') sunk.add(id);
+    for (const id of world.ids) {
+      const g = world.entities.get(id);
+      if (!g || g.type !== 'unit' || !g.garrisonedIn || !sunk.has(g.garrisonedIn)) continue;
+      world.events.push({ kind: 'death', x: g.x, y: g.y, owner: g.owner, unit: g.kind, aboard: true });
       dead.push(id);
     }
   }

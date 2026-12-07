@@ -20,8 +20,8 @@ describe('effectiveRate (the commerce limit)', () => {
   it('is zero with no workers', () => {
     expect(effectiveRate(0, 100)).toBe(0);
   });
-  it('commerce cap: 100 base, +100 per Commerce level, max 500', () => {
-    expect([0, 1, 2, 3, 4, 5, 9].map(commerceCap)).toEqual([100, 200, 300, 400, 500, 500, 500]);
+  it('commerce cap: 100 base, +100 per Commerce level, max 900', () => {
+    expect([0, 1, 2, 3, 4, 5, 8, 12].map(commerceCap)).toEqual([100, 200, 300, 400, 500, 600, 900, 900]);
   });
   it('knowledge has its own cap, independent of Commerce', () => {
     expect(knowledgeCap(0)).toBeGreaterThan(0);
