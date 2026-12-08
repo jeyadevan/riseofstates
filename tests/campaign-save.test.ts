@@ -74,7 +74,34 @@ describe('campaign saves', () => {
     const match = saveGame(new Session({ seed: 1, players: [] }, emptyWorld()));
     expect(() => loadCampaign(match)).toThrow('Not a campaign save');
     const newer = JSON.parse(saveCampaign(newCampaign(setup(1)))) as { version: number };
-    newer.version = 3;
+    newer.version = 4;
     expect(() => loadCampaign(JSON.stringify(newer))).toThrow('This campaign was saved by a newer version');
+  });
+  it('a new campaign starts with no allies, convoy, stores or cooldowns', () => {
+    const c = newCampaign(setup(5));
+    expect(c.allies).toEqual([]);
+    expect(c.convoy).toBeNull();
+    expect(c.distrustUntil).toBe(0);
+    expect(c.proposedRound).toBe(-1);
+    expect(c.provinces.every((p) => p.stores === 0)).toBe(true);
+    expect(c.powers.every((p) => p.refusedUntil === 0 && p.helpFrom === 0)).toBe(true);
+  });
+
+  it('a version 2 save with a battle in progress loads with the new fields at their defaults', () => {
+    const { c } = pendingCampaign('attack');
+    const s = new Session(battleSetup(c, c.pending!));
+    s.run(120);
+    const old = JSON.parse(JSON.stringify(c)) as Record<string, unknown>;
+    for (const k of ['allies', 'distrustUntil', 'proposedRound', 'convoy']) delete old[k];
+    for (const p of old.provinces as Record<string, unknown>[]) delete p.stores;
+    for (const p of old.powers as Record<string, unknown>[]) {
+      delete p.refusedUntil;
+      delete p.helpFrom;
+    }
+    const back = loadCampaignFile(JSON.stringify({ format: 'rise-of-states-campaign', version: 2, campaign: old, battle: saveGame(s) }));
+    expect(JSON.stringify(back.campaign)).toBe(JSON.stringify(c));
+    expect(back.battle).not.toBeNull();
+    resolvePending(back.campaign);
+    expect(back.campaign.pending).toBeNull();
   });
 });

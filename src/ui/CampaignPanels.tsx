@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import { rescueSide } from '../campaign/battle';
+import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
-import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle } from '../campaign/types';
+import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PendingBattle } from '../campaign/types';
+import { armySize } from '../campaign/army';
 import type { ProvinceView, TopBar } from '../campaign/view';
 import { powerColor } from '../render/colors';
 import { AGE_NAMES, UNIT_DEFS } from '../sim/config';
@@ -58,6 +61,16 @@ export function CampaignTopBar({
         <span className="campaign-note">The last age</span>
       )}
       <span className="campaign-attack">{bar.attackUsed ? "This turn's attack is used" : 'One attack this turn'}</span>
+      {bar.allies.length > 0 && (
+        <span className="campaign-allies">
+          Allies:
+          {bar.allies.map((a) => (
+            <span key={a.id} className="campaign-ally">
+              <span className="power-dot" style={{ background: powerColor(a.id).fill }} /> {a.name}
+            </span>
+          ))}
+        </span>
+      )}
       <span className="campaign-bar-gap" />
       <button className="primary" onClick={onEndTurn}>
         End Turn
@@ -91,12 +104,19 @@ export function ProvincePanel({
   setPick,
   onRecruit,
   onFortify,
+  onPropose,
+  onBreak,
+  onAskHelp,
 }: {
   view: ProvinceView;
   pick: Army;
   setPick: (a: Army | ((a: Army) => Army)) => void;
   onRecruit: (k: CampaignUnit, n: number) => void;
   onFortify: () => void;
+  onPropose: () => void;
+  onBreak: () => void;
+  /** Asks the chosen ally for help; the escort is the units chosen in the garrison (`pick`). */
+  onAskHelp: (ally: number, help: Help) => void;
 }) {
   const colour = powerColor(view.ownerId);
   return (
@@ -104,9 +124,20 @@ export function ProvincePanel({
       <h2 className="province-name">{view.name}</h2>
       <p className="province-owner">
         <span className="power-dot" style={{ background: colour.fill }} /> {view.owner}, {view.level === 'Province' ? 'a province' : view.level === 'Capital' ? 'the capital' : 'a rare site'}
+        {view.relation === 'ally' && ', your ally'}
       </p>
       {view.good && <p className="province-line">Rare good: {view.good}</p>}
       <p className="province-line">{view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}, at most 3</p>
+      {view.stores > 0 && <p className="province-line">Stores: {plural(view.stores, 'supply wagon')}, for the next attack from here</p>}
+      {view.diplomacy && (
+        <div className="province-diplomacy">
+          <button type="button" className="cmd" disabled={view.diplomacy.why !== null} onClick={view.diplomacy.action === 'propose' ? onPropose : onBreak}>
+            {view.diplomacy.action === 'propose' ? 'Propose an alliance' : 'Break the alliance'}
+          </button>
+          {view.diplomacy.why && <span className="recruit-why">{view.diplomacy.why}</span>}
+          {view.diplomacy.action === 'break' && <span className="province-hint">If you break it, no power will ally with you for {DISTRUST_TURNS} turns.</span>}
+        </div>
+      )}
 
       <h3 className="province-head">Garrison</h3>
       {view.garrison.length === 0 && <p className="province-line">No troops.</p>}
@@ -124,7 +155,8 @@ export function ProvincePanel({
                   onStep={(d) => setPick((p) => ({ ...p, [u.kind]: Math.max(0, Math.min(u.ready, (p[u.kind] ?? 0) + d)) }))}
                 />
                 <span className="garrison-ready">of {u.ready}</span>
-                {u.ready < u.count && <span className="garrison-fresh">({u.count - u.ready} moved or new)</span>}
+                {u.ready + u.duty < u.count && <span className="garrison-fresh">({u.count - u.ready - u.duty} moved or new)</span>}
+                {u.duty > 0 && <span className="garrison-fresh">({u.duty} on convoy duty)</span>}
               </>
             ) : (
               <span className="garrison-count">{u.count}</span>
@@ -144,6 +176,7 @@ export function ProvincePanel({
           </ul>
         </>
       )}
+      {view.help && <HelpForm help={view.help} escort={armySize(pick)} onAskHelp={onAskHelp} />}
       {view.fortify && (
         <div className="province-fortify">
           <button type="button" className="cmd" disabled={view.fortify.why !== null} onClick={onFortify}>
@@ -153,6 +186,51 @@ export function ProvincePanel({
         </div>
       )}
     </aside>
+  );
+}
+
+/** Asking an ally for help: which ally, supplies or troops, with the units chosen above as the escort. */
+function HelpForm({ help, escort, onAskHelp }: { help: NonNullable<ProvinceView['help']>; escort: number; onAskHelp: (ally: number, help: Help) => void }) {
+  const ready = help.allies.filter((a) => a.why === null);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [kind, setKind] = useState<Help>('supplies');
+  const ally = ready.find((a) => a.id === chosen)?.id ?? ready[0]?.id ?? null;
+  return (
+    <section className="province-help" aria-label="Ask an ally for help">
+      <h3 className="province-head">Ask an ally for help</h3>
+      {help.convoy && <p className="province-line">{help.convoy}</p>}
+      {help.why ? (
+        // the convoy bound here already says why no other can come
+        !help.convoy && <p className="recruit-why">{help.why}</p>
+      ) : (
+        <>
+          <div role="radiogroup" aria-label="Ally">
+            {help.allies.map((a) => (
+              <label key={a.id} className={`choice ${a.id === ally ? 'on' : ''}`}>
+                <input type="radio" name="helpAlly" value={a.id} checked={a.id === ally} disabled={a.why !== null} onChange={() => setChosen(a.id)} />
+                <span className="choice-name">
+                  <span className="power-dot" style={{ background: powerColor(a.id).fill }} /> {a.name}
+                </span>
+                <span className="choice-note">{a.why ?? 'Ready to help'}</span>
+              </label>
+            ))}
+          </div>
+          <div role="radiogroup" aria-label="Help">
+            {(['supplies', 'troops'] as const).map((k) => (
+              <label key={k} className={`choice ${k === kind ? 'on' : ''}`}>
+                <input type="radio" name="helpKind" value={k} checked={k === kind} onChange={() => setKind(k)} />
+                <span className="choice-name">{k === 'supplies' ? 'Supplies' : 'Troops'}</span>
+                <span className="choice-note">{k === 'supplies' ? `${CONVOY_WAGONS} supply wagons` : `A general and up to ${CONVOY_TROOPS} soldiers`}</span>
+              </label>
+            ))}
+          </div>
+          <p className="province-hint">Escort: the units chosen above ({escort}). The convoy arrives next turn, and the enemy next door may ambush it.</p>
+          <button type="button" className="cmd" disabled={ally === null} onClick={() => ally !== null && onAskHelp(ally, kind)}>
+            Send for help
+          </button>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -174,6 +252,45 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
   const to = c.provinces[battle.to]!;
   const youAttack = att.ai === null;
   const yours = youAttack ? odds : 1 - odds;
+  if (battle.kind === 'rescue') {
+    const cargo = battle.rescue!;
+    const goal =
+      cargo.help === 'supplies'
+        ? `Bring ${Math.ceil(RESCUE_SHARE * cargo.wagons)} of ${cargo.wagons} wagons to ${to.name} within 20:00.`
+        : `Bring the general to ${to.name} within 20:00.`;
+    return (
+      <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
+        <div className="menu-card campaign-card">
+          <h1 id="prompt-title">Ambush near {to.name}</h1>
+          <p className="menu-sub">{goal}</p>
+          <div className="prompt-sides">
+            <section>
+              <h2>
+                <span className="power-dot" style={{ background: powerColor(att.id).fill }} /> {att.name}
+              </h2>
+              <p className="province-line">Ambushing, {AGE_NAMES[att.age]} Age</p>
+              <ArmyList army={battle.army} age={att.age} />
+            </section>
+            <section>
+              <h2>
+                <span className="power-dot" style={{ background: powerColor(def.id).fill }} /> {def.name}
+              </h2>
+              <p className="province-line">
+                Escorting {c.powers[cargo.ally]!.name}'s convoy{cargo.help === 'supplies' ? ` of ${plural(cargo.wagons, 'wagon')}` : ''}, {AGE_NAMES[def.age]} Age
+              </p>
+              <ArmyList army={rescueSide(battle)} age={def.age} />
+            </section>
+          </div>
+          <p className="prompt-odds">Your chance by auto-resolve: {Math.round(100 * yours)}%</p>
+          <div className="prompt-actions">
+            <button className="primary" onClick={onAuto} autoFocus>
+              Auto-resolve
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
       <div className="menu-card campaign-card">
@@ -233,7 +350,7 @@ export function BattleResultCard({ report, onContinue }: { report: BattleReport;
                     <thead>
                       <tr>
                         <th scope="col">Unit</th>
-                        <th scope="col">{i === 0 ? 'Sent' : 'Held'}</th>
+                        <th scope="col">{i === 0 || report.rescue ? 'Sent' : 'Held'}</th>
                         <th scope="col">Lost</th>
                       </tr>
                     </thead>
@@ -252,6 +369,11 @@ export function BattleResultCard({ report, onContinue }: { report: BattleReport;
             );
           })}
         </div>
+        {report.rescue?.help === 'supplies' && (
+          <p className="province-line">
+            Stores in {report.province}: {plural(report.rescue.stores, 'supply wagon')}.
+          </p>
+        )}
         {report.changes.length > 0 && (
           <ul className="result-changes">
             {report.changes.map((t, i) => (

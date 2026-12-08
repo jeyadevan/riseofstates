@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { applyBattleResult, autoResolve, defenceStrength, odds, unitStrength } from '../src/campaign/battle';
+import { applyBattleResult, armyStrength, attackStrength, autoResolve, defenceStrength, odds, unitStrength } from '../src/campaign/battle';
 import { SIEGE_PER_FORT } from '../src/campaign/config';
 import { newCampaign } from '../src/campaign/generate';
 import { applyCampaignCommand } from '../src/campaign/rules';
+import { allyCampaign } from './helpers';
 import type { Army, BattleResult, Campaign, PendingBattle, Province } from '../src/campaign/types';
 
 function campaign(seed = 1): Campaign {
@@ -251,5 +252,38 @@ describe('results', () => {
     settleWaiting(d, pending(x, home), { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
     expect(d.powers[0]!.alive).toBe(false);
     expect(d.outcome).toBe('lost');
+  });
+});
+
+describe('generals and stores', () => {
+  it('a general adds a tenth to his army, and a second adds nothing', () => {
+    const c = campaign();
+    const age = c.powers[0]!.age;
+    const base = armyStrength(c, 0, { light: 10 });
+    expect(armyStrength(c, 0, { light: 10, general: 1 })).toBeCloseTo((base + unitStrength('general', age)) * 1.1);
+    expect(armyStrength(c, 0, { light: 10, general: 2 })).toBeCloseTo((base + 2 * unitStrength('general', age)) * 1.1);
+  });
+
+  it('an attack spends its province stores: +3% strength per wagon', () => {
+    const { c, p, enemy } = allyCampaign();
+    const q = c.provinces[p]!.land.find((j) => c.provinces[j]!.owner === enemy)!;
+    c.provinces[q]!.garrison = { light: 10 };
+    c.provinces[p]!.stores = 6;
+    expect(applyCampaignCommand(c, 0, { kind: 'attack', from: p, to: q, army: { light: 8 } })).toEqual({ ok: true });
+    expect(c.pending!.stores).toBe(6);
+    expect(c.provinces[p]!.stores).toBe(0);
+    expect(attackStrength(c, c.pending!)).toBeCloseTo(armyStrength(c, 0, c.pending!.army) * 1.18);
+  });
+
+  it('a province that falls loses its stores', () => {
+    const { c, p, enemy } = allyCampaign();
+    const q = c.provinces[p]!.land.find((j) => c.provinces[j]!.owner === enemy)!;
+    c.provinces[q]!.garrison = { light: 10 };
+    c.provinces[q]!.stores = 4;
+    applyCampaignCommand(c, 0, { kind: 'attack', from: p, to: q, army: { light: 8 } });
+    const b = c.pending!;
+    applyBattleResult(c, b, { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
+    expect(c.provinces[q]!.owner).toBe(0);
+    expect(c.provinces[q]!.stores).toBe(0);
   });
 });

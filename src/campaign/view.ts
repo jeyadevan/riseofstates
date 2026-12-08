@@ -4,8 +4,10 @@
  * to. DOM-free; every "why not" is the rules' own refusal.
  */
 import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
+import { onDuty } from './convoy';
+import { allied } from './diplomacy';
 import { ageCost, armySize, capOf, fortCost, income, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
-import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignUnit } from './types';
+import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit } from './types';
 
 export interface TopBar {
   turn: number;
@@ -14,14 +16,16 @@ export interface TopBar {
   ageName: string;
   nextAge: { name: string; cost: number; ok: boolean } | null;
   attackUsed: boolean;
+  allies: { id: number; name: string }[];
 }
 
-/** `ready`: how many may move or attack this turn. */
+/** `ready`: how many may move or attack this turn; `duty`: how many guard a convoy on the road. */
 export interface UnitRow {
   kind: CampaignUnit;
   name: string;
   count: number;
   ready: number;
+  duty: number;
 }
 
 /** `why`: the refusal when not even one can be recruited. */
@@ -48,6 +52,17 @@ export interface ProvinceView {
   recruit: RecruitRow[];
   /** null on another power's province. */
   fortify: { cost: number; why: string | null } | null;
+  relation: 'yours' | 'ally' | 'war';
+  /** Supply wagons stored here. */
+  stores: number;
+  /** Another living AI power's province: propose an alliance, or break one; `why` it cannot be done now. */
+  diplomacy: { action: 'propose' | 'break'; power: number; why: string | null } | null;
+  /**
+   * Your province: asking an ally for help. Each ally's `why` it cannot help
+   * now; `why` the reason none can (when it is the same for all); `convoy` a
+   * convoy on its way here.
+   */
+  help: { allies: { id: number; name: string; why: string | null }[]; why: string | null; convoy: string | null } | null;
 }
 
 export type Mark = 'move' | 'attack';
@@ -62,6 +77,7 @@ export function topBar(c: Campaign, power: number): TopBar {
     ageName: AGE_NAMES[p.age],
     nextAge: cost === null ? null : { name: AGE_NAMES[p.age + 1]!, cost, ok: p.treasury >= cost },
     attackUsed: p.attacked,
+    allies: c.allies.map((id) => ({ id, name: c.powers[id]!.name })),
   };
 }
 
@@ -72,9 +88,11 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
   const owner = c.powers[q.owner]!;
   const mine = q.owner === power;
   const garrison: UnitRow[] = [];
+  const duty = mine ? onDuty(c, id) : {};
   for (const k of CAMPAIGN_UNITS) {
     const n = q.garrison[k] ?? 0;
-    if (n > 0) garrison.push({ kind: k, name: UNIT_DEFS[k].names[owner.age], count: n, ready: n - (q.fresh[k] ?? 0) });
+    const d = duty[k] ?? 0;
+    if (n > 0) garrison.push({ kind: k, name: UNIT_DEFS[k].names[owner.age], count: n, ready: Math.max(0, n - (q.fresh[k] ?? 0) - d), duty: d });
   }
   let good: string | null = null;
   if (q.good) {
@@ -84,7 +102,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
   const me = c.powers[power]!;
   const recruit: RecruitRow[] = [];
   if (mine)
-    for (const k of CAMPAIGN_UNITS) {
+    for (const k of RECRUITABLE) {
       if (UNIT_DEFS[k].minAge > me.age) continue;
       const cost = unitCost(c, power, k);
       const most = Math.max(0, Math.min(Math.floor(me.treasury / cost), capOf(q) - armySize(q.garrison)));
@@ -96,7 +114,41 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const check = validateCampaignCommand(c, power, { kind: 'fortify', province: id });
     fortify = { cost: fortCost(c, power, id), why: check.ok ? null : check.reason };
   }
-  return { id, name: q.name, owner: owner.name, ownerId: owner.id, mine, level: LEVEL[q.level], good, forts: q.forts, garrison, recruit, fortify };
+  const relation = mine ? 'yours' : allied(c, power, owner.id) ? 'ally' : 'war';
+  let diplomacy: ProvinceView['diplomacy'] = null;
+  if (!mine && owner.alive && owner.ai !== null) {
+    const cmd: CampaignCommand = relation === 'ally' ? { kind: 'breakAlliance', power: owner.id } : { kind: 'propose', power: owner.id };
+    const check = validateCampaignCommand(c, power, cmd);
+    diplomacy = { action: relation === 'ally' ? 'break' : 'propose', power: owner.id, why: check.ok ? null : check.reason };
+  }
+  let help: ProvinceView['help'] = null;
+  if (mine) {
+    const allies = c.allies.map((a) => {
+      const check = validateCampaignCommand(c, power, { kind: 'askHelp', province: id, ally: a, help: 'supplies', escort: {} });
+      return { id: a, name: c.powers[a]!.name, why: check.ok ? null : check.reason };
+    });
+    const first = allies[0]?.why ?? null;
+    const why = allies.length === 0 ? 'You have no allies' : first !== null && allies.every((a) => a.why === first) ? first : null;
+    const convoy = c.convoy && c.convoy.province === id ? `${c.powers[c.convoy.ally]!.name}'s convoy arrives next turn.` : null;
+    help = { allies, why, convoy };
+  }
+  return {
+    id,
+    name: q.name,
+    owner: owner.name,
+    ownerId: owner.id,
+    mine,
+    level: LEVEL[q.level],
+    good,
+    forts: q.forts,
+    garrison,
+    recruit,
+    fortify,
+    relation,
+    stores: q.stores,
+    diplomacy,
+    help,
+  };
 }
 
 /** The neighbours of your province `from` an army could go to: your own to move, others' to attack (until the turn's attack is used). */
@@ -106,10 +158,19 @@ export function neighbourMarks(c: Campaign, power: number, from: number): Map<nu
   if (!q || q.owner !== power) return marks;
   const attacked = c.powers[power]!.attacked;
   for (const j of [...q.land, ...q.sea]) {
-    if (c.provinces[j]!.owner === power) marks.set(j, 'move');
-    else if (!attacked) marks.set(j, 'attack');
+    const owner = c.provinces[j]!.owner;
+    if (owner === power) marks.set(j, 'move');
+    else if (!attacked && !allied(c, power, owner)) marks.set(j, 'attack');
   }
   return marks;
+}
+
+/** What the map marks besides owners: every province of your allies, and the province a convoy is bound for. */
+export function mapBadges(c: Campaign, power: number): { province: number; kind: 'ally' | 'convoy' }[] {
+  const out: { province: number; kind: 'ally' | 'convoy' }[] = [];
+  for (const q of c.provinces) if (q.owner !== power && allied(c, power, q.owner)) out.push({ province: q.id, kind: 'ally' });
+  if (c.convoy && c.provinces[c.convoy.province]?.owner === power) out.push({ province: c.convoy.province, kind: 'convoy' });
+  return out;
 }
 
 export function orderFor(c: Campaign, power: number, from: number, to: number, army: Army): CampaignCommand | null {

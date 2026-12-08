@@ -198,4 +198,9 @@ describe('commands', () => {
     expect(c.round).toBe(2);
     expect(c.powers[0]!.treasury).toBe(t0 + income(c, 0));
   });
+  it('a general cannot be recruited', () => {
+    const c = newCampaign({ seed: 9, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 2 });
+    const r = validateCampaignCommand(c, 0, { kind: 'recruit', province: c.powers[0]!.capital, unit: 'general', count: 1 });
+    expect(r).toEqual({ ok: false, reason: 'Not a unit you can recruit' });
+  });
 });

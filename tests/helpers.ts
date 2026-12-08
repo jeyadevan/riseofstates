@@ -114,3 +114,22 @@ export function pendingCampaign(kind: 'attack' | 'defence', over: { capital?: bo
   if (!c.pending) throw new Error('No battle waiting');
   return { c, p, q, army };
 }
+
+/**
+ * A campaign where the player (power 0) has one ally: `p` is a non-capital
+ * province of the player with a land neighbour held by the AI power `enemy`
+ * (a garrison of 10 light and 6 ranged, none fresh); `ally` is the
+ * lowest-numbered living AI power other than `enemy`.
+ */
+export function allyCampaign(): { c: Campaign; p: number; enemy: number; ally: number } {
+  const c = newCampaign({ seed: 3, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
+  const isCapital = (id: number) => c.powers.some((w) => w.capital === id);
+  const from = c.provinces.find((r) => r.owner === 0 && !isCapital(r.id) && r.land.some((j) => c.provinces[j]!.owner !== 0));
+  if (!from) throw new Error('No border province');
+  const enemy = c.provinces[from.land.find((j) => c.provinces[j]!.owner !== 0)!]!.owner;
+  const ally = c.powers.find((w) => w.alive && w.ai !== null && w.id !== enemy)!.id;
+  c.allies = [ally];
+  from.garrison = { light: 10, ranged: 6 };
+  from.fresh = {};
+  return { c, p: from.id, enemy, ally };
+}

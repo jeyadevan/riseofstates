@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { odds } from '../src/campaign/battle';
-import { currentStage, foughtBattle, autoBattle, openingStage, playerOrder, proceed, settleBattle } from '../src/campaign/flow';
+import { currentStage, endPlayerTurn, foughtBattle, autoBattle, openingStage, playerOrder, proceed, settleBattle } from '../src/campaign/flow';
+import { convoyArrives } from '../src/campaign/convoy';
+import { applyCampaignCommand } from '../src/campaign/rules';
 import { validateCampaignCommand } from '../src/campaign/rules';
 import { loadCampaign, saveCampaign } from '../src/campaign/save';
 import type { Campaign } from '../src/campaign/types';
@@ -8,7 +10,7 @@ import { newCampaign } from '../src/campaign/generate';
 import { battleSetup } from '../src/campaign/fought';
 import type { BattleResult } from '../src/campaign/types';
 import { Session } from '../src/sim/session';
-import { pendingCampaign } from './helpers';
+import { allyCampaign, pendingCampaign } from './helpers';
 
 const HEADLINES = (province: string, attacker: string, defender: string) => [
   `You took ${province} from ${defender}.`,
@@ -176,5 +178,77 @@ describe('campaign flow', () => {
     const report = settleBattle(c, { winner: 'attacker', attackerSurvivors: { heavy: 8 }, defenderSurvivors: {}, fortsLeft: 0 }, false);
     expect(report.changes.some((t) => t.includes('fell with its capital'))).toBe(true);
     expect(proceed(c)).toEqual({ kind: 'over', outcome: 'lost' });
+  });
+});
+
+/** The enemy provinces next to `p`. */
+const enemiesNext = (c: Campaign, p: number) =>
+  [...c.provinces[p]!.land, ...c.provinces[p]!.sea].map((j) => c.provinces[j]!).filter((q) => q.owner !== 0 && !c.allies.includes(q.owner));
+
+describe('alliances and convoys in the flow', () => {
+  it('an ambush waits behind the turn report, then prompts', () => {
+    const { c, p, ally } = allyCampaign();
+    for (const q of enemiesNext(c, p)) q.garrison = { light: 3 };
+    expect(applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help: 'supplies', escort: { light: 4 } })).toEqual({ ok: true });
+    const stage = endPlayerTurn(c);
+    expect(stage.kind).toBe('report');
+    if (stage.kind !== 'report') return;
+    expect(stage.events.some((e) => e.text.includes(' ambushed '))).toBe(true);
+    const next = currentStage(c);
+    expect(next.kind).toBe('prompt');
+    if (next.kind === 'prompt') expect(next.battle.kind).toBe('rescue');
+  });
+
+  it('the final war opens the turn report', () => {
+    const { c, ally } = allyCampaign();
+    for (const w of c.powers) if (w.id !== 0 && w.id !== ally) w.alive = false;
+    c.turn = ally;
+    c.log = [{ round: c.round, power: ally, kind: 'age', province: c.powers[ally]!.capital, text: 'Something happened first' }];
+    const stage = proceed(c);
+    expect(stage.kind).toBe('report');
+    if (stage.kind === 'report') {
+      expect(stage.events[0]!.kind).toBe('finalWar');
+      expect(stage.events.some((e) => e.text === 'Something happened first')).toBe(true);
+    }
+  });
+
+  it('an auto-resolved rescue reports wagons and the province stores', () => {
+    const { c, p, ally } = allyCampaign();
+    applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help: 'supplies', escort: { light: 4 } });
+    for (const q of enemiesNext(c, p)) q.garrison = { light: 10 };
+    c.round = c.convoy!.arrives;
+    convoyArrives(c);
+    const stage = autoBattle(c);
+    if (stage.kind !== 'result') throw new Error('no result');
+    const r = stage.report;
+    const name = c.provinces[p]!.name;
+    expect(r.rescue).toEqual({ help: 'supplies', wagons: 6, arrived: r.youWon ? 6 : 0, stores: c.provinces[p]!.stores });
+    expect(r.youAttacked).toBe(false);
+    expect(r.headline).toBe(r.youWon ? `6 of 6 wagons reached ${name}.` : `The convoy to ${name} was lost.`);
+  });
+
+  it('a proposal comes back as a notice with the answer', () => {
+    const { c, ally } = allyCampaign();
+    const other = c.powers.find((w) => w.alive && w.ai !== null && w.id !== ally)!;
+    const out = playerOrder(c, { kind: 'propose', power: other.id });
+    expect(out).toEqual({ stage: { kind: 'turn', notice: c.log.at(-1)!.text } });
+    expect(c.log.at(-1)!.text.startsWith(other.name)).toBe(true);
+  });
+
+  it('a rescue report shows what actually joined the garrison', () => {
+    const { c, p, ally } = allyCampaign();
+    for (const q of c.provinces) if (q.owner === ally) q.garrison = { light: 2 };
+    c.provinces[c.powers[ally]!.capital]!.garrison = { light: 30 };
+    applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help: 'troops', escort: { light: 4 } });
+    for (const q of enemiesNext(c, p)) q.garrison = { light: 10 };
+    const q = c.provinces[p]!;
+    q.garrison = { light: 40 };
+    c.round = c.convoy!.arrives;
+    convoyArrives(c);
+    const b = c.pending!;
+    const r = settleBattle(c, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: { light: 4 }, fortsLeft: 0, arrived: { wagons: 0, troops: b.rescue!.troops } }, false);
+    expect(q.garrison).toEqual({ light: 40 });
+    expect(r.sides[1]!.after).toEqual({ light: 4 });
+    expect(r.headline).toBe(`The general reached ${q.name}, but ${q.name} had no room for him.`);
   });
 });

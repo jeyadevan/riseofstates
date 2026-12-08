@@ -12,8 +12,9 @@ import { UNIT_DEFS } from '../sim/config';
 import { armySize, capOf } from './army';
 import { armyStrength, defenceStrength, odds, unitStrength } from './battle';
 import { AI_AGE_SAVING, AI_ATTACK_ODDS, AI_BATCH, AI_CAPITAL_WANT, AI_PUSH, AI_KEEP, AI_KEEP_CAPITAL, AI_RESERVE, AI_RICH_DARING, HOARD_DARING, HOARD_FROM, HOARD_FULL, MAX_FORTS } from './config';
+import { allied } from './diplomacy';
 import { ageCost, applyCampaignCommand, fortCost, income, unitCost, type CampaignCommand } from './rules';
-import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignUnit, type Province } from './types';
+import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
 
 let refusals = 0;
 
@@ -40,18 +41,25 @@ function movable(p: Province): Army {
   return out;
 }
 
+/** Whether a province next door is a friend's: its own owner's or an ally's. */
+const friendly = (c: Campaign, p: Province, j: number) => {
+  const owner = c.provinces[j]!.owner;
+  return owner === p.owner || allied(c, p.owner, owner);
+};
+
 /** The strongest enemy force next door over this province's defence (0 inland). */
 function threat(c: Campaign, p: Province): number {
   let worst = 0;
   for (const j of links(p)) {
     const q = c.provinces[j]!;
-    if (q.owner === p.owner) continue;
+    if (friendly(c, p, j)) continue;
     worst = Math.max(worst, armyStrength(c, q.owner, q.garrison));
   }
   return worst / Math.max(1, defenceStrength(c, p.id));
 }
 
-const isBorder = (c: Campaign, p: Province) => links(p).some((j) => c.provinces[j]!.owner !== p.owner);
+/** Whether the province has an enemy next door (an ally's province is no threat). */
+export const isBorder = (c: Campaign, p: Province) => links(p).some((j) => !friendly(c, p, j));
 
 export function aiTurn(c: Campaign, power: number): void {
   const me = c.powers[power]!;
@@ -83,7 +91,7 @@ export function aiTurn(c: Campaign, power: number): void {
   }
 
   // 3. recruits: the capital, then the most threatened borders; the strongest kind, then the cheap ones
-  const kinds = CAMPAIGN_UNITS.filter((k) => UNIT_DEFS[k].minAge <= me.age);
+  const kinds = RECRUITABLE.filter((k) => UNIT_DEFS[k].minAge <= me.age);
   const best = [...kinds].sort((a, b) => unitStrength(b, me.age) - unitStrength(a, me.age))[0] as CampaignUnit;
   const mix = [...new Set<CampaignUnit>([best, 'siege', 'ranged', 'light'])].filter((k) => kinds.includes(k));
   const targets = [...new Set<Province>([capital, ...borders.slice(0, 2)])].filter((p) => p.owner === power);
@@ -126,7 +134,7 @@ export function aiTurn(c: Campaign, power: number): void {
       if (armySize(army) === 0) continue;
       for (const j of links(p)) {
         const q = c.provinces[j]!;
-        if (q.owner === power) continue;
+        if (q.owner === power || allied(c, power, q.owner)) continue;
         const o = odds(c, { from: p.id, to: q.id, attacker: power, defender: q.owner, army, kind: 'conquest' });
         const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
         if (o < AI_ATTACK_ODDS[me.ai] - (rich ? AI_RICH_DARING : 0) - stalled) continue;

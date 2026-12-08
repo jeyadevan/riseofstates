@@ -6,9 +6,14 @@
 import type { Rng } from '../sim/rng';
 import type { Age, AiDifficulty, NationKind, RareGood } from '../sim/types';
 
-/** The land military kinds that make up campaign armies. */
-export type CampaignUnit = 'light' | 'heavy' | 'ranged' | 'cavalry' | 'siege';
-export const CAMPAIGN_UNITS: readonly CampaignUnit[] = ['light', 'heavy', 'ranged', 'cavalry', 'siege'];
+/**
+ * The kinds that make up campaign armies: the land military kinds, and the
+ * general, who comes only from an ally and cannot be recruited.
+ */
+export type CampaignUnit = 'light' | 'heavy' | 'ranged' | 'cavalry' | 'siege' | 'general';
+export const CAMPAIGN_UNITS: readonly CampaignUnit[] = ['light', 'heavy', 'ranged', 'cavalry', 'siege', 'general'];
+/** The kinds a power may recruit. */
+export const RECRUITABLE: readonly CampaignUnit[] = ['light', 'heavy', 'ranged', 'cavalry', 'siege'];
 
 /** A count of each unit kind (absent = none). */
 export type Army = Partial<Record<CampaignUnit, number>>;
@@ -29,6 +34,8 @@ export interface Province {
   /** Neighbours over a sea lane, ascending. */
   sea: number[];
   coastal: boolean;
+  /** Supply wagons an ally brought, spent by the next attack from here (0 to MAX_STORES). */
+  stores: number;
   /** Seed of the battlefield fought over this province. */
   seed: number;
   /** Centre, in raster cells. */
@@ -48,6 +55,10 @@ export interface Power {
   alive: boolean;
   /** This turn's attack has been launched. */
   attacked: boolean;
+  /** The round from which the player may propose an alliance to it again (after it refused). */
+  refusedUntil: number;
+  /** The round from which, as the player's ally, it may send help again. */
+  helpFrom: number;
 }
 
 export interface CampaignSetup {
@@ -60,6 +71,34 @@ export interface CampaignSetup {
   allAi?: boolean;
 }
 
+/** What an ally sends: supply wagons, or a general with soldiers. */
+export type Help = 'supplies' | 'troops';
+
+/** An ally's convoy on the road to one of the player's provinces. */
+export interface Convoy {
+  ally: number;
+  /** The ally's province the soldiers came from; -1 for supplies. */
+  source: number;
+  province: number;
+  help: Help;
+  wagons: number;
+  /** The general and the ally's soldiers (troops only). */
+  troops: Army;
+  /** The player's units guarding it: they stay in the province's garrison, but may not move or attack. */
+  escort: Army;
+  /** The round it reaches the province, at the start of the player's turn. */
+  arrives: number;
+}
+
+/** The convoy an ambush falls on. */
+export interface RescueCargo {
+  ally: number;
+  help: Help;
+  wagons: number;
+  troops: Army;
+  escort: Army;
+}
+
 /** An attack waiting to be fought or auto-resolved. */
 export interface PendingBattle {
   from: number;
@@ -67,8 +106,16 @@ export interface PendingBattle {
   attacker: number;
   defender: number;
   army: Army;
-  /** Conquest when the player attacks (or two AI powers fight); defence when the player is attacked. */
-  kind: 'conquest' | 'defence';
+  /**
+   * Conquest when the player attacks (or two AI powers fight); defence when
+   * the player is attacked; rescue when an enemy ambushes an ally's convoy to
+   * the player (the ambusher is the attacker).
+   */
+  kind: 'conquest' | 'defence' | 'rescue';
+  /** Rescues only: the convoy. */
+  rescue?: RescueCargo;
+  /** Supply wagons the attack carries from its province's stores (only when some). */
+  stores?: number;
 }
 
 export interface BattleResult {
@@ -77,12 +124,14 @@ export interface BattleResult {
   defenderSurvivors: Army;
   fortsLeft: number;
   retreat?: 'attacker' | 'defender';
+  /** Rescues only: what reached the province. */
+  arrived?: { wagons: number; troops: Army };
 }
 
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy';
   province: number;
   text: string;
 }
@@ -104,4 +153,12 @@ export interface Campaign {
   winner: number;
   /** What happened since the player's last turn began (the turn report). */
   log: CampaignEvent[];
+  /** The player's allies, ascending. Only the player has allies. */
+  allies: number[];
+  /** No power accepts an alliance from the player while round < this (after the player broke one). */
+  distrustUntil: number;
+  /** The round of the player's last alliance proposal; -1 for none. */
+  proposedRound: number;
+  /** An ally's convoy on the road; at most one. */
+  convoy: Convoy | null;
 }

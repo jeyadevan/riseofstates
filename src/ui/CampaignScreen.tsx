@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { armySize } from '../campaign/army';
-import { autoBattle, foughtBattle, humanPower, playerOrder, proceed, type Stage } from '../campaign/flow';
+import { autoBattle, currentStage, foughtBattle, humanPower, playerOrder, proceed, type Stage } from '../campaign/flow';
 import { battleSetup } from '../campaign/fought';
 import type { CampaignCommand } from '../campaign/rules';
 import { saveCampaign } from '../campaign/save';
@@ -65,7 +65,8 @@ export function CampaignScreen({
       return;
     }
     setNotice(out.stage.kind === 'turn' ? out.stage.notice : null);
-    if (cmd.kind === 'endTurn' || cmd.kind === 'attack') reach(out.stage);
+    // orders that change more than this turn's own plans are saved at once
+    if (cmd.kind === 'endTurn' || cmd.kind === 'attack' || cmd.kind === 'propose' || cmd.kind === 'breakAlliance' || cmd.kind === 'askHelp') reach(out.stage);
     else setStage(out.stage);
   };
 
@@ -137,13 +138,20 @@ export function CampaignScreen({
             setPick={setPick}
             onRecruit={(unit, count) => order({ kind: 'recruit', province: view.id, unit, count })}
             onFortify={() => order({ kind: 'fortify', province: view.id })}
+            onPropose={() => view.diplomacy && order({ kind: 'propose', power: view.diplomacy.power })}
+            onBreak={() => view.diplomacy && order({ kind: 'breakAlliance', power: view.diplomacy.power })}
+            onAskHelp={(ally, help) => {
+              const escort = pick;
+              setPick({});
+              order({ kind: 'askHelp', province: view.id, ally, help, escort });
+            }}
           />
         ) : (
           <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>
         )}
       </div>
 
-      {stage.kind === 'report' && <TurnReport c={c} events={stage.events} onClose={() => setStage({ kind: 'turn', notice: null })} />}
+      {stage.kind === 'report' && <TurnReport c={c} events={stage.events} onClose={() => setStage(currentStage(c))} />}
       {stage.kind === 'prompt' && (
         <BattlePrompt
           c={c}

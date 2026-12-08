@@ -30,11 +30,14 @@ export function subtractArmy(a: Army, b: Army): void {
   }
 }
 
-/** The part of `a` that fits in `room` units, kinds in CAMPAIGN_UNITS order. */
+/** Kinds in the order they find room: the general first (he is worth most), then CAMPAIGN_UNITS order. */
+const ROOM_ORDER = ['general', ...CAMPAIGN_UNITS.filter((k) => k !== 'general')] as const;
+
+/** The part of `a` that fits in `room` units, kinds in ROOM_ORDER. */
 export function trimArmy(a: Army, room: number): Army {
   const out: Army = {};
   let left = Math.max(0, room);
-  for (const k of CAMPAIGN_UNITS) {
+  for (const k of ROOM_ORDER) {
     const n = Math.min(a[k] ?? 0, left);
     if (n > 0) out[k] = n;
     left -= n;

@@ -2,14 +2,15 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { odds } from '../src/campaign/battle';
-import { settleBattle } from '../src/campaign/flow';
+import { autoBattle, settleBattle } from '../src/campaign/flow';
+import { convoyArrives } from '../src/campaign/convoy';
 import { newCampaign } from '../src/campaign/generate';
-import { income } from '../src/campaign/rules';
+import { applyCampaignCommand, income } from '../src/campaign/rules';
 import { provinceView, topBar } from '../src/campaign/view';
 import { UNIT_DEFS } from '../src/sim/config';
 import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, ProvincePanel, TurnReport, unitCount } from '../src/ui/CampaignPanels';
 import { CampaignScreen } from '../src/ui/CampaignScreen';
-import { pendingCampaign } from './helpers';
+import { allyCampaign, pendingCampaign } from './helpers';
 
 /** Rendered markup with React's escaped apostrophes put back. */
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el).replaceAll('&#x27;', "'");
@@ -29,13 +30,13 @@ describe('campaign screen panels', () => {
     cap.garrison = { light: 5 };
     cap.fresh = { light: 2 };
     let v = provinceView(c, 0, cap.id);
-    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none }));
+    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none }));
     for (const r of v.recruit) expect(out).toContain(String(r.cost));
     expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack.');
     expect(out).toContain('of 3'); // ready light infantry: 3 of 5
     c.powers[0]!.treasury = 0;
     v = provinceView(c, 0, cap.id);
-    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none }));
+    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none }));
     expect(out).toContain('Not enough Treasury');
     const recruitButtons = out.match(/<button[^>]*>Recruit<\/button>/g) ?? [];
     expect(recruitButtons.length).toBe(v.recruit.length);
@@ -119,5 +120,56 @@ describe('campaign screen panels', () => {
     expect(prompt).toMatch(/<div class="campaign-body" inert=""/);
     const turn = screen({ kind: 'turn', notice: null });
     expect(turn).not.toContain('inert');
+  });
+});
+
+/** An ambush on a supply convoy to `p`, waiting. */
+function ambushed() {
+  const t = allyCampaign();
+  const { c, p, ally } = t;
+  applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help: 'supplies', escort: { light: 4 } });
+  for (const j of [...c.provinces[p]!.land, ...c.provinces[p]!.sea]) if (c.provinces[j]!.owner !== 0 && c.provinces[j]!.owner !== ally) c.provinces[j]!.garrison = { light: 10 };
+  c.round = c.convoy!.arrives;
+  convoyArrives(c);
+  if (c.pending?.kind !== 'rescue') throw new Error('no ambush');
+  return t;
+}
+
+describe('alliances and rescues on screen', () => {
+  const panel = (v: ReturnType<typeof provinceView>) =>
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none }));
+
+  it('the province panel offers an alliance, and help with ally, kind and escort', () => {
+    const { c, p, enemy, ally } = allyCampaign();
+    expect(panel(provinceView(c, 0, c.provinces.find((q) => q.owner === enemy)!.id))).toContain('Propose an alliance');
+    const allied = panel(provinceView(c, 0, c.provinces.find((q) => q.owner === ally)!.id));
+    expect(allied).toContain('your ally');
+    expect(allied).toContain('Break the alliance');
+    expect(allied).toContain('If you break it, no power will ally with you for 10 turns.');
+    const out = panel(provinceView(c, 0, p));
+    for (const t of ['Ask an ally for help', c.powers[ally]!.name, 'Supplies', 'Troops', 'Escort: the units chosen above (0).', 'Send for help']) expect(out).toContain(t);
+  });
+
+  it('the top bar names your allies', () => {
+    const { c, ally } = allyCampaign();
+    const out = html(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none }));
+    expect(out).toContain('Allies:');
+    expect(out).toContain(c.powers[ally]!.name);
+  });
+
+  it('the rescue prompt states the goal and offers only auto-resolve', () => {
+    const { c, p } = ambushed();
+    const out = html(createElement(BattlePrompt, { c, battle: c.pending!, odds: odds(c, c.pending!), onFight: none, onAuto: none }));
+    const name = c.provinces[p]!.name;
+    for (const t of [`Ambush near ${name}`, `Bring 4 of 6 wagons to ${name} within 20:00.`, 'Ambushing', 'Escorting', 'Auto-resolve']) expect(out).toContain(t);
+    expect(out).not.toContain('>Fight<');
+  });
+
+  it('the rescue result shows the stores', () => {
+    const { c, p } = ambushed();
+    const stage = autoBattle(c);
+    if (stage.kind !== 'result') throw new Error('no result');
+    const out = html(createElement(BattleResultCard, { report: stage.report, onContinue: none }));
+    expect(out).toContain(`Stores in ${c.provinces[p]!.name}: `);
   });
 });

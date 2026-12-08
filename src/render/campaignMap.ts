@@ -102,13 +102,32 @@ function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): v
   ctx.closePath();
 }
 
+/** A small supply wagon centred on (x, y): a brass load on two wheels. */
+function wagon(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.fillStyle = BRASS;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x - 8, y - 6, 16, 8, 2);
+  ctx.fill();
+  ctx.stroke();
+  for (const wx of [x - 4.5, x + 4.5]) {
+    ctx.beginPath();
+    ctx.arc(wx, y + 4, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = INK;
+    ctx.fill();
+    ctx.strokeStyle = PARCHMENT;
+    ctx.stroke();
+  }
+}
+
 export function drawCampaignMap(
   ctx: CanvasRenderingContext2D,
   c: Campaign,
   v: MapView,
   w: number,
   h: number,
-  marks: { selected: number; targets: Map<number, Mark> },
+  marks: { selected: number; targets: Map<number, Mark>; badges?: { province: number; kind: 'ally' | 'convoy' }[] },
 ): void {
   const { land, edges } = layersOf(c);
   const z = v.zoom;
@@ -149,6 +168,16 @@ export function drawCampaignMap(
   ctx.stroke();
   ctx.setLineDash([]);
 
+  // your allies' land: a dashed parchment line just inside their frontier with the rest of the world
+  const allied = new Set((marks.badges ?? []).filter((b) => b.kind === 'ally').map((b) => b.province));
+  if (allied.size > 0) {
+    ctx.strokeStyle = 'rgba(236,226,203,0.9)';
+    ctx.lineWidth = Math.max(1.5, z * 0.22);
+    ctx.setLineDash([5, 4]);
+    stroke(ctx, v, edges, (e) => allied.has(e.a) !== allied.has(e.b));
+    ctx.setLineDash([]);
+  }
+
   // where the selected army can go, then the selection itself
   for (const [id, mark] of marks.targets) {
     ctx.strokeStyle = mark === 'attack' ? MADDER : PARCHMENT;
@@ -163,8 +192,9 @@ export function drawCampaignMap(
     stroke(ctx, v, edges, (e) => (e.a === marks.selected) !== (e.b === marks.selected));
   }
 
-  // labels: name, garrison, forts, capital star, rare good
+  // labels: name, garrison, forts, capital star, rare good, a convoy on its way
   const named = z >= 5;
+  const convoy = (marks.badges ?? []).find((b) => b.kind === 'convoy')?.province ?? -1;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const p of c.provinces) {
@@ -201,6 +231,7 @@ export function drawCampaignMap(
       ctx.strokeStyle = INK;
       ctx.stroke();
     }
+    if (p.id === convoy) wagon(ctx, x + bw / 2 + 13, y);
     for (let f = 0; f < p.forts; f++) {
       ctx.fillStyle = BRASS;
       ctx.strokeStyle = INK;

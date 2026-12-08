@@ -405,6 +405,7 @@ export function newCampaign(setup: CampaignSetup): Campaign {
       seed: nextU32(rng),
       cx: cx[p] as number,
       cy: cy[p] as number,
+      stores: 0,
     };
   });
   const powerList: Power[] = capitals.map((capital, k) => ({
@@ -417,6 +418,8 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     treasury: START_TREASURY,
     alive: true,
     attacked: false,
+    refusedUntil: 0,
+    helpFrom: 0,
   }));
 
   return {
@@ -432,5 +435,9 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     outcome: 'playing',
     winner: -1,
     log: [],
+    allies: [],
+    distrustUntil: 0,
+    proposedRound: -1,
+    convoy: null,
   };
 }
