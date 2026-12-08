@@ -1,0 +1,96 @@
+/**
+ * Every number of the World Campaign, in one place so balance runs can tune
+ * them (see tests/campaign-ai.test.ts).
+ */
+import { UNIT_DEFS } from '../sim/config';
+import type { Age, AiDifficulty } from '../sim/types';
+import { CAMPAIGN_UNITS, type Army, type CampaignUnit } from './types';
+
+// ── The world ───────────────────────────────────────────────────────────────
+
+/** The world raster, in cells. */
+export const WORLD_W = 160;
+export const WORLD_H = 100;
+export const PROVINCES_PER_POWER = 6;
+/** Most units a province holds; a capital holds more. */
+export const GARRISON_CAP = 40;
+export const CAPITAL_CAP = 60;
+export const START_TREASURY = 100;
+
+/** The garrison every province starts with: only kinds the start age can train. */
+export function startGarrison(age: Age, capital: boolean): Army {
+  const base: Army = capital ? { light: 8, ranged: 6, heavy: 6, cavalry: 4 } : { light: 4, ranged: 4, heavy: 2 };
+  const out: Army = {};
+  for (const k of CAMPAIGN_UNITS) {
+    const n = base[k];
+    if (n && UNIT_DEFS[k].minAge <= age) out[k] = n;
+  }
+  // in the Ancient Age the heavy and mounted shares go to the light infantry
+  if (age < 1) out.light = (out.light ?? 0) + (base.heavy ?? 0) + (base.cavalry ?? 0);
+  return out;
+}
+
+// ── Treasury ────────────────────────────────────────────────────────────────
+
+/** Income per turn of a province, by level (1 ordinary, 2 rare site in an open age, 3 capital). */
+export const INCOME: Record<1 | 2 | 3, number> = { 1: 20, 2: 35, 3: 60 };
+/** Income grows by this share per age. */
+export const INCOME_PER_AGE = 0.1;
+/** Price of one unit, by kind, before age and nation. */
+export const UNIT_PRICE: Record<CampaignUnit, number> = { light: 30, ranged: 36, heavy: 42, cavalry: 54, siege: 72 };
+export const UNIT_PRICE_PER_AGE = 0.15;
+/** A fort costs this times the number it makes. */
+export const FORT_PRICE = 60;
+export const MAX_FORTS = 3;
+/** The next age costs base + per age × the current age. */
+export const AGE_PRICE_BASE = 300;
+export const AGE_PRICE_PER_AGE = 150;
+/** AI powers' income, by difficulty. */
+export const DIFFICULTY_INCOME: Record<AiDifficulty, number> = { easy: 0.8, normal: 1, hard: 1.2 };
+/** Nation perks on the campaign map. */
+export const TRADERS_INCOME = 1.15;
+export const BUILDERS_FORT = 2 / 3;
+export const LEGION_UNIT = 0.9;
+
+// ── Battles ─────────────────────────────────────────────────────────────────
+
+/** An attack this many times the defence takes the province without a battle. */
+export const OVERPOWER = 3;
+/** Each fort adds this share to a province's defence. */
+export const FORT_BONUS = 0.25;
+/** A capital's defence is multiplied by this. */
+export const CAPITAL_BONUS = 1.2;
+/** Legion's strength in auto-resolve. */
+export const LEGION_STRENGTH = 1.1;
+/** Luck swings each side's strength by up to this share, either way. */
+export const LUCK = 0.2;
+/** How sharply the odds favour the stronger side: A^k / (A^k + D^k). */
+export const SHARPNESS = 2.5;
+/** The winner of an auto-resolve loses this share × the loser's strength over its own (at most 90%). */
+export const WINNER_LOSS = 0.4;
+/** Siege engines in an attack that cancel one of the defender's forts. */
+export const SIEGE_PER_FORT = 3;
+
+// ── AI powers ───────────────────────────────────────────────────────────────
+
+/** The least auto-resolve odds an AI power attacks at, by difficulty. */
+export const AI_ATTACK_ODDS: Record<AiDifficulty, number> = { easy: 0.75, normal: 0.6, hard: 0.5 };
+/** Share of its Treasury an AI power keeps back. */
+export const AI_RESERVE = 0.3;
+/** Share of the next age's price an AI power sets aside before it spends on troops and forts. */
+export const AI_AGE_SAVING = 0.45;
+/** How much more an AI power wants a capital than another province. */
+export const AI_CAPITAL_WANT = 1.5;
+/** How much more an AI power wants a province one step from the enemy's capital than one far from it (falls off with each step). */
+export const AI_PUSH = 0.5;
+/** Share of the movable units an attack leaves behind (more from a capital). */
+export const AI_KEEP = 0.1;
+export const AI_KEEP_CAPITAL = 0.3;
+/** An AI power that could pay to replace the army it sends attacks at odds this much lower. */
+export const AI_RICH_DARING = 0.2;
+/** A stalled war: an AI power hoarding more than HOARD_FROM turns of income grows bolder, up to HOARD_DARING at HOARD_FULL turns. */
+export const HOARD_FROM = 10;
+export const HOARD_FULL = 50;
+export const HOARD_DARING = 0.25;
+/** Most units an AI power recruits of one kind in one province in one turn. */
+export const AI_BATCH = 4;

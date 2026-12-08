@@ -12,5 +12,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": []
   },
-  "include": ["src/sim"]
+  "include": ["src/sim", "src/campaign"]
 }

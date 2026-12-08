@@ -1,0 +1,196 @@
+/**
+ * An AI power's turn, by simple readable rules (difficulty changes the
+ * amounts, not the rules): save for the next age and research it,
+ * fortify the capital and the most threatened border, recruit where the
+ * danger is, march idle troops to the borders, then attack where the odds
+ * are best, if they are good enough.
+ *
+ * Every action goes through `applyCampaignCommand`, so the AI plays by the
+ * player's rules; a refused command is counted (tests expect none).
+ */
+import { UNIT_DEFS } from '../sim/config';
+import { armySize, capOf } from './army';
+import { armyStrength, defenceStrength, odds, unitStrength } from './battle';
+import { AI_AGE_SAVING, AI_ATTACK_ODDS, AI_BATCH, AI_CAPITAL_WANT, AI_PUSH, AI_KEEP, AI_KEEP_CAPITAL, AI_RESERVE, AI_RICH_DARING, HOARD_DARING, HOARD_FROM, HOARD_FULL, MAX_FORTS } from './config';
+import { ageCost, applyCampaignCommand, fortCost, income, unitCost, type CampaignCommand } from './rules';
+import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignUnit, type Province } from './types';
+
+let refusals = 0;
+
+/** Commands AI powers issued that were refused, since the module loaded. */
+export function aiRefusals(): number {
+  return refusals;
+}
+
+function issue(c: Campaign, power: number, cmd: CampaignCommand): boolean {
+  const r = applyCampaignCommand(c, power, cmd);
+  if (!r.ok) refusals++;
+  return r.ok;
+}
+
+const links = (p: Province) => [...p.land, ...p.sea];
+
+/** Units that may leave the province this turn. */
+function movable(p: Province): Army {
+  const out: Army = {};
+  for (const k of CAMPAIGN_UNITS) {
+    const n = (p.garrison[k] ?? 0) - (p.fresh[k] ?? 0);
+    if (n > 0) out[k] = n;
+  }
+  return out;
+}
+
+/** The strongest enemy force next door over this province's defence (0 inland). */
+function threat(c: Campaign, p: Province): number {
+  let worst = 0;
+  for (const j of links(p)) {
+    const q = c.provinces[j]!;
+    if (q.owner === p.owner) continue;
+    worst = Math.max(worst, armyStrength(c, q.owner, q.garrison));
+  }
+  return worst / Math.max(1, defenceStrength(c, p.id));
+}
+
+const isBorder = (c: Campaign, p: Province) => links(p).some((j) => c.provinces[j]!.owner !== p.owner);
+
+export function aiTurn(c: Campaign, power: number): void {
+  const me = c.powers[power]!;
+  const mine = () => c.provinces.filter((p) => p.owner === power);
+
+  // 1. the next age once the Treasury covers it; until then part of its price is set aside
+  const age = ageCost(c, power);
+  if (age !== null && age <= me.treasury) issue(c, power, { kind: 'research' });
+  const saving = (ageCost(c, power) ?? 0) * AI_AGE_SAVING;
+
+  let budget = Math.max(0, me.treasury - saving) * (1 - AI_RESERVE);
+  const spend = (cost: number) => {
+    budget -= cost;
+  };
+
+  // 2. forts: the capital to two, then the most threatened border to one
+  const capital = c.provinces[me.capital]!;
+  while (capital.forts < 2 && capital.owner === power && fortCost(c, power, capital.id) <= budget) {
+    spend(fortCost(c, power, capital.id));
+    if (!issue(c, power, { kind: 'fortify', province: capital.id })) break;
+  }
+  const borders = mine()
+    .filter((p) => isBorder(c, p))
+    .sort((a, b) => threat(c, b) - threat(c, a) || a.id - b.id);
+  const worst = borders[0];
+  if (worst && worst.forts < 1 && worst.forts < MAX_FORTS && fortCost(c, power, worst.id) <= budget) {
+    spend(fortCost(c, power, worst.id));
+    issue(c, power, { kind: 'fortify', province: worst.id });
+  }
+
+  // 3. recruits: the capital, then the most threatened borders; the strongest kind, then the cheap ones
+  const kinds = CAMPAIGN_UNITS.filter((k) => UNIT_DEFS[k].minAge <= me.age);
+  const best = [...kinds].sort((a, b) => unitStrength(b, me.age) - unitStrength(a, me.age))[0] as CampaignUnit;
+  const mix = [...new Set<CampaignUnit>([best, 'siege', 'ranged', 'light'])].filter((k) => kinds.includes(k));
+  const targets = [...new Set<Province>([capital, ...borders.slice(0, 2)])].filter((p) => p.owner === power);
+  for (const p of targets)
+    for (const k of mix) {
+      const cost = unitCost(c, power, k);
+      const n = Math.min(AI_BATCH, capOf(p) - armySize(p.garrison), Math.floor(budget / cost));
+      if (n < 1) continue;
+      spend(cost * n);
+      issue(c, power, { kind: 'recruit', province: p.id, unit: k, count: n });
+    }
+
+  // 4. idle troops inland march one step towards the nearest border
+  const step = towardsBorder(c, power);
+  for (const p of mine()) {
+    if (isBorder(c, p)) continue;
+    const next = step.get(p.id);
+    if (next === undefined) continue;
+    const to = c.provinces[next]!;
+    // an inland capital keeps half its room filled and sends the rest on
+    const spare = p.id === me.capital ? armySize(p.garrison) - Math.floor(capOf(p) / 2) : Infinity;
+    if (spare <= 0) continue;
+    const army = trimTo(trimTo(movable(p), spare), capOf(to) - armySize(to.garrison));
+    if (armySize(army) > 0) issue(c, power, { kind: 'move', from: p.id, to: to.id, army });
+  }
+
+  // 5. one attack, where the odds are best, if they are good enough
+  if (me.ai) {
+    const hoard = me.treasury / Math.max(1, income(c, power));
+    const stalled = HOARD_DARING * Math.min(1, Math.max(0, (hoard - HOARD_FROM) / (HOARD_FULL - HOARD_FROM)));
+    let pick: { from: number; to: number; army: Army; score: number } | null = null;
+    for (const p of mine()) {
+      const free = movable(p);
+      const keep = p.id === me.capital ? AI_KEEP_CAPITAL : AI_KEEP;
+      const army: Army = {};
+      for (const k of CAMPAIGN_UNITS) {
+        const n = (free[k] ?? 0) - Math.ceil((free[k] ?? 0) * keep);
+        if (n > 0) army[k] = n;
+      }
+      if (armySize(army) === 0) continue;
+      for (const j of links(p)) {
+        const q = c.provinces[j]!;
+        if (q.owner === power) continue;
+        const o = odds(c, { from: p.id, to: q.id, attacker: power, defender: q.owner, army, kind: 'conquest' });
+        const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
+        if (o < AI_ATTACK_ODDS[me.ai] - (rich ? AI_RICH_DARING : 0) - stalled) continue;
+        const held = c.provinces.filter((r) => r.owner === q.owner).length;
+        const weak = 0.5 + mine().length / (mine().length + held); // the weaker the target power, the more it is wanted
+        const score = o * (q.level === 3 ? AI_CAPITAL_WANT : 1) * (1 + AI_PUSH / (1 + hopsTo(c, q.id, c.powers[q.owner]!.capital))) * weak;
+        if (!pick || score > pick.score) pick = { from: p.id, to: q.id, army, score };
+      }
+    }
+    if (pick) issue(c, power, { kind: 'attack', from: pick.from, to: pick.to, army: pick.army });
+  }
+
+  // 6. done, unless the attack waits for the player
+  if (!c.pending && c.outcome === 'playing' && c.turn === power) issue(c, power, { kind: 'endTurn' });
+}
+
+/** For each of the power's provinces, its next step on a shortest path to a border province (own land only). */
+function towardsBorder(c: Campaign, power: number): Map<number, number> {
+  const next = new Map<number, number>();
+  const queue: number[] = [];
+  for (const p of c.provinces)
+    if (p.owner === power && isBorder(c, p)) {
+      next.set(p.id, p.id);
+      queue.push(p.id);
+    }
+  for (let i = 0; i < queue.length; i++) {
+    const at = queue[i] as number;
+    for (const j of links(c.provinces[at]!)) {
+      const q = c.provinces[j]!;
+      if (q.owner !== power || next.has(j)) continue;
+      next.set(j, at);
+      queue.push(j);
+    }
+  }
+  for (const [k, v] of [...next]) if (k === v) next.delete(k);
+  return next;
+}
+
+function trimTo(a: Army, room: number): Army {
+  const out: Army = {};
+  let left = Math.max(0, room);
+  for (const k of CAMPAIGN_UNITS) {
+    const n = Math.min(a[k] ?? 0, left);
+    if (n > 0) out[k] = n;
+    left -= n;
+  }
+  return out;
+}
+
+/** Steps from province `from` to `to` over land and sea (Infinity if cut off). */
+function hopsTo(c: Campaign, from: number, to: number): number {
+  if (from === to) return 0;
+  const seen = new Set([from]);
+  let ring = [from];
+  for (let d = 1; ring.length; d++) {
+    const next: number[] = [];
+    for (const i of ring)
+      for (const j of links(c.provinces[i]!)) {
+        if (seen.has(j)) continue;
+        if (j === to) return d;
+        seen.add(j);
+        next.push(j);
+      }
+    ring = next;
+  }
+  return Infinity;
+}
