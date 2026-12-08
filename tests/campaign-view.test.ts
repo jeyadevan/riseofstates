@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { newCampaign } from '../src/campaign/generate';
 import { ageCost, armySize, capOf, fortCost, income, unitCost } from '../src/campaign/rules';
 import { CAMPAIGN_UNITS, type Campaign } from '../src/campaign/types';
-import { neighbourMarks, orderFor, provinceAt, provinceView, saveLine, topBar } from '../src/campaign/view';
+import { mapBadges, neighbourMarks, orderFor, provinceAt, provinceView, saveLine, topBar } from '../src/campaign/view';
+import { applyCampaignCommand } from '../src/campaign/rules';
+import { allyCampaign } from './helpers';
 import { UNIT_DEFS } from '../src/sim/config';
 
 const fresh = (): Campaign => newCampaign({ seed: 9, nation: 'builders', rivals: 4, difficulty: 'normal', startAge: 0 });
@@ -19,6 +21,7 @@ describe('campaign view', () => {
       ageName: 'Ancient',
       nextAge: { name: 'Classical', cost, ok: c.powers[0]!.treasury >= cost },
       attackUsed: false,
+      allies: [],
     });
   });
 
@@ -33,8 +36,8 @@ describe('campaign view', () => {
     expect(v.level).toBe('Capital');
     expect(v.mine).toBe(true);
     expect(v.garrison).toEqual([
-      { kind: 'light', name: UNIT_DEFS.light.names[0], count: 5, ready: 3 },
-      { kind: 'ranged', name: UNIT_DEFS.ranged.names[0], count: 3, ready: 3 },
+      { kind: 'light', name: UNIT_DEFS.light.names[0], count: 5, ready: 3, duty: 0 },
+      { kind: 'ranged', name: UNIT_DEFS.ranged.names[0], count: 3, ready: 3, duty: 0 },
     ]);
     const allowed = CAMPAIGN_UNITS.filter((k) => UNIT_DEFS[k].minAge <= 0);
     expect(v.recruit.map((r) => r.kind)).toEqual(allowed);
@@ -96,5 +99,64 @@ describe('campaign view', () => {
     expect(provinceAt(c, sea % w, Math.floor(sea / w))).toBe(-1);
     expect(provinceAt(c, -1, 0)).toBe(-1);
     expect(provinceAt(c, w, 0)).toBe(-1);
+  });
+});
+
+describe('alliances and help in the view', () => {
+  it("another power's province offers an alliance, or to break one, with the reason it cannot", () => {
+    const { c, enemy, ally } = allyCampaign();
+    const theirs = c.provinces.find((q) => q.owner === enemy)!.id;
+    let v = provinceView(c, 0, theirs);
+    expect(v.relation).toBe('war');
+    expect(v.diplomacy).toEqual({ action: 'propose', power: enemy, why: null });
+    c.proposedRound = c.round;
+    v = provinceView(c, 0, theirs);
+    expect(v.diplomacy!.why).toBe('You have already proposed an alliance this turn');
+    const allied = provinceView(c, 0, c.provinces.find((q) => q.owner === ally)!.id);
+    expect(allied.relation).toBe('ally');
+    expect(allied.diplomacy).toEqual({ action: 'break', power: ally, why: null });
+    const mine = provinceView(c, 0, c.powers[0]!.capital);
+    expect(mine.relation).toBe('yours');
+    expect(mine.diplomacy).toBeNull();
+  });
+
+  it('your border province offers help from each ally; an inland one says why not', () => {
+    const { c, p, ally } = allyCampaign();
+    const v = provinceView(c, 0, p);
+    expect(v.help).toEqual({ allies: [{ id: ally, name: c.powers[ally]!.name, why: null }], why: null, convoy: null });
+    const cap = c.provinces[c.powers[0]!.capital]!;
+    for (const j of [...cap.land, ...cap.sea]) c.provinces[j]!.owner = 0;
+    expect(provinceView(c, 0, cap.id).help!.why).toBe('Only a province with an enemy next door can ask for help');
+    c.allies = [];
+    expect(provinceView(c, 0, p).help!.why).toBe('You have no allies');
+  });
+
+  it('the escort shows as on duty and not ready, and the convoy is announced', () => {
+    const { c, p, ally } = allyCampaign();
+    applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help: 'supplies', escort: { light: 4 } });
+    c.provinces[p]!.stores = 3;
+    const v = provinceView(c, 0, p);
+    const light = v.garrison.find((u) => u.kind === 'light')!;
+    expect(light).toMatchObject({ count: 10, ready: 6, duty: 4 });
+    expect(v.help!.convoy).toBe(`${c.powers[ally]!.name}'s convoy arrives next turn.`);
+    expect(v.stores).toBe(3);
+  });
+
+  it('the top bar lists your allies and the map marks their provinces and the convoy', () => {
+    const { c, p, ally } = allyCampaign();
+    expect(topBar(c, 0).allies).toEqual([{ id: ally, name: c.powers[ally]!.name }]);
+    applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help: 'supplies', escort: {} });
+    const badges = mapBadges(c, 0);
+    for (const q of c.provinces) if (q.owner === ally) expect(badges).toContainEqual({ province: q.id, kind: 'ally' });
+    expect(badges).toContainEqual({ province: p, kind: 'convoy' });
+    expect(badges.filter((b) => b.kind === 'ally').length).toBe(c.provinces.filter((q) => q.owner === ally).length);
+  });
+
+  it("an ally's province is not an attack target", () => {
+    const { c, p, enemy } = allyCampaign();
+    const q = c.provinces[p]!.land.find((j) => c.provinces[j]!.owner === enemy)!;
+    expect(neighbourMarks(c, 0, p).get(q)).toBe('attack');
+    c.allies = [enemy];
+    expect(neighbourMarks(c, 0, p).has(q)).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ import { nextFloat } from '../sim/rng';
 import type { Age } from '../sim/types';
 import { tierScale } from '../sim/units/kinds';
 import { addArmy, armySize, capOf, clampFresh, subtractArmy, trimArmy } from './army';
-import { CAPITAL_BONUS, FORT_BONUS, LEGION_STRENGTH, LUCK, MAX_FORTS, OVERPOWER, SHARPNESS, SIEGE_PER_FORT, WINNER_LOSS } from './config';
+import { CAPITAL_BONUS, FORT_BONUS, GENERAL_BONUS, LEGION_STRENGTH, LUCK, MAX_FORTS, MAX_STORES, OVERPOWER, SHARPNESS, SIEGE_PER_FORT, STORES_BONUS, WINNER_LOSS } from './config';
 import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle } from './types';
 
 /** One unit's fighting worth: hit points against damage dealt, at the age's tier. */
@@ -23,7 +23,12 @@ export function armyStrength(c: Campaign, power: number, army: Army): number {
   if (!p) return 0;
   let s = 0;
   for (const k of CAMPAIGN_UNITS) s += (army[k] ?? 0) * unitStrength(k, p.age);
-  return s * (p.nation === 'legion' ? LEGION_STRENGTH : 1);
+  return s * (p.nation === 'legion' ? LEGION_STRENGTH : 1) * ((army.general ?? 0) > 0 ? GENERAL_BONUS : 1);
+}
+
+/** An attack's strength: its army, with the supply wagons it carries from its province's stores. */
+export function attackStrength(c: Campaign, b: PendingBattle): number {
+  return armyStrength(c, b.attacker, b.army) * (1 + STORES_BONUS * (b.stores ?? 0));
 }
 
 /** The forts that count against an attack: every SIEGE_PER_FORT siege engines in it cancel one. */
@@ -38,10 +43,23 @@ export function defenceStrength(c: Campaign, province: number, attack?: Army): n
   return armyStrength(c, q.owner, q.garrison) * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (q.level === 3 ? CAPITAL_BONUS : 1);
 }
 
+/** A rescue's defending side: the escort and the convoy's troops. */
+export function rescueSide(b: PendingBattle): Army {
+  const out: Army = {};
+  addArmy(out, b.rescue?.escort ?? {});
+  addArmy(out, b.rescue?.troops ?? {});
+  return out;
+}
+
+/** The defending side's strength: a province's defence, or (a rescue) the convoy's guard, with no forts or walls. */
+function guardStrength(c: Campaign, b: PendingBattle): number {
+  return b.kind === 'rescue' ? armyStrength(c, b.defender, rescueSide(b)) : defenceStrength(c, b.to, b.army);
+}
+
 /** The attacker's chance to win an auto-resolve. */
 export function odds(c: Campaign, b: PendingBattle): number {
-  const a = armyStrength(c, b.attacker, b.army);
-  const d = defenceStrength(c, b.to, b.army);
+  const a = attackStrength(c, b);
+  const d = guardStrength(c, b);
   if (d <= 0) return 1;
   if (a <= 0) return 0;
   return a ** SHARPNESS / (a ** SHARPNESS + d ** SHARPNESS);
@@ -62,7 +80,12 @@ export function launchAttack(c: Campaign, power: number, cmd: { from: number; to
   const army: Army = {};
   addArmy(army, cmd.army);
   const b: PendingBattle = { from: from.id, to: to.id, attacker: power, defender: to.owner, army, kind: isHuman(c, to.owner) ? 'defence' : 'conquest' };
-  if (armyStrength(c, power, army) >= OVERPOWER * defenceStrength(c, to.id, army)) {
+  // the province's stores go with the attack, win or lose
+  if (from.stores > 0) {
+    b.stores = from.stores;
+    from.stores = 0;
+  }
+  if (attackStrength(c, b) >= OVERPOWER * defenceStrength(c, to.id, army)) {
     settle(c, b, { winner: 'attacker', attackerSurvivors: army, defenderSurvivors: {}, fortsLeft: Math.max(0, to.forts - 1) }, 'surrender');
     return;
   }
@@ -83,8 +106,8 @@ export function autoResolve(c: Campaign, b: PendingBattle): BattleResult {
   const to = c.provinces[b.to]!;
   const attackerWins = nextFloat(c.rng) < odds(c, b);
   const luck = () => 1 + LUCK * (2 * nextFloat(c.rng) - 1);
-  const a = armyStrength(c, b.attacker, b.army) * luck();
-  const d = defenceStrength(c, b.to, b.army) * luck();
+  const a = attackStrength(c, b) * luck();
+  const d = guardStrength(c, b) * luck();
   const loses = (army: Army, share: number): Army => {
     const out: Army = {};
     for (const k of CAMPAIGN_UNITS) {
@@ -95,6 +118,26 @@ export function autoResolve(c: Campaign, b: PendingBattle): BattleResult {
     return out;
   };
   const keep = (army: Army, share: number): Army => loses(army, 1 - share);
+  if (b.kind === 'rescue') {
+    // an ambush: the beaten side loses more the closer it came, as a beaten attacker does; a won rescue arrives whole
+    const cargo = b.rescue!;
+    if (attackerWins)
+      return {
+        winner: 'attacker',
+        attackerSurvivors: loses(b.army, a > 0 ? Math.min(0.9, (WINNER_LOSS * d) / a) : 0),
+        defenderSurvivors: loses(cargo.escort, a > 0 ? Math.min(1, (1.3 * d) / a) : 1),
+        fortsLeft: to.forts,
+        arrived: { wagons: 0, troops: {} },
+      };
+    const ambushLost = d > 0 ? Math.min(1, (1.3 * a) / d) : 0;
+    return {
+      winner: 'defender',
+      attackerSurvivors: loses(b.army, ambushLost),
+      defenderSurvivors: loses(cargo.escort, d > 0 ? Math.min(0.9, ((WINNER_LOSS * a) / d) * ambushLost) : 0),
+      fortsLeft: to.forts,
+      arrived: { wagons: cargo.wagons, troops: { ...cargo.troops } },
+    };
+  }
   if (attackerWins) {
     return {
       winner: 'attacker',
@@ -136,6 +179,18 @@ export function applyBattleResult(c: Campaign, b: PendingBattle, r: BattleResult
     }
     return out;
   };
+  if (b.kind === 'rescue') {
+    const cargo = b.rescue!;
+    const rescued: BattleResult = {
+      ...r,
+      attackerSurvivors: upTo(r.attackerSurvivors, b.army),
+      defenderSurvivors: upTo(r.defenderSurvivors, cargo.escort),
+      fortsLeft: to.forts,
+      arrived: { wagons: Math.min(cargo.wagons, Math.max(0, Math.floor(r.arrived?.wagons ?? 0))), troops: upTo(r.arrived?.troops ?? {}, cargo.troops) },
+    };
+    settleRescue(c, b, rescued);
+    return rescued;
+  }
   const applied: BattleResult = {
     ...r,
     attackerSurvivors: upTo(r.attackerSurvivors, b.army),
@@ -155,6 +210,7 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
   if (r.winner === 'attacker') {
     if (r.retreat === 'defender') withdraw(c, b.defender, to.id, r.defenderSurvivors);
     to.owner = b.attacker;
+    to.stores = 0;
     to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
     to.fresh = { ...to.garrison };
     // survivors the province cannot hold go back where they came from, as far as there is room
@@ -182,6 +238,46 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
   }
 }
 
+/**
+ * Units arriving in a province join its garrison as far as there is room,
+ * the general first (the rest are lost); wagons join its stores. Returns the
+ * units that joined.
+ */
+export function deliver(c: Campaign, province: number, troops: Army, wagons: number): Army {
+  const q = c.provinces[province]!;
+  const joined = trimArmy(troops, capOf(q) - armySize(q.garrison));
+  addArmy(q.garrison, joined);
+  q.stores = Math.min(MAX_STORES, q.stores + Math.max(0, wagons));
+  return joined;
+}
+
+/** The log line for a troop convoy that reached `place`: as it is, unless the general found no room. */
+export function troopsReached(ally: string, place: string, joined: Army): string {
+  return (joined.general ?? 0) > 0 ? `${ally}'s general and soldiers reached ${place}.` : `${ally}'s general and soldiers reached ${place}, but ${place} had no room for them.`;
+}
+
+/** After an ambush: both sides' survivors go home, and what arrived stays (the wagons only if the rescue was won). */
+function settleRescue(c: Campaign, b: PendingBattle, r: BattleResult): void {
+  c.pending = null;
+  const cargo = b.rescue!;
+  const from = c.provinces[b.from]!;
+  const to = c.provinces[b.to]!;
+  if (from.owner === b.attacker) addArmy(from.garrison, trimArmy(r.attackerSurvivors, capOf(from) - armySize(from.garrison)));
+  addArmy(to.garrison, trimArmy(r.defenderSurvivors, capOf(to) - armySize(to.garrison)));
+  const won = r.winner === 'defender';
+  const wagons = won ? (r.arrived?.wagons ?? 0) : 0;
+  // what arrived is, from here on, what found room
+  const joined = deliver(c, to.id, r.arrived?.troops ?? {}, wagons);
+  r.arrived = { wagons: r.arrived?.wagons ?? 0, troops: joined };
+  const ally = c.powers[cargo.ally]!;
+  const text = !won
+    ? `${c.powers[b.attacker]!.name} destroyed ${ally.name}'s convoy near ${to.name}.`
+    : cargo.help === 'supplies'
+      ? `${ally.name}'s convoy reached ${to.name}: ${wagons} of ${cargo.wagons} wagons.`
+      : troopsReached(ally.name, to.name, joined);
+  log(c, won ? cargo.ally : b.attacker, 'convoy', to.id, text);
+}
+
 /** A beaten defender's survivors fall back to its neighbour with the most room; what does not fit is lost. */
 function withdraw(c: Campaign, power: number, from: number, army: Army): void {
   const p = c.provinces[from]!;
@@ -207,6 +303,7 @@ function withdraw(c: Campaign, power: number, from: number, army: Army): void {
 function eliminate(c: Campaign, loser: number, captor: number): void {
   const out = c.powers[loser]!;
   out.alive = false;
+  c.allies = c.allies.filter((a) => a !== loser);
   for (const q of c.provinces) {
     if (q.owner !== loser) continue;
     q.owner = captor;

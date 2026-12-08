@@ -5,23 +5,30 @@
  */
 import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
 import { LAST_AGE, type Age } from '../sim/types';
-import { addArmy, armySize, capOf, subtractArmy, validArmy } from './army';
+import { addArmy, armySize, capOf, clampFresh, subtractArmy, validArmy } from './army';
 import { launchAttack } from './battle';
+import { cancelConvoy, convoyArrives, isEnemyBorder, onDuty, troopOffer } from './convoy';
 import {
   AGE_PRICE_BASE,
   AGE_PRICE_PER_AGE,
   BUILDERS_FORT,
+  CONVOY_WAGONS,
   DIFFICULTY_INCOME,
+  DISTRUST_TURNS,
   FORT_PRICE,
+  HELP_TURNS,
   INCOME,
   INCOME_PER_AGE,
   LEGION_UNIT,
+  MAX_ALLIES,
   MAX_FORTS,
+  REFUSAL_TURNS,
   TRADERS_INCOME,
   UNIT_PRICE,
   UNIT_PRICE_PER_AGE,
 } from './config';
-import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignUnit, type Province } from './types';
+import { allianceAnswer, allied, checkFinalWar } from './diplomacy';
+import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Help, type Province } from './types';
 
 export { armySize, capOf } from './army';
 
@@ -31,12 +38,18 @@ export type CampaignCommand =
   | { kind: 'research' }
   | { kind: 'move'; from: number; to: number; army: Army }
   | { kind: 'attack'; from: number; to: number; army: Army }
+  /** The player proposes an alliance to another power, which answers at once. */
+  | { kind: 'propose'; power: number }
+  | { kind: 'breakAlliance'; power: number }
+  /** The player asks an ally for help for a border province; `escort` guards the convoy (none is allowed). */
+  | { kind: 'askHelp'; province: number; ally: number; help: Help; escort: Army }
   | { kind: 'endTurn' };
 
 export type CommandResult = { ok: true } | { ok: false; reason: string };
 
 const OK: CommandResult = { ok: true };
 const no = (reason: string): CommandResult => ({ ok: false, reason });
+const turns = (n: number, more = '') => `${n} ${more}${n === 1 ? 'turn' : 'turns'}`;
 
 /** Treasury a power banks at the start of its turn. */
 export function income(c: Campaign, power: number): number {
@@ -75,6 +88,7 @@ export function ageCost(c: Campaign, power: number): number | null {
 export function startTurn(c: Campaign, power: number): void {
   const p = c.powers[power];
   if (!p) return;
+  checkFinalWar(c);
   p.treasury += income(c, power);
   p.attacked = false;
   for (const q of c.provinces) if (q.owner === power) q.fresh = {};
@@ -82,13 +96,19 @@ export function startTurn(c: Campaign, power: number): void {
 
 const isNeighbour = (a: Province, b: number) => a.land.includes(b) || a.sea.includes(b);
 
-/** Checks an army leaving `from`: whole counts, that many standing there, and none of them fresh. */
-function checkLeaving(from: Province, army: Army): CommandResult {
-  if (!validArmy(army)) return no('Choose some units');
+/**
+ * Checks an army leaving `from` (or, for an escort, `allowEmpty`, set aside
+ * there): whole counts, that many standing there, and none of them fresh or
+ * guarding a convoy.
+ */
+function checkLeaving(c: Campaign, from: Province, army: Army, allowEmpty = false): CommandResult {
+  const empty = Object.values(army).every((n) => n === 0);
+  if (!(allowEmpty && empty) && !validArmy(army)) return no('Choose some units');
+  const duty = onDuty(c, from.id);
   for (const k of CAMPAIGN_UNITS) {
     const n = army[k] ?? 0;
     if (n > (from.garrison[k] ?? 0)) return no('Not that many units there');
-    if (n > (from.garrison[k] ?? 0) - (from.fresh[k] ?? 0)) return no('Those units have already moved this turn');
+    if (n > (from.garrison[k] ?? 0) - (from.fresh[k] ?? 0) - (duty[k] ?? 0)) return no('Those units have already moved this turn');
   }
   return OK;
 }
@@ -103,7 +123,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
     case 'recruit': {
       const q = c.provinces[cmd.province];
       if (!q || q.owner !== power) return no('Not your province');
-      if (!(CAMPAIGN_UNITS as readonly string[]).includes(cmd.unit)) return no('Not a unit you can recruit');
+      if (!(RECRUITABLE as readonly string[]).includes(cmd.unit)) return no('Not a unit you can recruit');
       if (!Number.isInteger(cmd.count) || cmd.count < 1) return no('Choose how many to recruit');
       const def = UNIT_DEFS[cmd.unit];
       if (me.age < def.minAge) return no(`${def.names[def.minAge]}s need the ${AGE_NAMES[def.minAge]} Age`);
@@ -128,7 +148,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       const from = c.provinces[cmd.from];
       const to = c.provinces[cmd.to];
       if (!from || from.owner !== power || !to) return no('Not your province');
-      const leaving = checkLeaving(from, cmd.army);
+      const leaving = checkLeaving(c, from, cmd.army);
       if (!leaving.ok) return leaving;
       if (!isNeighbour(from, to.id)) return no('Not a neighbouring province');
       if (to.owner !== power) return no('You can only move into your own provinces');
@@ -140,10 +160,38 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       const to = c.provinces[cmd.to];
       if (!from || from.owner !== power || !to) return no('Not your province');
       if (me.attacked) return no('You have already attacked this turn');
-      const leaving = checkLeaving(from, cmd.army);
+      const leaving = checkLeaving(c, from, cmd.army);
       if (!leaving.ok) return leaving;
       if (!isNeighbour(from, to.id)) return no('Not a neighbouring province');
       if (to.owner === power) return no("You can only attack another power's province");
+      if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
+      return OK;
+    }
+    case 'propose': {
+      const them = c.powers[cmd.power];
+      if (me.ai !== null || !them || !them.alive || them.ai === null) return no('Not a power you can ally with');
+      if (c.allies.includes(them.id)) return no(`${them.name} is already your ally`);
+      if (c.allies.length >= MAX_ALLIES) return no(`You already have ${MAX_ALLIES} allies`);
+      if (c.proposedRound === c.round) return no('You have already proposed an alliance this turn');
+      if (c.round < c.distrustUntil) return no(`No power will ally with you for ${turns(c.distrustUntil - c.round, 'more ')}: you broke an alliance`);
+      if (c.round < them.refusedUntil) return no(`${them.name} refused you lately: ask again in ${turns(them.refusedUntil - c.round)}`);
+      return OK;
+    }
+    case 'breakAlliance':
+      if (!allied(c, power, cmd.power)) return no('Not your ally');
+      return OK;
+    case 'askHelp': {
+      const q = c.provinces[cmd.province];
+      if (!q || q.owner !== power) return no('Not your province');
+      const them = c.powers[cmd.ally];
+      if (!them || !allied(c, power, them.id)) return no('Not your ally');
+      if (c.convoy) return no('A convoy is already on the road');
+      if (!isEnemyBorder(c, q.id)) return no('Only a province with an enemy next door can ask for help');
+      if (c.round < them.helpFrom) return no(`${them.name} can help again in ${turns(them.helpFrom - c.round)}`);
+      if (cmd.help !== 'supplies' && cmd.help !== 'troops') return no('Choose supplies or troops');
+      const escort = checkLeaving(c, q, cmd.escort, true);
+      if (!escort.ok) return escort;
+      if (cmd.help === 'troops' && !troopOffer(c, them.id, q.id)) return no(`${them.name} cannot spare troops`);
       return OK;
     }
     case 'endTurn':
@@ -186,6 +234,48 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
     case 'attack':
       launchAttack(c, power, { from: cmd.from, to: cmd.to, army: cmd.army });
       break;
+    case 'propose': {
+      const them = c.powers[cmd.power]!;
+      c.proposedRound = c.round;
+      const answer = allianceAnswer(c, them.id);
+      if (answer.ok) {
+        c.allies = [...c.allies, them.id].sort((a, b) => a - b);
+        c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `${them.name} agreed to an alliance with you.` });
+      } else {
+        them.refusedUntil = c.round + REFUSAL_TURNS;
+        c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `${them.name} refused an alliance. ${answer.reason}` });
+      }
+      break;
+    }
+    case 'breakAlliance': {
+      const them = c.powers[cmd.power]!;
+      c.allies = c.allies.filter((a) => a !== them.id);
+      c.distrustUntil = c.round + DISTRUST_TURNS;
+      c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `You broke your alliance with ${them.name}.` });
+      if (c.convoy?.ally === them.id) cancelConvoy(c);
+      break;
+    }
+    case 'askHelp': {
+      const q = c.provinces[cmd.province]!;
+      const them = c.powers[cmd.ally]!;
+      let source = -1;
+      let troops: Army = {};
+      if (cmd.help === 'troops') {
+        const offer = troopOffer(c, them.id, q.id)!;
+        const src = c.provinces[offer.source]!;
+        subtractArmy(src.garrison, offer.soldiers);
+        clampFresh(src);
+        source = src.id;
+        troops = { ...offer.soldiers, general: 1 };
+      }
+      const escort: Army = {};
+      addArmy(escort, cmd.escort);
+      c.convoy = { ally: them.id, source, province: q.id, help: cmd.help, wagons: cmd.help === 'supplies' ? CONVOY_WAGONS : 0, troops, escort, arrives: c.round + 1 };
+      them.helpFrom = c.round + HELP_TURNS;
+      const what = cmd.help === 'supplies' ? `${CONVOY_WAGONS} supply wagons` : `a general and ${armySize(troops) - 1} soldiers`;
+      c.log.push({ round: c.round, power: them.id, kind: 'convoy', province: q.id, text: `${them.name} sent ${what} towards ${q.name}.` });
+      break;
+    }
     case 'endTurn':
       // the turn report: what the others do between the player's turns
       if (power === 0) c.log = [];
@@ -206,4 +296,6 @@ function endTurn(c: Campaign): void {
   }
   c.turn = next;
   startTurn(c, next);
+  // the player's turn opens with the convoy that is due (after the final-war check in startTurn)
+  if (c.powers[next]?.ai === null) convoyArrives(c);
 }

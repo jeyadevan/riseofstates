@@ -36,8 +36,8 @@ export function startGarrison(age: Age, capital: boolean): Army {
 export const INCOME: Record<1 | 2 | 3, number> = { 1: 20, 2: 35, 3: 60 };
 /** Income grows by this share per age. */
 export const INCOME_PER_AGE = 0.1;
-/** Price of one unit, by kind, before age and nation. */
-export const UNIT_PRICE: Record<CampaignUnit, number> = { light: 30, ranged: 36, heavy: 42, cavalry: 54, siege: 72 };
+/** Price of one unit, by kind, before age and nation (a general is not for sale: allies send them). */
+export const UNIT_PRICE: Record<CampaignUnit, number> = { light: 30, ranged: 36, heavy: 42, cavalry: 54, siege: 72, general: 0 };
 export const UNIT_PRICE_PER_AGE = 0.15;
 /** A fort costs this times the number it makes. */
 export const FORT_PRICE = 60;
@@ -94,3 +94,30 @@ export const HOARD_FULL = 50;
 export const HOARD_DARING = 0.25;
 /** Most units an AI power recruits of one kind in one province in one turn. */
 export const AI_BATCH = 4;
+
+// ── Alliances and help ──────────────────────────────────────────────────────
+
+/** Most allies the player may have at once. */
+export const MAX_ALLIES = 2;
+/** A power that refused an alliance is not asked again for this many turns. */
+export const REFUSAL_TURNS = 3;
+/** After the player breaks an alliance, no power accepts one for this many turns. */
+export const DISTRUST_TURNS = 10;
+/** An ally helps at most once in this many turns. */
+export const HELP_TURNS = 3;
+/** Supply wagons in a supply convoy. */
+export const CONVOY_WAGONS = 6;
+/** Most soldiers with the general in a troop convoy. */
+export const CONVOY_TROOPS = 6;
+/** An ally keeps at least this share of a garrison's cap when it sends troops. */
+export const ALLY_KEEP = 0.25;
+/** Share of its garrison, by kind and rounded up, an enemy ambushes a convoy with. */
+export const AMBUSH_SHARE = 0.4;
+/** Share of the wagons that must arrive to win a supply rescue. */
+export const RESCUE_SHARE = 0.6;
+/** Most supply wagons a province stores. */
+export const MAX_STORES = 12;
+/** Each stored wagon adds this share to the next attack's strength. */
+export const STORES_BONUS = 0.03;
+/** An army with a general is this much stronger (a second adds nothing). */
+export const GENERAL_BONUS = 1.1;

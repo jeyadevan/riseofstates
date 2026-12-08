@@ -5,11 +5,15 @@
  */
 import type { World } from '../sim/world';
 import type { Age } from '../sim/types';
-import { applyBattleResult, autoResolve, odds } from './battle';
+import { applyBattleResult, autoResolve, odds, rescueSide } from './battle';
+import { humanPower } from './diplomacy';
 import { battleResult } from './fought';
 import { advance } from './play';
 import { applyCampaignCommand, type CampaignCommand } from './rules';
-import type { Army, BattleResult, Campaign, CampaignEvent, PendingBattle } from './types';
+import { addArmy } from './army';
+import type { Army, BattleResult, Campaign, CampaignEvent, Help, PendingBattle } from './types';
+
+export { humanPower };
 
 export type Stage =
   | { kind: 'turn'; notice: string | null }
@@ -31,11 +35,13 @@ export interface BattleReport {
   sides: { power: number; age: Age; before: Army; after: Army }[];
   /** The log lines the battle added: captured or held, and eliminated. */
   changes: string[];
+  /** Rescues only: the wagons sent and arrived, and the province's stores after it. */
+  rescue?: { help: Help; wagons: number; arrived: number; stores: number };
 }
 
-/** The player's power, -1 in an AI-only campaign. */
-export function humanPower(c: Campaign): number {
-  return c.powers.findIndex((p) => p.ai === null);
+/** The turn report's lines: the final war first, the rest in order. */
+function reportEvents(log: CampaignEvent[]): CampaignEvent[] {
+  return [...log.filter((e) => e.kind === 'finalWar'), ...log.filter((e) => e.kind !== 'finalWar')];
 }
 
 /** Where a campaign stands, as loaded: changes nothing (a save is only made where the player is needed). */
@@ -50,8 +56,9 @@ export function proceed(c: Campaign): Stage {
   const wasAi = c.turn !== humanPower(c);
   advance(c);
   if (c.outcome !== 'playing') return { kind: 'over', outcome: c.outcome };
-  if (c.pending) return { kind: 'prompt', battle: c.pending, odds: odds(c, c.pending) };
-  if (wasAi && c.log.length > 0) return { kind: 'report', events: c.log.slice() };
+  // an ambush on the convoy waits behind the turn report (closing it leads to `currentStage`)
+  if (c.pending && !(c.pending.kind === 'rescue' && wasAi && c.log.length > 0)) return { kind: 'prompt', battle: c.pending, odds: odds(c, c.pending) };
+  if (wasAi && c.log.length > 0) return { kind: 'report', events: reportEvents(c.log) };
   return { kind: 'turn', notice: null };
 }
 
@@ -67,6 +74,9 @@ export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage }
   const r = applyCampaignCommand(c, humanPower(c), cmd);
   if (!r.ok) return { refused: r.reason };
   if (cmd.kind === 'endTurn') return { stage: proceed(c) };
+  // diplomacy and help: the answer, or what set out, as a notice
+  if (cmd.kind === 'propose' || cmd.kind === 'breakAlliance' || cmd.kind === 'askHelp')
+    return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
   if (cmd.kind !== 'attack') return { stage: { kind: 'turn', notice: null } };
   const stage = proceed(c);
   // an overpowering attack: the province surrendered with no battle
@@ -78,6 +88,7 @@ export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage }
 export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): BattleReport {
   const b = c.pending;
   if (!b) throw new Error('No battle is waiting');
+  if (b.kind === 'rescue') return settleRescueReport(c, b, r, fought);
   const to = c.provinces[b.to]!;
   const att = c.powers[b.attacker]!;
   const def = c.powers[b.defender]!;
@@ -108,6 +119,42 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
       { power: def.id, age: def.age, before: held, after: applied.defenderSurvivors },
     ],
     changes: c.log.slice(logged).map((e) => e.text),
+  };
+}
+
+/** Settles an ambush on an ally's convoy and describes it from the player's (the escort's) side. */
+function settleRescueReport(c: Campaign, b: PendingBattle, r: BattleResult, fought: boolean): BattleReport {
+  const to = c.provinces[b.to]!;
+  const enemy = c.powers[b.attacker]!;
+  const you = c.powers[b.defender]!;
+  const cargo = b.rescue!;
+  const logged = c.log.length;
+  const applied = applyBattleResult(c, b, r);
+  const youWon = applied.winner === 'defender';
+  const arrived = youWon ? (applied.arrived?.wagons ?? 0) : 0;
+  const after: Army = { ...applied.defenderSurvivors };
+  addArmy(after, applied.arrived?.troops ?? {});
+  const headline = !youWon
+    ? `The convoy to ${to.name} was lost.`
+    : cargo.help === 'supplies'
+      ? `${arrived} of ${cargo.wagons} wagons reached ${to.name}.`
+      : (applied.arrived?.troops.general ?? 0) > 0
+        ? `The general reached ${to.name}.`
+        : `The general reached ${to.name}, but ${to.name} had no room for him.`;
+  return {
+    province: to.name,
+    attacker: enemy.name,
+    defender: you.name,
+    youAttacked: false,
+    youWon,
+    fought,
+    headline,
+    sides: [
+      { power: enemy.id, age: enemy.age, before: { ...b.army }, after: applied.attackerSurvivors },
+      { power: you.id, age: you.age, before: rescueSide(b), after },
+    ],
+    changes: c.log.slice(logged).map((e) => e.text),
+    rescue: { help: cargo.help, wagons: cargo.wagons, arrived, stores: to.stores },
   };
 }
 
