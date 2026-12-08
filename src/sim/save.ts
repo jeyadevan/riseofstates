@@ -17,8 +17,9 @@ import type { GeneratedMap } from './map/generate';
 import { terrainPassable } from './map/tiles';
 import { openLand, seatsOf } from './map/generate';
 import { fnv1a } from './hash';
+import { updateGoods } from './economy/rare';
 import { Session, type LoggedCommand } from './session';
-import type { EntityId, TilePos } from './types';
+import type { EntityId, RareSite, TilePos } from './types';
 import { deriveWater, exploreCells, makeCache, type Entity, type Player, type Victory, type World, type WorldSetup } from './world';
 
 export const SAVE_FORMAT = 'rise-of-states-save';
@@ -53,6 +54,8 @@ interface SavedWorld {
   ai: unknown[];
   /** Absent in saves from before scouts explored. */
   explored?: Rle[];
+  /** Absent in saves from before rare sites. */
+  sites?: RareSite[];
   passVersion: number;
   owner: Rle;
   ownerCity: Rle;
@@ -139,6 +142,7 @@ export function serializeWorld(world: World): SavedWorld {
     sandbox: world.sandbox,
     ai: world.ai,
     explored: world.explored.map((e) => rle(e)),
+    sites: world.sites,
     passVersion: world.passVersion,
     owner: rle(world.owner),
     ownerCity: rle(world.ownerCity),
@@ -175,7 +179,7 @@ export function deserializeWorld(saved: SavedWorld): World {
     ids: s.entities.map((e) => e.id),
     nextId: s.nextId,
     nextGroup: s.nextGroup,
-    players: s.players.map((p) => ({ ...p, wonders: p.wonders ?? 0 })),
+    players: s.players.map((p) => ({ ...p, wonders: p.wonders ?? 0, goods: p.goods ?? 0 })),
     victory: s.victory,
     sandbox: s.sandbox,
     ai: s.ai,
@@ -192,6 +196,7 @@ export function deserializeWorld(saved: SavedWorld): World {
     waterSize: [0],
     landRegion: new Int32Array(n),
     shoals: [],
+    sites: s.sites ?? [],
     owner: unrle(s.owner, new Int8Array(n)),
     ownerCity: unrle(s.ownerCity, new Int32Array(n)),
     bordersDirty: s.bordersDirty,
@@ -214,6 +219,7 @@ export function deserializeWorld(saved: SavedWorld): World {
         world.passable[y * width + x] = 0;
       }
   }
+  updateGoods(world);
   return world;
 }
 

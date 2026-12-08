@@ -26,9 +26,13 @@ import type {
   Age,
   AiDifficulty,
   BuildingKind,
+  Cost,
   EntityId,
+  FarmKind,
   NationKind,
   PlayerId,
+  RareGood,
+  RareSite,
   ResourceKind,
   TilePos,
   TrackKind,
@@ -38,6 +42,8 @@ import type { FlowField } from './units/pathfinding';
 import { PathFinder } from './units/pathfinding';
 import { Borders } from './territory/borders';
 import { tierScale } from './units/kinds';
+import { rollFarmKind } from './economy/farms';
+import { placeSites } from './map/sites';
 
 // ── Entities ────────────────────────────────────────────────────────────────
 
@@ -81,7 +87,9 @@ export type UnitOrder =
   | { type: 'explore'; x: number; y: number; pick: number }
   /** A spy closing on an enemy building to sabotage it, or an enemy soldier to bribe. */
   | { type: 'sabotage'; target: EntityId }
-  | { type: 'bribe'; target: EntityId };
+  | { type: 'bribe'; target: EntityId }
+  /** A Merchant walking to rare site `site` (an index into `world.sites`) to set up camp there. */
+  | { type: 'deploy'; site: number };
 
 export interface Unit {
   id: EntityId;
@@ -165,6 +173,12 @@ export interface Building {
   era: number;
   /** Sabotaged by a spy: it trains, gathers and shoots nothing until this tick. */
   disabledUntil?: number;
+  /** What a farm raises, drawn when it is placed (absent on other buildings, and on farms from older saves: crops). */
+  farm?: FarmKind;
+  /** A trading camp's good: the good of the site it stands on. */
+  good?: RareGood;
+  /** What was paid for each unit in `queue` (absent on buildings that have queued nothing since rare goods): refunds return it. */
+  queuePaid?: Cost[];
 }
 
 export type Entity = Unit | Building;
@@ -193,6 +207,8 @@ export interface Player {
   pop: number;
   /** Bit per age: the standing, finished wonders of that age the player holds (updated each tick). */
   wonders: number;
+  /** Bit per rare good (RARE_GOODS_LIST order): the goods whose bonus the player holds (updated each tick). */
+  goods: number;
 }
 
 export interface PlayerSetup {
@@ -293,6 +309,8 @@ export interface World {
   landRegion: Int32Array;
   /** Fishing grounds in open water (fixed for the match), indexed by `fish` orders. */
   shoals: Shoal[];
+  /** Rare sites (placed with the map; none on a map supplied by a test), indexed by `deploy` orders. */
+  sites: RareSite[];
   /** Territory owner per tile (-1 = none). */
   owner: Int8Array;
   /** City id whose border claims each tile (0 = none). */
@@ -331,6 +349,7 @@ export function makePlayer(id: PlayerId, setup: PlayerSetup): Player {
     territory: 0,
     pop: 0,
     wonders: 0,
+    goods: 0,
   };
 }
 
@@ -379,6 +398,7 @@ export function makeWorld(seed: number, map: TileMap, starts: TilePos[], players
     waterSize: [0],
     landRegion: new Int32Array(n),
     shoals: [],
+    sites: [],
     owner: new Int8Array(n).fill(-1),
     ownerCity: new Int32Array(n),
     bordersDirty: true,
@@ -526,6 +546,7 @@ export function createWorld(setup: WorldSetup): World {
   const players = setup.players.map((p, i) => makePlayer(i, p));
   const world = makeWorld(setup.seed, gen, gen.starts.map((s) => ({ ...s })), players);
   world.sandbox = setup.sandbox ?? false;
+  if (!setup.map) world.sites = placeSites(gen);
   if (!setup.empty) {
     players.forEach((p, i) => {
       const s = gen.starts[i];
@@ -621,6 +642,7 @@ export function placeBuilding(
     captureTime: 0,
     era: world.players[owner]?.age ?? 0,
   };
+  if (kind === 'farm') b.farm = rollFarmKind(world.rng);
   world.entities.set(id, b);
   world.ids.push(id);
   setFootprint(world, b, id);
@@ -669,6 +691,24 @@ export function removeEntity(world: World, id: EntityId): void {
   const k = world.ids.indexOf(id);
   if (k >= 0) world.ids.splice(k, 1);
   if (e.type === 'building') setFootprint(world, e, 0);
+}
+
+/** The rare site covering tile (tx, ty), as an index into `world.sites`, or -1. */
+export function siteAt(world: World, tx: number, ty: number): number {
+  for (let i = 0; i < world.sites.length; i++) {
+    const s = world.sites[i] as RareSite;
+    if (tx >= s.tx && ty >= s.ty && tx < s.tx + 2 && ty < s.ty + 2) return i;
+  }
+  return -1;
+}
+
+/** The building standing on rare site `i` (its trading camp), or null. */
+export function siteCamp(world: World, i: number): Building | null {
+  const s = world.sites[i];
+  if (!s) return null;
+  const id = world.buildingAt[s.ty * world.map.width + s.tx] as number;
+  const b = id ? world.entities.get(id) : undefined;
+  return b && b.type === 'building' ? b : null;
 }
 
 export function getUnit(world: World, id: EntityId): Unit | undefined {

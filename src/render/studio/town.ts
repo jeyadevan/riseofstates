@@ -32,6 +32,8 @@ export interface B {
   team: Surface;
   teamDark: Surface;
   seed: number;
+  /** A look within the kind (a farm's grain, paddy, poultry or cattle); '' for the usual one. */
+  variant: string;
   /** World points (x, z, y) of banner tops and chimneys, handed to the renderer for animation. */
   flags: [number, number, number, number][];
   smoke: [number, number, number][];

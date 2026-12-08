@@ -1,4 +1,5 @@
 import type { HudPlayer, HudResource } from '../game/snapshot';
+import { GOOD_COLOR } from '../render/goods';
 import { HudTab } from './HudTab';
 
 const LABEL: Record<string, string> = { food: 'Food', timber: 'Timber', metal: 'Metal', knowledge: 'Knowledge', oil: 'Oil' };
@@ -10,11 +11,12 @@ const OIL_AGE = 5;
  * Raw gathering beyond the line is drawn hatched — that part is wasted.
  */
 function CapGauge({ r }: { r: HudResource }) {
-  const scale = Math.max(r.cap, r.raw, 1) * 1.15;
+  const scale = Math.max(r.cap, r.raw, Math.max(r.cap, r.effective) + r.camps, 1) * 1.15;
   const effPct = (Math.min(r.effective, r.cap) / scale) * 100;
   const capPct = (r.cap / scale) * 100;
   const wastePct = (Math.max(0, r.raw - r.cap) / scale) * 100;
-  const bonusPct = (Math.max(0, r.effective - r.cap) / scale) * 100;
+  // trading camps pay outside the limit, so they show past the line, like other above-limit income
+  const bonusPct = ((Math.max(0, r.effective - r.cap) + r.camps) / scale) * 100;
   return (
     <div className="gauge" aria-hidden="true">
       <div className="gauge-fill" style={{ width: `${effPct}%` }} />
@@ -27,9 +29,9 @@ function CapGauge({ r }: { r: HudResource }) {
 
 function ResourceCell({ r }: { r: HudResource }) {
   const wasted = Math.max(0, r.raw - Math.max(r.cap, r.effective));
-  const title = `${LABEL[r.key]}: gathering ${Math.round(r.raw)}/min, banking ${Math.round(r.effective)}/min, limit ${r.cap}/min${
-    wasted > 0 ? ` — ${Math.round(wasted)}/min wasted over the limit` : ''
-  }`;
+  const title = `${LABEL[r.key]}: gathering ${Math.round(r.raw)}/min, banking ${Math.round(r.effective + r.camps)}/min, limit ${r.cap}/min${
+    r.camps > 0 ? ` (plus ${Math.round(r.camps)}/min from trading camps, outside the limit)` : ''
+  }${wasted > 0 ? ` — ${Math.round(wasted)}/min wasted over the limit` : ''}`;
   return (
     <div className={`res res-${r.key}`} title={title}>
       <div className="res-head">
@@ -38,7 +40,7 @@ function ResourceCell({ r }: { r: HudResource }) {
       </div>
       <CapGauge r={r} />
       <div className={`res-rate${wasted > 0 ? ' over' : ''}`}>
-        <span className="rate-now">{Math.round(r.effective)}</span>
+        <span className="rate-now">{Math.round(r.effective + r.camps)}</span>
         <span className="rate-sep">/</span>
         <span className="rate-cap">{r.cap}</span>
         <span className="rate-unit"> per min</span>
@@ -111,6 +113,16 @@ export function ResourceBar({
           <ResourceCell key={r.key} r={r} />
         ))}
       </button>
+      {player.goods.length > 0 && (
+        <div className="goods-row" aria-label="Rare goods held">
+          {player.goods.map((g) => (
+            <span key={g.key} className="good-chip" title={`${g.name}: ${g.bonus}`}>
+              <span className="good-dot" style={{ background: GOOD_COLOR[g.key] }} />
+              {g.name}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="civic-stats">
         {onLibrary && (
           <button className={`library-btn${researchReady ? ' ready' : ''}`} onClick={onLibrary} title="Open the Library (Tab)">

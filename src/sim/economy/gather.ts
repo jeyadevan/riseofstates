@@ -10,6 +10,9 @@ import type { World } from '../world';
 import { capFor, playerEffectiveRate } from './commerce';
 import { updateWonders, W_ALL, W_FOOD, W_INDUSTRY, W_KNOWLEDGE, W_SPACE } from './trade';
 import { disabled } from '../units/agents';
+import { farmYield } from './farms';
+import { goodFactor } from './goods';
+import { campIncome, updateGoods } from './rare';
 
 export function countWorkers(world: World): void {
   for (const id of world.ids) {
@@ -37,6 +40,7 @@ export function wonderFactor(wonders: number, r: string): number {
 
 export function updateEconomy(world: World): void {
   updateWonders(world);
+  updateGoods(world);
   countWorkers(world);
   for (const p of world.players) for (const r of RESOURCES) p.rates[r].raw = 0;
   for (const id of world.ids) {
@@ -46,7 +50,7 @@ export function updateEconomy(world: World): void {
     if (!def.resource || b.workers === 0 || disabled(world, b)) continue;
     const p = world.players[b.owner];
     if (!p || p.age < RESOURCE_MIN_AGE[def.resource]) continue;
-    p.rates[def.resource].raw += Math.min(b.workers, def.slots) * WORKER_RATE[def.resource];
+    p.rates[def.resource].raw += Math.min(b.workers, def.slots) * WORKER_RATE[def.resource] * farmYield(b);
   }
   // fishing boats at their grounds: each shoal feeds up to FISH_SLOTS boats of each player
   const boats = new Map<number, number>();
@@ -64,10 +68,13 @@ export function updateEconomy(world: World): void {
     if (p.eliminated) continue;
     for (const r of RESOURCES) {
       const info = p.rates[r];
-      info.raw *= wonderFactor(p.wonders, r);
+      info.raw *= wonderFactor(p.wonders, r) * goodFactor(p, r);
       info.cap = capFor(p, r);
       info.effective = playerEffectiveRate(p, r, info.raw);
       p.stored[r] += info.effective * minutes;
     }
+    // trading camps pay straight into the stores, outside the commerce limit
+    const camps = campIncome(world, p.id);
+    for (const r of RESOURCES) p.stored[r] += camps[r] * minutes;
   }
 }

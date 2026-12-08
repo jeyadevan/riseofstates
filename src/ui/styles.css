@@ -34,6 +34,9 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
   box-shadow: 0 2px 0 rgba(0,0,0,0.35);
   pointer-events: auto;
 }
+.goods-row { display: flex; flex-wrap: wrap; align-content: center; gap: 4px; max-width: 220px; padding: 0 10px; border-left: 1px solid var(--ink-line); }
+.good-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 10px; background: rgba(255, 240, 200, 0.07); font-size: 11px; white-space: nowrap; }
+.good-dot { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
 .age-plate { display: flex; flex-direction: column; justify-content: center; min-width: 128px; padding-right: 16px; border-right: 1px solid var(--ink-line); }
 .age-name { font-family: var(--serif); font-size: 19px; line-height: 1.1; color: var(--parchment); }
 .nation { font-family: var(--serif); font-style: italic; color: var(--parchment-dim); }

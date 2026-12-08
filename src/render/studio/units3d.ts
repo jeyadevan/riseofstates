@@ -16,6 +16,7 @@ import type { Surface } from './materials';
 import { block, cylinder, group, plate, profile, rodX, sym } from './kit';
 import { studio } from './studio';
 import { shipModel } from './ships3d';
+import { packMule } from './rare3d';
 import { airborne, FIGURE_SCALE, headingsOf, ROTOR } from './figures';
 import { NAVAL_UNITS } from '../../sim/types';
 
@@ -48,7 +49,7 @@ export function resetUnitBudget(n = MAX_RENDERS): void {
 
 /** Engines without crew to animate: their walk poses are their standing one. */
 function vehicle(kind: UnitKind, age: number): boolean {
-  return ((kind === 'cavalry' || kind === 'general' || kind === 'supply' || kind === 'caravan') && age >= 5) || (kind === 'siege' && age >= 6);
+  return ((kind === 'cavalry' || kind === 'general' || kind === 'supply' || kind === 'caravan' || kind === 'factor') && age >= 5) || (kind === 'siege' && age >= 6);
 }
 
 /** Aircraft hold one pose; a missile has two looks: on its stand, and in flight. */
@@ -267,6 +268,8 @@ function figure(kind: UnitKind, owner: number, pose: Pose, age: number): THREE.G
       return age >= 5 ? truck(k) : wagon(k);
     case 'caravan':
       return caravan(k);
+    case 'factor':
+      return age >= 5 ? deliveryVan(k) : packMule(person(k, 'citizen'));
     case 'fighter':
       return age >= 7 ? stealthFighter(k) : age === 6 ? jetFighter(k) : biplane(k);
     case 'bomber':
@@ -813,6 +816,14 @@ function merchantWagon(k: Kit): THREE.Group {
 }
 
 /** A freight lorry in the owner's livery: a box body, or a white container from the Information Age. */
+/** The Merchant from the Industrial Age: a small delivery van in the team's stripe. */
+function deliveryVan(k: Kit): THREE.Group {
+  const g = lorry({ ...k, hull: M.steel(k.age >= 6 ? '#e8e6df' : '#4f5d4a') }, 0.5, 2);
+  g.add(block(M.steel(k.age >= 6 ? '#f1f0ea' : '#c9c2ae'), -0.25, -0.11, 0.1, 0.11, 0.09, 0.27));
+  g.add(block(k.team, -0.25, -0.112, 0.1, 0.112, 0.16, 0.19));
+  return group(g);
+}
+
 function freight(k: Kit): THREE.Group {
   const g = lorry({ ...k, hull: M.steel(k.age >= 6 ? '#d9d4c8' : '#6d4a36') }, 0.8, 3);
   const box = k.age >= 7 ? M.steel('#eef0f0') : k.age >= 6 ? M.steel('#c9cfd3') : M.wood('#8a6a46');

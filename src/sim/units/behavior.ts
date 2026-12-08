@@ -3,9 +3,10 @@
  * which entity it is fighting. Sets desired velocity and `target`; the combat
  * system resolves hits afterwards. Runs in ascending id order.
  */
+import { stepDeploy } from '../economy/rare';
 import { ARRIVE_EPSILON, FISH_REACH, LEASH_FACTOR, UNIT_DEFS, WORK_DISTANCE } from '../config';
 import { garrisonCapacity } from '../buildings/cities';
-import { distToBuilding, type Entity, type FormationSlot, type Unit, type World } from '../world';
+import { distToBuilding, type Building, type Entity, type FormationSlot, type Unit, type World } from '../world';
 import { acquireTarget, canFight, canHit, inRange, validTarget } from './combat';
 import { stepMissile } from './missiles';
 import { marchInFormation, updateAnchors } from './formation';
@@ -234,6 +235,10 @@ export function updateBehaviors(world: World): void {
         u.target = 0;
         stepSpy(world, u, o);
         break;
+      case 'deploy':
+        u.target = 0;
+        stepDeploy(world, u, o.site);
+        break;
     }
   }
 }
@@ -285,10 +290,41 @@ function stepWork(world: World, u: Unit, siteId: number, construct: boolean): vo
     return;
   }
   u.working = false;
-  // Aim for the point on the footprint's edge nearest the unit.
-  const px = Math.min(b.tx + b.size + 0.6, Math.max(b.tx - 0.6, u.x));
-  const py = Math.min(b.ty + b.size + 0.6, Math.max(b.ty - 0.6, u.y));
+  // Aim for the point on the footprint's edge nearest the unit…
+  let px = Math.min(b.tx + b.size + 0.6, Math.max(b.tx - 0.6, u.x));
+  let py = Math.min(b.ty + b.size + 0.6, Math.max(b.ty - 0.6, u.y));
+  // …unless that side is forest or water: then the nearest open tile beside it
+  // (left to itself, the walk would stop at whatever open ground is nearest the
+  // blocked point, which may be out of reach of the work)
+  const { width, height } = world.map;
+  const tx = Math.floor(px);
+  const ty = Math.floor(py);
+  if (tx >= 0 && ty >= 0 && tx < width && ty < height && !world.passable[ty * width + tx]) {
+    const side = openSide(world, b, u.x, u.y);
+    if (side) {
+      px = side.x;
+      py = side.y;
+    }
+  }
   navigate(world, u, px, py, false);
+}
+
+/** The centre of the open tile touching a building's footprint nearest (x, y), or null if it is walled in. */
+function openSide(world: World, b: Building, x: number, y: number): { x: number; y: number } | null {
+  const { width, height } = world.map;
+  let best: { x: number; y: number } | null = null;
+  let bestD = Infinity;
+  for (let ty = b.ty - 1; ty <= b.ty + b.size; ty++)
+    for (let tx = b.tx - 1; tx <= b.tx + b.size; tx++) {
+      if (tx >= b.tx && tx < b.tx + b.size && ty >= b.ty && ty < b.ty + b.size) continue;
+      if (tx < 0 || ty < 0 || tx >= width || ty >= height || !world.passable[ty * width + tx]) continue;
+      const d = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = { x: tx + 0.5, y: ty + 0.5 };
+      }
+    }
+  return best;
 }
 
 /** Walk to an own city and go inside (garrison capacity checked on entry). */

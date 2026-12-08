@@ -2,3 +2,4 @@
 export { resetUnitBudget, unitSprite3d } from './units3d';
 export { buildingSprite3d } from './buildings3d';
 export { scenerySprite3d } from './scenery3d';
+export { depositSprite3d } from './rare3d';

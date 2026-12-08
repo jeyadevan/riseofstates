@@ -3,7 +3,7 @@
  * Values marked "spec" come straight from rts-build-plan.md §3; everything
  * else is a v1 choice where the spec was silent.
  */
-import type { Age, BuildingKind, Cost, ResourceKind, TrackKind, UnitKind } from './types';
+import type { Age, BuildingKind, Cost, FarmKind, RareGood, ResourceKind, TrackKind, UnitKind } from './types';
 
 // ── Loop ────────────────────────────────────────────────────────────────────
 export const TICK_RATE = 20; // spec: ticks/second
@@ -209,7 +209,7 @@ export const SEPARATION_MAX = 3; // tiles/s
  */
 export const UNIT_ACCEL: Record<UnitKind, number> = {
   citizen: 14, light: 14, heavy: 12, ranged: 14, cavalry: 6, siege: 3.5, supply: 4, general: 7, scout: 7, spy: 14,
-  fighter: 6, bomber: 3.5, helicopter: 5, missile: 0, warship: 1.8, battleship: 1.1, submarine: 1.5, fishingBoat: 2.2, transport: 1.6, caravan: 5, merchant: 1.7,
+  fighter: 6, bomber: 3.5, helicopter: 5, missile: 0, warship: 1.8, battleship: 1.1, submarine: 1.5, fishingBoat: 2.2, transport: 1.6, caravan: 5, merchant: 1.7, factor: 7,
 };
 /** Gap between files and ranks of a formation, beyond the units' own size (tiles). */
 export const FORMATION_GAP = 0.3;
@@ -325,6 +325,11 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
     hp: 90, damage: 0, range: 0, period: 1, sight: 6, speed: 2.5, radius: 0.42,
     cost: { food: 50, timber: 50 }, trainTime: 10, minAge: 1, trainedAt: 'market', military: false,
   },
+  factor: {
+    kind: 'factor', names: ['Merchant', 'Merchant', 'Merchant', 'Merchant', 'Merchant', 'Merchant', 'Merchant', 'Merchant'],
+    hp: 60, damage: 0, range: 0, period: 1, sight: 6, speed: 2.6, radius: 0.42,
+    cost: { food: 80, timber: 60 }, trainTime: 12, minAge: 1, trainedAt: 'market', military: false,
+  },
   merchant: {
     kind: 'merchant', names: ['Merchant Galley', 'Merchantman', 'Merchant Cog', 'Fluyt', 'Clipper', 'Steamer', 'Freighter', 'Container Ship'],
     hp: 160, damage: 0, range: 0, period: 1, sight: 7, speed: 2.8, radius: 0.58,
@@ -424,7 +429,11 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
   },
   market: {
     kind: 'market', name: 'Market', size: 2, hp: 900, cost: { timber: 150, metal: 50 }, buildTime: 22,
-    minAge: 1, resource: null, slots: 0, trains: ['caravan'], attack: null,
+    minAge: 1, resource: null, slots: 0, trains: ['caravan', 'factor'], attack: null,
+  },
+  tradingCamp: {
+    kind: 'tradingCamp', name: 'Trading Camp', size: 2, hp: 500, cost: {}, buildTime: 1,
+    minAge: 1, resource: null, slots: 0, trains: [], attack: null,
   },
   wonder: {
     kind: 'wonder', name: 'Wonder', size: 3, hp: 3000, cost: { food: 300, timber: 300, metal: 200 }, buildTime: 120,
@@ -444,6 +453,34 @@ export const TRADE_SHIP_FACTOR = 1.3;
 export const TRADE_MIN_DIST = 15;
 /** Routes longer than this pay as if this long. */
 export const TRADE_MAX_DIST = 80;
+
+// ── Farms ──────────────────────────────────────────────────────────────────
+/** Farms come up crops three times in five, poultry or cattle once each; the animals yield more food per worker. */
+export const FARM_WEIGHTS: Record<FarmKind, number> = { crops: 3, poultry: 1, cattle: 1 };
+export const FARM_YIELD: Record<FarmKind, number> = { crops: 1, poultry: 1.2, cattle: 1.3 };
+export const FARM_NAMES: Record<Exclude<FarmKind, 'crops'>, string> = { poultry: 'Poultry Farm', cattle: 'Cattle Pasture' };
+
+// ── Rare resources ─────────────────────────────────────────────────────────
+/**
+ * Goods of the rare sites. A Merchant sets up a trading camp on a site once
+ * its owner reaches the good's age; while the camp stands it pays
+ * CAMP_INCOME_BASE + CAMP_INCOME_PER_AGE × age a minute (split by `income`),
+ * outside the commerce limit, and its owner has the good's bonus.
+ */
+export const RARE_GOODS: Record<RareGood, { name: string; age: Age; income: Partial<Record<ResourceKind, number>>; bonus: string }> = {
+  spice: { name: 'Spice', age: 1, income: { food: 1 }, bonus: '+10% food' },
+  ironwood: { name: 'Ironwood', age: 1, income: { timber: 1 }, bonus: 'Buildings cost 10% less timber' },
+  horses: { name: 'Wild Horses', age: 1, income: { food: 1 }, bonus: 'Cavalry 15% cheaper' },
+  tin: { name: 'Tin', age: 2, income: { metal: 1 }, bonus: '+10% metal' },
+  papyrus: { name: 'Papyrus', age: 2, income: { knowledge: 1 }, bonus: 'Research 10% cheaper' },
+  jade: { name: 'Jade', age: 3, income: { knowledge: 1 }, bonus: 'New ages 10% cheaper' },
+  saltpetre: { name: 'Saltpetre', age: 3, income: { metal: 1 }, bonus: 'Siege +10% damage' },
+  gold: { name: 'Gold', age: 4, income: { food: 1 / 3, timber: 1 / 3, metal: 1 / 3 }, bonus: 'Commerce limit +10%' },
+  rareEarths: { name: 'Rare Earths', age: 5, income: { metal: 0.5, oil: 0.5 }, bonus: 'New ages 15% cheaper' },
+  lithium: { name: 'Lithium', age: 6, income: { oil: 1 }, bonus: 'Aircraft 10% cheaper' },
+};
+export const CAMP_INCOME_BASE = 30; // per minute
+export const CAMP_INCOME_PER_AGE = 5;
 
 // ── Wonders ────────────────────────────────────────────────────────────────
 /** A wonder takes the look, name and power of the age it was founded in: one per age. */

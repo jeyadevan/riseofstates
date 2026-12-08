@@ -3,7 +3,9 @@ import { validateCommand } from '../src/sim/commands';
 import { REPAIR_SLOWDOWN } from '../src/sim/config';
 import { Session } from '../src/sim/session';
 import { placeBuilding, spawnUnit, type World } from '../src/sim/world';
-import { emptyWorld } from './helpers';
+import { emptyWorld, flatMap, paint } from './helpers';
+import { T_FOREST } from '../src/sim/map/tiles';
+import { tick } from '../src/sim/tick';
 
 const SECOND = 20;
 
@@ -84,5 +86,22 @@ describe('repair', () => {
     const s = new Session({ seed: 1, players: [] }, world);
     s.run(60 * SECOND);
     expect(barracks.hp).toBe(barracks.maxHp);
+  });
+});
+
+describe('builders and forest', () => {
+  it('a builder whose nearest side of a foundation is forest goes round to an open side', () => {
+    // the ground where an AI's library once stood unbuilt for good: forest between the builder and the foundation
+    const map = flatMap();
+    paint(map, 35, 37, 36, 38, T_FOREST);
+    paint(map, 34, 39, 35, 39, T_FOREST);
+    paint(map, 28, 40, 35, 40, T_FOREST);
+    const world = emptyWorld(map);
+    placeBuilding(world, 0, 'city', 32, 36, true);
+    const lib = placeBuilding(world, 0, 'library', 36, 39, false);
+    const u = spawnUnit(world, 0, 'citizen', 35.48, 36.97);
+    tick(world, [{ player: 0, cmd: { kind: 'construct', units: [u.id], site: lib.id } }]);
+    for (let i = 0; i < 30 * 20; i++) tick(world, []);
+    expect(lib.progress).toBeGreaterThan(0);
   });
 });

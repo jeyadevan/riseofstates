@@ -3,12 +3,12 @@
  * features by eye (and for screenshots). Never used in a normal match.
  */
 import { Borders } from '../sim/territory/borders';
-import { LAST_AGE, type Age, type BuildingKind, type UnitKind } from '../sim/types';
+import { LAST_AGE, RARE_GOODS_LIST, type Age, type BuildingKind, type RareGood, type UnitKind } from '../sim/types';
 import { DOCK_MIN_WATER } from '../sim/config';
 import { shoreWater } from '../sim/buildings/placement';
 import { applyCommand } from '../sim/commands';
 import { deriveWater, nearestPassableTile, placeBuilding, spawnUnit, type World } from '../sim/world';
-import { T_GRASS } from '../sim/map/tiles';
+import { T_GRASS, T_OIL } from '../sim/map/tiles';
 
 /** `town0` … `town7` show every building and unit of one age. */
 export type DemoName = 'attrition' | 'capture' | 'battle' | 'air' | 'nuke' | `town${number}` | `naval${number}` | `march${number}` | `fish${number}` | `ferry${number}` | `trade${number}` | 'wonders' | 'horde' | 'crossing';
@@ -109,6 +109,56 @@ export function applyDemo(world: World, name: string): { x: number; y: number } 
     const farm = placeBuilding(world, 0, 'farm', home.tx - 6, home.ty + 3, true);
     for (const u of [...world.entities.values()])
       if (u.type === 'unit' && u.owner === 0 && u.kind === 'citizen') u.order = { type: 'gather', site: farm.id };
+    return { x: home.tx, y: home.ty };
+  }
+  if (name === 'farms') {
+    // One farm of each kind by the city, worked, and one still going up, to look at the farms and their animals.
+    const home = world.starts[0];
+    if (!home) return null;
+    const kinds = ['poultry', 'cattle', 'crops', 'poultry'] as const;
+    const citizens = [...world.entities.values()].filter((u) => u.type === 'unit' && u.owner === 0 && u.kind === 'citizen');
+    kinds.forEach((kind, i) => {
+      const farm = placeBuilding(world, 0, 'farm', home.tx - 7 + i * 3, home.ty + 4, i < 3);
+      farm.farm = kind;
+      for (let k = 0; k < 2; k++) {
+        const u = citizens.pop() ?? spawnUnit(world, 0, 'citizen', farm.tx + 2.5, farm.ty + 1);
+        if (u.type === 'unit' && i < 3) u.order = { type: 'gather', site: farm.id };
+      }
+    });
+    return { x: home.tx - 3, y: home.ty + 5 };
+  }
+  if (/^rare[0-7]?$/.test(name)) {
+    // A site of every rare good round the city, camps on three of them, and two Merchants by a market.
+    // `rare` is the Enlightenment Age; `rare0` … `rare7` pick the age, to see each age's camp and Merchant.
+    const home = world.starts[0];
+    if (!home) return null;
+    const age = (name.length > 4 ? Number(name.slice(4)) : 4) as Age;
+    world.players[0]!.age = age;
+    world.explored[0]?.fill(1); // every site found, so each can be tried
+    const { width } = world.map;
+    const open2 = (tx: number, ty: number) => {
+      for (let y = ty - 1; y <= ty + 2; y++)
+        for (let x = tx - 1; x <= tx + 2; x++) {
+          const i = y * width + x;
+          if (!world.passable[i] || world.buildingAt[i] || world.map.terrain[i] === T_OIL) return false;
+        }
+      return world.sites.every((s) => Math.abs(s.tx - tx) > 3 || Math.abs(s.ty - ty) > 3);
+    };
+    world.sites = [];
+    const goods = RARE_GOODS_LIST;
+    let k = 0;
+    for (let r = 6; r < 22 && k < goods.length; r += 2)
+      for (let a = 0; a < 24 && k < goods.length; a++) {
+        const tx = Math.round(home.tx + Math.cos((a / 24) * Math.PI * 2) * r);
+        const ty = Math.round(home.ty + Math.sin((a / 24) * Math.PI * 2) * r);
+        if (open2(tx, ty)) world.sites.push({ good: goods[k++] as RareGood, tx, ty });
+      }
+    world.sites.forEach((s) => {
+      if (s.good === 'spice' || s.good === 'jade' || s.good === 'gold') placeBuilding(world, 0, 'tradingCamp', s.tx, s.ty, true).good = s.good;
+    });
+    const t = nearestPassableTile(world, home.tx + 4, home.ty - 5, 10);
+    if (t >= 0) placeBuilding(world, 0, 'market', t % width, Math.floor(t / width), true);
+    for (let i = 0; i < 2; i++) spawnUnit(world, 0, 'factor', home.tx + 1.5 + i, home.ty + 3.5, age);
     return { x: home.tx, y: home.ty };
   }
   if (name === 'horde') {

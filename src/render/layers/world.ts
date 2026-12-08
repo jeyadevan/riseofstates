@@ -19,6 +19,7 @@ import { palette } from '../colors';
 import { ISO_HH, ISO_HW, groundEllipse, tileToIso } from '../iso';
 import { cityName } from '../names';
 import { drawBanner, drawChimneySmoke, drawTrail } from './ambient';
+import { drawLivestock, farmVariant, livestockCount } from './livestock';
 import { AIR_UNITS, NAVAL_UNITS } from '../../sim/types';
 import type { Fog } from '../fog';
 
@@ -316,12 +317,14 @@ export class WorldLayer {
   private drawBuilding(ctx: CanvasRenderingContext2D, b: Building, now: number, selected: boolean): void {
     // a wonder keeps the look of the age it was founded in
     const age = b.kind === 'wonder' ? b.era : this.world.players[b.owner]?.age ?? 0;
-    const s = buildingSprite({ kind: b.kind, owner: b.owner, age, size: b.size, tier: b.tier, reduced: b.reduced });
+    const variant = b.kind === 'farm' ? farmVariant(this.world, b) : undefined;
+    const s = buildingSprite({ kind: b.kind, owner: b.owner, age, size: b.size, tier: b.tier, reduced: b.reduced, variant: variant ?? b.good });
     const p = tileToIso(b.tx, b.ty);
     const n = b.size;
     if (b.progress >= 1) {
       blit(ctx, s, p.x, p.y);
       const t = now / 1000;
+      if (variant) drawLivestock(ctx, variant, p.x, p.y, livestockCount(variant, b.workers, b.progress), b.id, t);
       if (s.smoke) for (let k = 0; k < s.smoke.length; k++) {
         const [sx, sy] = s.smoke[k] as [number, number];
         drawChimneySmoke(ctx, p.x + sx, p.y + sy, b.id * 7 + k, t);

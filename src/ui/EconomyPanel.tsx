@@ -7,8 +7,15 @@ const OIL_AGE = 5;
 function Rate({ row }: { row: HudLedgerRow }) {
   const lost = Math.max(0, row.raw - Math.max(row.cap, row.effective));
   return (
-    <td className={`ledger-rate${lost > 0 ? ' over' : ''}`} title={lost > 0 ? `${Math.round(lost)} a minute gathered over the limit is lost` : undefined}>
-      +{Math.round(row.effective)}
+    <td
+      className={`ledger-rate${lost > 0 ? ' over' : ''}`}
+      title={
+        [row.camps > 0 ? `${Math.round(row.camps)} a minute from trading camps, outside the limit` : '', lost > 0 ? `${Math.round(lost)} a minute gathered over the limit is lost` : '']
+          .filter(Boolean)
+          .join('; ') || undefined
+      }
+    >
+      +{Math.round(row.effective + row.camps)}
       <span className="ledger-cap">/{row.cap}</span>
     </td>
   );

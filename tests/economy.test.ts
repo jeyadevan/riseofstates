@@ -3,7 +3,8 @@ import { COMMERCE_BASE, WORKER_RATE } from '../src/sim/config';
 import { commerceCap, effectiveRate, knowledgeCap } from '../src/sim/economy/commerce';
 import { T_FOREST } from '../src/sim/map/tiles';
 import { Session } from '../src/sim/session';
-import { placeBuilding, spawnUnit, type World } from '../src/sim/world';
+import { placeBuilding, spawnUnit, type Building, type World } from '../src/sim/world';
+import { farmYield } from '../src/sim/economy/farms';
 import { emptyWorld, flatMap, paint } from './helpers';
 
 describe('effectiveRate (the commerce limit)', () => {
@@ -37,6 +38,7 @@ function farmWorld(farms: number, workersPerFarm: number): { s: Session; world: 
   s.step(); // borders
   for (let f = 0; f < farms; f++) {
     const b = placeBuilding(world, 0, 'farm', 26 + f * 3, 22, true);
+    b.farm = 'crops'; // the commerce sums below are in crop-field rates
     for (let k = 0; k < workersPerFarm; k++) {
       const u = spawnUnit(world, 0, 'citizen', b.tx + 2.6, b.ty + 0.4 + k * 0.4);
       u.order = { type: 'gather', site: b.id };
@@ -116,7 +118,8 @@ describe('citizens build and gather', () => {
     expect(farm?.type === 'building' && farm.progress).toBe(1);
     expect(c.order.type).toBe('gather');
     expect(c.working).toBe(true);
-    expect(world.players[0]!.rates.food.raw).toBe(WORKER_RATE.food); // player 0 exists
+    // one worker, at whatever its farm's kind yields
+    expect(world.players[0]!.rates.food.raw).toBeCloseTo(WORKER_RATE.food * farmYield(farm as Building), 9); // player 0 exists
   });
 
   it('a city trains a citizen for food', () => {

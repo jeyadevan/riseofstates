@@ -7,7 +7,8 @@
  */
 import { DT, TERRITORY_HOLD_SECONDS, TERRITORY_WIN_FRACTION } from './config';
 import type { PlayerId } from './types';
-import type { World } from './world';
+import type { Building, World } from './world';
+import { destroyCamp } from './economy/rare';
 
 export function territoryFraction(world: World, player: PlayerId): number {
   const p = world.players[player];
@@ -30,6 +31,13 @@ function checkElimination(world: World): void {
   for (const p of world.players) {
     if (p.eliminated || hasCity[p.id] || hasCitizen[p.id]) continue;
     p.eliminated = true;
+    // a fallen nation's trading camps go with it, freeing their sites
+    const camps: Building[] = [];
+    for (const id of world.ids) {
+      const b = world.entities.get(id);
+      if (b && b.type === 'building' && b.kind === 'tradingCamp' && b.owner === p.id) camps.push(b);
+    }
+    for (const b of camps) destroyCamp(world, b);
     for (const o of world.players)
       world.events.push({ kind: 'notice', player: o.id, text: o.id === p.id ? 'You have been eliminated' : `${p.name} has been eliminated` });
   }

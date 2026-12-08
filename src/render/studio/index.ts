@@ -6,7 +6,7 @@
  * is loaded (or if it fails to load) every call answers null and the painted
  * 2D art is used.
  */
-import type { UnitKind } from '../../sim/types';
+import type { RareGood, UnitKind } from '../../sim/types';
 import type { Sprite } from '../art/paint';
 import type { Pose } from '../art/units';
 import type { BuildingLook } from '../art/buildings';
@@ -42,4 +42,8 @@ export function buildingSprite3d(look: BuildingLook): Sprite | null {
 
 export function scenerySprite3d(kind: SceneryKind, v: number): Sprite | null {
   return mod ? mod.scenerySprite3d(kind, v) : null;
+}
+
+export function depositSprite3d(good: RareGood): Sprite | null {
+  return mod ? mod.depositSprite3d(good) : null;
 }

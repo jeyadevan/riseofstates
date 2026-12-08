@@ -2,12 +2,14 @@
  * The HUD snapshot: a plain, throttled (10 Hz) copy of what React needs.
  * React never reads the sim directly in a render pass.
  */
-import { AGE_NAMES, AGE_TECHS_REQUIRED, CAPTURE_SECONDS, BUILDING_DEFS, DT, buildingName, TRACKS, TRANSPORT_CAPACITY, UNIT_DEFS, WONDERS } from '../sim/config';
+import { AGE_NAMES, AGE_TECHS_REQUIRED, CAMP_INCOME_BASE, CAMP_INCOME_PER_AGE, CAPTURE_SECONDS, BUILDING_DEFS, DT, RARE_GOODS, buildingName, FARM_NAMES, FARM_YIELD, TRACKS, TRANSPORT_CAPACITY, UNIT_DEFS, WONDERS } from '../sim/config';
 import { ageAdvanceCost, ageBlocker, agesBehind, techCount } from '../sim/tech/ages';
 import { maxLevelForAge, researchBlocker, researchCost, TRACK_INFO } from '../sim/tech/tracks';
 import type { Command } from '../sim/commands';
 import { validateCommand } from '../sim/commands';
-import { BUILD_MENU, buildCost } from '../sim/buildings/kinds';
+import { BUILD_MENU, buildCost, unitCost } from '../sim/buildings/kinds';
+import { hasGood } from '../sim/economy/goods';
+import { campIncome } from '../sim/economy/rare';
 import { garrisonCapacity } from '../sim/buildings/cities';
 import { canFight } from '../sim/units/combat';
 import { cargoCount } from '../sim/units/transport';
@@ -15,11 +17,13 @@ import { territorialTimeLeft, territoryFraction } from '../sim/victory';
 import { popLimit } from '../sim/buildings/production';
 import { cityLimit } from '../sim/territory/borders';
 import { isAir, isNaval, unitName } from '../sim/units/kinds';
-import type { BuildingKind, Cost, EntityId, ResourceKind, TrackKind, UnitKind } from '../sim/types';
-import { LAST_AGE, RESOURCES } from '../sim/types';
-import { citiesOf, type Unit, type World } from '../sim/world';
+import type { BuildingKind, Cost, EntityId, RareGood, ResourceKind, TrackKind, UnitKind } from '../sim/types';
+import { LAST_AGE, RARE_GOODS_LIST, RESOURCES } from '../sim/types';
+import { citiesOf, type Building, type Unit, type World } from '../sim/world';
 import { restLeft } from '../sim/units/agents';
+import { farmKindOf } from '../sim/economy/farms';
 import { cityName } from '../render/names';
+import { farmVariant, type FarmVariant } from '../render/layers/livestock';
 
 export interface HudResource {
   key: ResourceKind;
@@ -27,6 +31,8 @@ export interface HudResource {
   raw: number;
   effective: number;
   cap: number;
+  /** What trading camps pay a minute, banked on top of `effective`, outside the limit. */
+  camps: number;
 }
 
 export interface HudPlayer {
@@ -40,6 +46,8 @@ export interface HudPlayer {
   cities: number;
   cityLimit: number;
   territoryPct: number;
+  /** The rare goods whose bonus the player holds. */
+  goods: { key: RareGood; name: string; bonus: string }[];
 }
 
 export interface HudAction {
@@ -81,6 +89,8 @@ export type HudSelection =
       name: string;
       /** The city's place name (cities only). */
       place: string | null;
+      /** A farm's look (grain, paddy, poultry or cattle) or a trading camp's good, for its picture; absent on other buildings. */
+      look?: FarmVariant | RareGood;
       /** What the building does, when that is not plain (a wonder's power). */
       note: string | null;
       ownerAge: number;
@@ -162,23 +172,26 @@ export const BUILD_HOTKEYS: Record<BuildingKind, string> = {
   dock: 'D',
   market: 'K',
   wonder: 'V',
+  tradingCamp: '',
 };
 export const TRAIN_HOTKEYS = ['Q', 'W', 'E', 'R'];
 
 export function hudPlayer(world: World, id: number): HudPlayer {
   const p = world.players[id];
   if (!p) throw new Error('no player');
+  const camps = campIncome(world, id);
   return {
     name: p.name,
     nation: p.nation,
     age: p.age,
     ageName: AGE_NAMES[p.age],
-    resources: RESOURCES.map((r) => ({ key: r, stored: p.stored[r], raw: p.rates[r].raw, effective: p.rates[r].effective, cap: p.rates[r].cap })),
+    resources: RESOURCES.map((r) => ({ key: r, stored: p.stored[r], raw: p.rates[r].raw, effective: p.rates[r].effective, cap: p.rates[r].cap, camps: camps[r] })),
     pop: p.pop,
     popLimit: popLimit(world, id),
     cities: citiesOf(world, id).length,
     cityLimit: cityLimit(world, id),
     territoryPct: world.landTiles ? (100 * p.territory) / world.landTiles : 0,
+    goods: RARE_GOODS_LIST.filter((g) => hasGood(p, g)).map((g) => ({ key: g, name: RARE_GOODS[g].name, bonus: RARE_GOODS[g].bonus })),
   };
 }
 
@@ -209,6 +222,9 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
     const def = BUILDING_DEFS[first.kind];
     const own = first.owner === player;
     const head = first.queue[0];
+    // poultry and cattle farms go by their own names; crops keep the age's
+    const kindOfFarm = first.kind === 'farm' ? farmKindOf(first) : 'crops';
+    const animals = kindOfFarm === 'crops' ? null : kindOfFarm;
     return {
       type: 'building',
       id: first.id,
@@ -216,16 +232,25 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
       owner: first.owner,
       kind: first.kind,
       name:
-        first.kind === 'city'
+        first.kind === 'tradingCamp'
+          ? `Trading Camp (${first.good ? RARE_GOODS[first.good].name : '?'})`
+          : first.kind === 'city'
           ? first.tier === 1
             ? 'Large City'
             : 'Small City'
-          : buildingName(first.kind, first.kind === 'wonder' ? first.era : (world.players[first.owner]?.age ?? 0)),
+          : animals
+            ? FARM_NAMES[animals]
+            : buildingName(first.kind, first.kind === 'wonder' ? first.era : (world.players[first.owner]?.age ?? 0)),
       place: first.kind === 'city' ? cityName(first.id) : null,
+      ...(first.kind === 'farm' ? { look: farmVariant(world, first) } : first.kind === 'tradingCamp' && first.good ? { look: first.good } : {}),
       note:
-        first.kind === 'wonder'
+        first.kind === 'tradingCamp'
+          ? campNote(world, first)
+          : first.kind === 'wonder'
           ? `${AGE_NAMES[first.era] ?? ''} wonder: ${WONDERS[first.era]?.effect ?? ''}${first.progress < 1 ? ', once finished' : ''}`
-          : null,
+          : animals
+            ? `+${Math.round((FARM_YIELD[animals] - 1) * 100)}% food per worker`
+            : null,
       lookAge: first.kind === 'wonder' ? first.era : (world.players[first.owner]?.age ?? 0),
       ownerAge: world.players[first.owner]?.age ?? 0,
       hp: first.hp,
@@ -244,7 +269,7 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
               key: k,
               label: unitName(k, tier),
               hotkey: TRAIN_HOTKEYS[i] ?? '',
-              cost: UNIT_DEFS[k].cost,
+              cost: p ? unitCost(p, k) : UNIT_DEFS[k].cost,
               ...check(world, player, { kind: 'train', building: first.id, unit: k }),
             };
           })
@@ -304,7 +329,22 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
 }
 
 /** A word on a general's or spy's state: resting, marching, hidden or found out. */
+/** A trading camp's income a minute and its good's bonus (noting when an older camp of the same good already gives it). */
+function campNote(world: World, b: Building): string {
+  if (!b.good) return '';
+  const age = world.players[b.owner]?.age ?? 0;
+  const income = CAMP_INCOME_BASE + CAMP_INCOME_PER_AGE * age;
+  let counted = false;
+  for (const id of world.ids) {
+    if (id >= b.id) break;
+    const o = world.entities.get(id);
+    if (o && o.type === 'building' && o.kind === 'tradingCamp' && o.owner === b.owner && o.good === b.good && o.progress >= 1) counted = true;
+  }
+  return `+${Math.round(income)}/min · ${RARE_GOODS[b.good].bonus}${counted ? ' (already counted)' : ''}`;
+}
+
 function agentNote(world: World, u: Unit, player: number): string | null {
+  if (u.kind === 'factor') return u.owner === player ? 'Right-click a rare site to set up camp' : null;
   const rest = Math.ceil(restLeft(world, u));
   if (u.kind === 'general') return rest > 0 ? `Forced march ready in ${rest} s` : 'Forced march ready';
   if (u.kind === 'spy') {
@@ -372,6 +412,8 @@ function describeOrder(type: string, working: boolean, repair = false): string {
       return 'Going to sabotage a building';
     case 'bribe':
       return 'Going to bribe a soldier';
+    case 'deploy':
+      return 'Going to set up camp';
     default:
       return 'Idle';
   }
@@ -449,6 +491,8 @@ export interface HudLedgerRow {
   raw: number;
   effective: number;
   cap: number;
+  /** What trading camps pay a minute, banked on top of `effective`, outside the limit. */
+  camps: number;
   sources: HudSource[];
 }
 
@@ -479,6 +523,7 @@ const SOURCES: Record<ResourceKind, [BuildingKind | 'fishing', string][]> = {
 export function hudEconomy(world: World, id: number): HudEconomy {
   const p = world.players[id];
   if (!p) throw new Error('no player');
+  const camps = campIncome(world, id);
   const tally = new Map<string, HudSource>();
   const at = (k: string): HudSource => {
     let t = tally.get(k);
@@ -519,6 +564,7 @@ export function hudEconomy(world: World, id: number): HudEconomy {
       raw: p.rates[r].raw,
       effective: p.rates[r].effective,
       cap: p.rates[r].cap,
+      camps: camps[r],
       sources: SOURCES[r].map(([k, name]) => ({ ...(tally.get(k) ?? { sites: 0, working: 0, slots: 0 }), name })),
     })),
     citizens,

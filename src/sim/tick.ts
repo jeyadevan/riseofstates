@@ -2,6 +2,7 @@
  * The one function that advances the world by one fixed step (DT seconds).
  * Order of systems is fixed; every system iterates entities by ascending id.
  */
+import { updateCamps } from './economy/rare';
 import { applyCommand, type PlayerCommand } from './commands';
 import { updateCapture, updateCityTiers } from './buildings/cities';
 import { countPop, updateConstruction, updateTraining } from './buildings/production';
@@ -47,6 +48,7 @@ export function tick(world: World, commands: readonly PlayerCommand[]): void {
   rebuildSpatial(world);
   updateAgents(world);
   updateBehaviors(world);
+  updateCamps(world);
   integrateMovement(world);
   carryCargo(world);
   updateCombat(world);

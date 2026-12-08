@@ -9,7 +9,7 @@ import { AGE_NAMES, BUILDING_DEFS, CITY_MIN_SPACING, DOCK_MIN_WATER, RESOURCE_AD
 import { inBounds, T_FOREST, T_GRASS, T_HILLS, T_OIL } from '../map/tiles';
 import { cityLimit } from '../territory/borders';
 import type { BuildingKind, PlayerId } from '../types';
-import { buildingCenter, citiesOf, type World } from '../world';
+import { buildingCenter, citiesOf, siteAt, type World } from '../world';
 
 export type PlacementResult = { ok: true } | { ok: false; reason: string };
 
@@ -79,6 +79,9 @@ export function checkPlacement(world: World, player: PlayerId, kind: BuildingKin
     }
   if (outside && !(kind === 'city' && colonySite(world, tx, ty, def.size)))
     return { ok: false, reason: kind === 'city' ? 'Outside your territory: a city can only be founded inside your borders or on an unsettled island' : 'Outside your territory — you can only build inside your borders' };
+  for (let y = ty; y < ty + def.size; y++)
+    for (let x = tx; x < tx + def.size; x++)
+      if (siteAt(world, x, y) >= 0) return { ok: false, reason: 'A rare site: send a Merchant to set up camp' };
   for (let y = ty; y < ty + def.size; y++)
     for (let x = tx; x < tx + def.size; x++) {
       const i = y * width + x;

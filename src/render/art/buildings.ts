@@ -39,6 +39,8 @@ export interface BuildingLook {
   size: number;
   tier: number;
   reduced: boolean;
+  /** A look within the kind (a farm's grain, paddy, poultry or cattle). */
+  variant?: string;
 }
 
 const cache = new Map<string, Sprite>();
@@ -50,7 +52,7 @@ export function headOf(kind: BuildingKind): number {
 const SIDE = 18;
 
 export function buildingSprite(look: BuildingLook): Sprite {
-  const key = `${look.kind}|${look.owner}|${look.age}|${look.size}|${look.tier}|${look.reduced ? 1 : 0}`;
+  const key = `${look.kind}|${look.owner}|${look.age}|${look.size}|${look.tier}|${look.reduced ? 1 : 0}|${look.variant ?? ''}`;
   let s = cache.get(key);
   if (!s) {
     s = buildingSprite3d(look) ?? paintBuilding(look);
@@ -543,6 +545,7 @@ const PAINTERS: Record<BuildingKind, Painter> = {
   // without WebGL these two borrow the nearest painted look
   market: barracks,
   wonder: university,
+  tradingCamp: woodcutter,
 };
 
 /** Buildings that lie flat enough that units walk over them (drawn beneath units on them). */

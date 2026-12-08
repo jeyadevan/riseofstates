@@ -20,6 +20,8 @@ import { awning, banner, COPPER, DARK, GOLD, HAY, yard, type Age3, type B, type 
 import * as Late from './late3d';
 import { dock } from './harbour3d';
 import { market, wonder } from './wonders3d';
+import { farm } from './farms3d';
+import { tradingCamp } from './rare3d';
 import { headOf } from '../art/buildings';
 
 function ageStyle(age: number): Age3 {
@@ -92,7 +94,10 @@ export function buildingSprite3d(look: BuildingLook): Sprite | null {
   const n = look.size;
   const HEAD = headOf(look.kind);
   const pal = palette(look.owner);
-  const b: B = { st: ageStyle(look.age), age: look.age, team: M.cloth(pal.fill), teamDark: M.flat(pal.dark, 0.8), seed: look.owner * 31 + look.age * 7 + 3, flags: [], smoke: [] };
+  const b: B = {
+    st: ageStyle(look.age), age: look.age, team: M.cloth(pal.fill), teamDark: M.flat(pal.dark, 0.8), seed: look.owner * 31 + look.age * 7 + 3,
+    variant: look.variant ?? '', flags: [], smoke: [],
+  };
   const parts: Parts = BUILDERS[look.kind](b, n, look.tier);
   if (look.reduced) for (let i = 0; i < 7; i++) parts.push(rockMesh(M.rock('#6d655b'), 0.3 + hash01(i, 3) * (n - 0.6), 0.3 + hash01(i, 4) * (n - 0.6), 0.08 + hash01(i, 5) * 0.06, i));
   const w = n * 64 + SIDE * 2 + 40;
@@ -438,23 +443,6 @@ function hall(b: B, n: number, large: boolean): Parts {
   return out;
 }
 
-const farm: Builder = (b, n) => {
-  if (b.age >= 5) return Late.farm(b, n, 0);
-  const out: Parts = [];
-  const crop = b.age % 2 ? M.crops('#c6a84c') : M.crops('#a5ad4e');
-  out.push(block(M.dirt('#7a5d3a'), 0.06, 0.06, n - 0.06, n - 0.06, 0, 0.01));
-  out.push(block(crop, 0.12, 0.12, n * 0.52, n - 0.12, 0, 0.045), block(M.crops('#c9ad52'), n * 0.56, 0.62, n - 0.12, n - 0.12, 0, 0.045));
-  const fs = M.wood('#8a6a46');
-  out.push(...fence(fs, 0.06, n - 0.04, n - 0.06, n - 0.04, 0.1), ...fence(fs, n - 0.04, 0.06, n - 0.04, n - 0.06, 0.1));
-  // a little hut and stooks in the back corner
-  const hut = b.st.wall;
-  out.push(block(hut, n * 0.6, 0.1, n * 0.6 + 0.4, 0.42, 0, 0.22));
-  out.push(...gable(b.st.roof, hut, n * 0.6, 0.1, n * 0.6 + 0.4, 0.42, 0.22, 0.16 * Math.max(0.6, b.st.pitch), true, 0.04));
-  out.push(door('z', n * 0.6 + 0.12, 0.42, 0.07, 0.13));
-  for (let i = 0; i < 3; i++) out.push(cone(HAY, n * 0.62 + i * 0.16, 0.56, 0.06, 0, 0.13, 8));
-  return out;
-};
-
 const woodcutter: Builder = (b, n) => {
   if (b.age >= 5) return Late.woodcutter(b, n, 0);
   const out: Parts = [...yard(b, n)];
@@ -654,4 +642,5 @@ const fort: Builder = (b, n) => {
 const BUILDERS: Record<BuildingKind, Builder> = {
   city, farm, woodcutter, mine, library, university, barracks, stable, siegeWorks, fort,
   oilWell: Late.oilWell, airfield: Late.airfield, missileSilo: Late.missileSilo, dock, market, wonder,
+  tradingCamp,
 };

@@ -7,6 +7,8 @@
  *
  * `drawMapPreview` uses the same projection for the start screen's preview.
  */
+import { siteSeen } from './layers/sites';
+import { GOOD_COLOR } from './goods';
 import type { TileMap } from '../sim/map/tiles';
 import type { TilePos } from '../sim/types';
 import type { World } from '../sim/world';
@@ -95,6 +97,15 @@ export class MinimapRenderer {
     ctx.drawImage(this.base, 0, 0);
     const veil = fog?.tiles();
     if (veil) ctx.drawImage(veil, 0, 0);
+
+    // Rare sites the player knows of: a small diamond in the good's colour (a square in tile space)
+    world.sites.forEach((s, i) => {
+      if (fog && !siteSeen(world, fog, i)) return;
+      ctx.fillStyle = 'rgba(10,8,4,0.75)';
+      ctx.fillRect(s.tx - 1.6, s.ty - 1.6, 5.2, 5.2);
+      ctx.fillStyle = GOOD_COLOR[s.good];
+      ctx.fillRect(s.tx - 0.8, s.ty - 0.8, 3.6, 3.6);
+    });
 
     // Buildings, then units on top; the local player's last so they read first.
     for (const pass of [0, 1] as const) {

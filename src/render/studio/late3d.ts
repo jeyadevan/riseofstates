@@ -248,28 +248,6 @@ function columnsDrum(s: Surface, x: number, z: number, r: number, y0: number, y1
 
 // ── economy ───────────────────────────────────────────────────────────────
 
-export const farm: Builder = (b, n) => {
-  const out: Parts = [];
-  out.push(block(M.dirt('#7a5d3a'), 0.06, 0.06, n - 0.06, n - 0.06, 0, 0.01));
-  const crop = M.crops(b.age >= 6 ? '#c9b04e' : '#b6ad4f');
-  out.push(block(crop, 0.12, 0.12, n * 0.52, n - 0.12, 0, 0.045), block(M.crops('#cdb352'), n * 0.56, 0.7, n - 0.12, n - 0.12, 0, 0.045));
-  const fs = b.age >= 6 ? DARKSTEEL : M.wood('#8a6a46');
-  out.push(...fence(fs, 0.06, n - 0.04, n - 0.06, n - 0.04, 0.09), ...fence(fs, n - 0.04, 0.06, n - 0.04, n - 0.06, 0.09));
-  // a barn and grain silos in the back corner
-  const barn = b.age >= 6 ? M.corrugated('#a8423a') : M.wood('#8e3b2e');
-  out.push(block(barn, n * 0.56, 0.08, n * 0.56 + 0.46, 0.5, 0, 0.26));
-  out.push(...gable(b.age >= 6 ? M.corrugated('#7d848a') : M.slate('#3f464f'), barn, n * 0.56, 0.08, n * 0.56 + 0.46, 0.5, 0.26, 0.15, true, 0.03));
-  out.push(door('z', n * 0.56 + 0.23, 0.5, 0.14, 0.18, M.flat('#efe9dc', 0.8)));
-  const silos = b.age >= 6 ? 2 : 1;
-  for (let i = 0; i < silos; i++) {
-    const x = 0.35 + i * 0.28;
-    const z = 0.3;
-    out.push(cylinder(M.steel('#b9bec2'), x, z, 0.12, 0, 0.55, 18), dome(M.steel('#a7adb2'), x, z, 0.12, 0.55, 0.7));
-  }
-  if (b.age >= 7) out.push(block(M.solar('#1f3554'), n * 0.58, 0.12, n * 0.58 + 0.42, 0.46, 0.43, 0.445));
-  return out;
-};
-
 export const woodcutter: Builder = (b, n) => {
   const { st } = b;
   const out: Parts = [...yard(b, n)];

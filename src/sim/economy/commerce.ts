@@ -14,6 +14,7 @@ import {
   WONDER_CAP,
 } from '../config';
 import type { ResourceKind } from '../types';
+import { capFactor } from './goods';
 import type { Player } from '../world';
 
 export function effectiveRate(rawRate: number, cap: number): number {
@@ -33,7 +34,8 @@ export function knowledgeCap(age: number): number {
 export function capFor(player: Player, r: ResourceKind): number {
   if (r === 'knowledge') return knowledgeCap(player.age);
   // the Royal Exchange (a wonder of the Enlightenment) raises the limit
-  return commerceCap(player.research.commerce) + (player.wonders & (1 << 4) ? WONDER_CAP : 0);
+  // Gold (a rare good) raises it a tenth, rounded to a whole limit
+  return Math.round((commerceCap(player.research.commerce) + (player.wonders & (1 << 4) ? WONDER_CAP : 0)) * capFactor(player));
 }
 
 /**

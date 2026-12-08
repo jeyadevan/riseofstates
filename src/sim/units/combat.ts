@@ -13,6 +13,8 @@
  *    submarines sink big ships, battleships shell the shore. Only warships and
  *    submarines can find a submarine, and a submarine hits only ships.
  */
+import { campLostText } from '../economy/rare';
+import { siegeFactor } from '../economy/goods';
 import {
   BOMBER_VS_BUILDING,
   BOMBER_VS_UNIT,
@@ -215,7 +217,7 @@ export function updateCombat(world: World): void {
     const t = validTarget(world, u.owner, u.target);
     if (!t || !inRange(u, t) || !canHit(u.kind, t)) continue;
     const n = focus.get(t.id * 16 + u.owner) ?? 1;
-    t.hp -= hitDamage(u, t, n) * leadership(world, t);
+    t.hp -= hitDamage(u, t, n) * leadership(world, t) * (u.kind === 'siege' ? siegeFactor(world.players[u.owner]) : 1);
     u.cooldown = UNIT_DEFS[u.kind].period;
     world.events.push({ kind: 'attack', from: u.id, to: t.id, ranged: UNIT_DEFS[u.kind].range > 1 });
   }
@@ -286,6 +288,7 @@ export function resolveDeaths(world: World): void {
         e.reduced = true;
         e.hp = 0;
         e.queue.length = 0;
+        delete e.queuePaid;
         e.trainElapsed = 0;
         e.captureBy = -1;
         e.captureTime = 0;
@@ -298,7 +301,7 @@ export function resolveDeaths(world: World): void {
       }
       e.hp = 0;
     } else {
-      world.events.push({ kind: 'notice', player: e.owner, text: e.kind === 'city' ? 'An unfinished city was razed' : `${BUILDING_DEFS[e.kind].name} destroyed` });
+      world.events.push({ kind: 'notice', player: e.owner, text: e.kind === 'city' ? 'An unfinished city was razed' : e.kind === 'tradingCamp' ? campLostText(e) : `${BUILDING_DEFS[e.kind].name} destroyed` });
       dead.push(id);
     }
   }

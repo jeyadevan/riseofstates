@@ -40,12 +40,12 @@ export const UNIT_HEIGHT: Record<UnitKind, number> = {
   citizen: 24, light: 26, heavy: 28, ranged: 26, cavalry: 34, siege: 28, supply: 26, general: 39, scout: 34, spy: 24,
   // aircraft: from the ground up to the top of the plane at its cruising height
   fighter: AIR_ALT.fighter + 16, bomber: AIR_ALT.bomber + 20, helicopter: AIR_ALT.helicopter + 20, missile: 30,
-  warship: 40, battleship: 52, submarine: 18, fishingBoat: 30, transport: 40, merchant: 42, caravan: 30,
+  warship: 40, battleship: 52, submarine: 18, fishingBoat: 30, transport: 40, merchant: 42, caravan: 30, factor: 28,
 };
 /** Half-width of each figure, in iso pixels. */
 export const UNIT_HALF_W: Record<UnitKind, number> = {
   citizen: 6, light: 8, heavy: 9, ranged: 8, cavalry: 15, siege: 16, supply: 20, general: 15, scout: 15, spy: 6, fighter: 17, bomber: 24, helicopter: 18, missile: 8,
-  warship: 30, battleship: 42, submarine: 26, fishingBoat: 20, transport: 32, merchant: 34, caravan: 20,
+  warship: 30, battleship: 42, submarine: 26, fishingBoat: 20, transport: 32, merchant: 34, caravan: 20, factor: 14,
 };
 
 interface Kit {

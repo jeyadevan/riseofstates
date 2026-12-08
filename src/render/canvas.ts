@@ -6,6 +6,7 @@
  *                               depth order, projectiles;
  *   screen  (identity):         health bars, city labels, the drag box.
  */
+import { drawSiteLabel, drawSites } from './layers/sites';
 import { BUILDING_DEFS, TILE_PX } from '../sim/config';
 import type { PlacementResult } from '../sim/buildings/placement';
 import type { BuildingKind } from '../sim/types';
@@ -36,6 +37,8 @@ export interface ViewState {
   pings: readonly OrderPing[];
   /** The fishing ground under the pointer while fishing boats are selected (-1 = none). */
   hoverShoal: number;
+  /** The rare site under the pointer (-1 = none). */
+  hoverSite: number;
 }
 
 export class Renderer {
@@ -134,6 +137,7 @@ export class Renderer {
     // ── upright ──
     cam.isoTransform(ctx);
     this.effects.drawGround(ctx, now);
+    drawSites(ctx, world, this.fog, view.localPlayer, view.hoverSite, cam.zoom);
     drawShoalMarks(ctx, world, view.selection, view.localPlayer, view.hoverShoal, bounds, cam.zoom, now);
     drawDestinations(ctx, world, view.selection, view.localPlayer, cam.zoom);
     this.things.draw(ctx, cam.isoView(), alpha, now, view.selection);
@@ -147,6 +151,7 @@ export class Renderer {
     }
     drawTargetMarks(ctx, world, view.pings, view.selection, view.localPlayer, alpha, cam.zoom, now, (e) => this.fog.shows(e));
     drawGroundPings(ctx, view.pings, cam.zoom, now);
+    if (view.hoverSite >= 0) drawSiteLabel(ctx, world, this.fog, view.localPlayer, view.hoverSite, cam.zoom);
     for (const id of view.selection) {
       const b = world.entities.get(id);
       if (b && b.type === 'building' && b.owner === view.localPlayer && b.rallyX >= 0) this.rallyFlag(ctx, b.rallyX, b.rallyY, b.owner);

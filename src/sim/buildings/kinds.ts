@@ -1,5 +1,7 @@
 /** Building kind helpers over the stat table in config.ts. */
-import { BUILDING_DEFS, wonderCost, type BuildingDef } from '../config';
+import { BUILDING_DEFS, UNIT_DEFS, wonderCost, type BuildingDef } from '../config';
+import { buildTimberFactor, unitCostFactor } from '../economy/goods';
+import { scaleCost } from '../economy/resources';
 import type { BuildingKind, Cost, UnitKind } from '../types';
 import type { Player, World } from '../world';
 
@@ -27,10 +29,18 @@ export const BUILD_MENU: readonly BuildingKind[] = [
  * player who lost their camps (to war, say) could never build again.
  */
 export function buildCost(world: World, player: Player, kind: BuildingKind): Cost {
-  if (kind === 'wonder') return wonderCost(player.age);
-  const cost = BUILDING_DEFS[kind].cost;
+  const cost = kind === 'wonder' ? wonderCost(player.age) : BUILDING_DEFS[kind].cost;
   if (kind === 'woodcutter' && player.stored.timber < (cost.timber ?? 0) && !owns(world, player.id, 'woodcutter')) return {};
-  return cost;
+  // Ironwood (a rare good): buildings cost less timber
+  const f = buildTimberFactor(player);
+  return f === 1 ? cost : scaleCost(cost, (r) => (r === 'timber' ? f : 1));
+}
+
+/** What training a unit costs this player (some rare goods make some units cheaper). */
+export function unitCost(player: Player, kind: UnitKind): Cost {
+  const cost = UNIT_DEFS[kind].cost;
+  const f = unitCostFactor(player, kind);
+  return f === 1 ? cost : scaleCost(cost, () => f);
 }
 
 function owns(world: World, owner: number, kind: BuildingKind): boolean {

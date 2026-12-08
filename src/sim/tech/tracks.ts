@@ -16,6 +16,7 @@ import {
   TRACKS,
 } from '../config';
 import { canAfford, missing, pay, scaleCost } from '../economy/resources';
+import { researchFactor } from '../economy/goods';
 import { LAST_AGE, type Cost, type PlayerId, type TrackKind } from '../types';
 import { unitMaxHp, type Player, type World } from '../world';
 import { trainTier } from '../units/kinds';
@@ -38,6 +39,7 @@ export function researchCost(player: Player, track: TrackKind): Cost | null {
   if (!base) return null;
   let mult = scienceMultiplier(player.research.science);
   if (track === 'military' && player.nation === 'legion') mult *= LEGION_MILITARY_DISCOUNT;
+  mult *= researchFactor(player); // Papyrus
   return scaleCost(base, () => mult);
 }
 

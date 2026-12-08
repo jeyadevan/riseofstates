@@ -10,7 +10,8 @@ import { saveGame } from '../sim/save';
 import { Session } from '../sim/session';
 import type { BuildingKind, EntityId, TrackKind, UnitKind } from '../sim/types';
 import { BUILD_MENU } from '../sim/buildings/kinds';
-import { buildingCenter, type Entity, type World, type WorldSetup } from '../sim/world';
+import { buildingCenter, siteAt, type Entity, type World, type WorldSetup } from '../sim/world';
+import { deploySite, siteSeen } from '../render/layers/sites';
 import { Camera, START_ZOOM } from '../render/camera';
 import { Renderer } from '../render/canvas';
 import { PING_MS, type OrderPing, type PingKind } from '../render/layers/orders';
@@ -205,6 +206,18 @@ export class GameController {
     const p = target ? (target.type === 'building' ? buildingCenter(target) : { x: target.x, y: target.y }) : at;
     this.ping(kind, p.x, p.y, target?.id ?? 0);
     return true;
+  }
+
+  /** The rare site under the pointer that the local player knows of (-1 if none). */
+  private hoverSite(): number {
+    if (!this.mouse.inside || this.placing || this.panning >= 0) return -1;
+    const p = this.toTile(this.mouse.x, this.mouse.y);
+    const i = siteAt(this.world, Math.floor(p.x), Math.floor(p.y));
+    return i >= 0 && siteSeen(this.world, this.renderer.fog, i) ? i : -1;
+  }
+
+  private selectedFactors(): EntityId[] {
+    return this.ownSelectedUnits().filter((id) => this.world.entities.get(id)?.kind === 'factor');
   }
 
   /** The fishing ground under the pointer, while fishing boats are selected (-1 if none). */
@@ -492,9 +505,11 @@ export class GameController {
     this.messages = this.messages.filter((m) => now - m.at < 5000);
     this.pings = this.pings.filter((p) => now - p.at < PING_MS);
     const hoverShoal = this.hoverShoal();
-    // a fishing ground under the pointer can be clicked
-    if (this.panning < 0) this.canvas.style.cursor = hoverShoal >= 0 ? 'pointer' : this.canvas.style.cursor === 'pointer' ? '' : this.canvas.style.cursor;
-    const view = { localPlayer: this.localPlayer, selection: this.selection, box: this.box, ghost: this.currentGhost(), pings: this.pings, hoverShoal };
+    const hoverSite = this.hoverSite();
+    // a fishing ground, or a rare site with Merchants selected, can be clicked
+    const clickable = hoverShoal >= 0 || (hoverSite >= 0 && this.selectedFactors().length > 0);
+    if (this.panning < 0) this.canvas.style.cursor = clickable ? 'pointer' : this.canvas.style.cursor === 'pointer' ? '' : this.canvas.style.cursor;
+    const view = { localPlayer: this.localPlayer, selection: this.selection, box: this.box, ghost: this.currentGhost(), pings: this.pings, hoverShoal, hoverSite };
     this.renderer.draw(this.ctx, this.loop.alpha, view, now);
     const mm = this.minimap;
     if (mm && now - mm.last >= 66) {
@@ -881,6 +896,16 @@ export class GameController {
       const s = this.world.shoals[shoal] as { x: number; y: number };
       this.order({ kind: 'fish', units: boats, shoal }, 'fish', s);
       const rest = units.filter((id) => !boats.includes(id));
+      if (rest.length) this.issue({ kind: 'move', units: rest, to: p });
+      return;
+    }
+    // Merchants sent to a rare site set up camp there (the nearest goes); the rest move there
+    const factors = this.selectedFactors();
+    const site = factors.length ? deploySite(this.world, this.renderer.fog, this.localPlayer, p.x, p.y, target) : -1;
+    const rare = this.world.sites[site];
+    if (rare) {
+      this.order({ kind: 'deploy', units: factors, site }, 'work', { x: rare.tx + 1, y: rare.ty + 1 });
+      const rest = units.filter((id) => !factors.includes(id));
       if (rest.length) this.issue({ kind: 'move', units: rest, to: p });
       return;
     }

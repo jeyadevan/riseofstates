@@ -190,7 +190,7 @@ function SelectionInfo({ sel }: { sel: HudSelection }) {
   if (sel.type === 'building') {
     return (
       <div className="info">
-        <img className="portrait" src={buildingIcon(sel.kind, sel.owner, sel.lookAge)} alt="" />
+        <img className="portrait" src={buildingIcon(sel.kind, sel.owner, sel.lookAge, sel.look)} alt="" />
         <div className="info-body">
           <div className="info-title">
             <h2>{sel.place ?? sel.name}</h2>

@@ -139,6 +139,7 @@ export function updateTraining(world: World): void {
     u.homeY = u.y;
     p.pop++;
     b.queue.shift();
+    b.queuePaid?.shift();
     b.trainElapsed = 0;
     if (kind === 'fishingBoat') {
       // a new fishing boat makes for the shoal at the rally point, or else the nearest with room

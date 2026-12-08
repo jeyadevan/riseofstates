@@ -19,6 +19,7 @@
 import {
   AI_CORE_CITIZENS,
   AI_DIFFICULTY,
+  RARE_GOODS,
   AI_FORCED_RATIO,
   AI_RETREAT_RATIO,
   DOCK_MIN_WATER,
@@ -34,7 +35,7 @@ import {
   UNIT_DEFS,
   WORKER_RATE,
 } from '../config';
-import { type Command, type Validation, validateCommand } from '../commands';
+import { type Command, type Validation, siteKnown, validateCommand } from '../commands';
 import { checkPlacement } from '../buildings/placement';
 import { popLimit } from '../buildings/production';
 import { T_FOREST, T_HILLS, T_OIL } from '../map/tiles';
@@ -47,7 +48,7 @@ import { missileCount } from '../units/missiles';
 import { boatsPerShoal, freeShoal } from '../economy/fishing';
 import { canAfford } from '../economy/resources';
 import { farthestPort, nearestPort } from '../economy/trade';
-import { buildCost } from '../buildings/kinds';
+import { buildCost, unitCost } from '../buildings/kinds';
 import {
   LAST_AGE,
   RESOURCES,
@@ -61,7 +62,7 @@ import {
   type TrackKind,
   type UnitKind,
 } from '../types';
-import { buildingCenter, hostile, landRegionAt, nearestPassableTile, type Building, type Player, type Unit, type World } from '../world';
+import { buildingCenter, hostile, landRegionAt, nearestPassableTile, siteCamp, type Building, type Player, type Unit, type World } from '../world';
 
 export interface AiState {
   next: number;
@@ -113,6 +114,8 @@ class Ctx {
   boats: Unit[] = [];
   /** Caravans and merchant ships. */
   traders: Unit[] = [];
+  /** Merchants, who set up trading camps on rare sites. */
+  factors: Unit[] = [];
   /** Troop transports. */
   transports: Unit[] = [];
   /** Stretches of land my citizens stand on: where they can walk to build. */
@@ -124,6 +127,8 @@ class Ctx {
   /** Enemy ships: the land army ignores them (it cannot reach them). */
   enemyFleet: Unit[] = [];
   enemyCities: Building[] = [];
+  /** Enemy trading camps: worth burning when no city is a better target. */
+  enemyCamps: Building[] = [];
   /** The one rival the army marches on, and that rival's cities and soldiers. */
   foe: PlayerId = -1;
   foeCities: Building[] = [];
@@ -152,6 +157,7 @@ class Ctx {
           queued += e.queue.length;
           if (e.kind === 'city') this.cities.push(e);
         } else if (hostile(id, e.owner) && e.kind === 'city') this.enemyCities.push(e);
+        else if (hostile(id, e.owner) && e.kind === 'tradingCamp') this.enemyCamps.push(e);
       } else if (!e.garrisonedIn) {
         if (e.owner === id) {
           if (e.kind === 'citizen') this.citizens.push(e);
@@ -159,6 +165,7 @@ class Ctx {
           else if (e.kind === 'fishingBoat') this.boats.push(e);
           else if (e.kind === 'transport') this.transports.push(e);
           else if (e.kind === 'caravan' || e.kind === 'merchant') this.traders.push(e);
+          else if (e.kind === 'factor') this.factors.push(e);
           else if (isNaval(e.kind)) this.fleet.push(e);
           else if (UNIT_DEFS[e.kind].military) this.military.push(e);
           else this.support.push(e);
@@ -454,12 +461,16 @@ function queueLen(ctx: Ctx, b: Building): number {
 }
 
 function trainAt(ctx: Ctx, b: Building, unit: UnitKind): boolean {
-  const ok = ctx.try({ kind: 'train', building: b.id, unit }, UNIT_DEFS[unit].cost, 1);
+  const ok = ctx.try({ kind: 'train', building: b.id, unit }, unitCost(ctx.me, unit), 1);
   if (ok) ctx.extraQueued.set(b.id, (ctx.extraQueued.get(b.id) ?? 0) + 1);
   return ok;
 }
 
-/** Projected raw rate per resource, counting citizens on their way. */
+/**
+ * Projected raw rate per resource, counting citizens on their way. Camp
+ * income is left out: it is banked outside the limit, so it must not count
+ * toward a resource's cap and take workers off gathering.
+ */
 function projectedRates(ctx: Ctx): Record<ResourceKind, number> {
   const out: Record<ResourceKind, number> = { food: 0, timber: 0, metal: 0, knowledge: 0, oil: 0 };
   for (const b of ctx.buildings) {
@@ -675,6 +686,46 @@ function manageTrade(ctx: Ctx): void {
   if (!home || !farthestPort(world, home)) return;
   const caravans = ctx.traders.filter((u) => u.kind === 'caravan').length;
   if (caravans + queuedOf(ctx, 'caravan') < Math.min(6, 1 + ctx.me.age)) trainAt(ctx, market, 'caravan');
+}
+
+/**
+ * Rare sites: the AI works the free sites it knows of, that its age has
+ * opened, that are not in enemy land and that its citizens can walk to —
+ * one Merchant to each, trained one at a time at a Market.
+ */
+function manageRare(ctx: Ctx): void {
+  const world = ctx.world;
+  const { width } = world.map;
+  const sent = new Set<number>();
+  for (const u of ctx.factors) if (u.order.type === 'deploy') sent.add(u.order.site);
+  const open: number[] = [];
+  world.sites.forEach((s, i) => {
+    if (sent.has(i) || siteCamp(world, i) || ctx.me.age < RARE_GOODS[s.good].age || !siteKnown(world, ctx.id, s)) return;
+    const o = world.owner[(s.ty + 1) * width + s.tx + 1] as number;
+    if (o >= 0 && hostile(ctx.id, o)) return;
+    if (!ctx.reach.has(landRegionAt(world, s.tx + 1, s.ty + 1))) return;
+    open.push(i);
+  });
+  let idle = 0;
+  for (const u of ctx.factors) {
+    if (u.order.type !== 'idle') continue;
+    let best = -1;
+    let bestD = Infinity;
+    for (const i of open) {
+      if (sent.has(i)) continue;
+      const s = world.sites[i] as { tx: number; ty: number };
+      const d = (s.tx + 1 - u.x) ** 2 + (s.ty + 1 - u.y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best >= 0 && ctx.try({ kind: 'deploy', units: [u.id], site: best })) sent.add(best);
+    else idle++;
+  }
+  if (idle > 0 || queuedOf(ctx, 'factor') > 0 || !open.some((i) => !sent.has(i))) return;
+  const market = ctx.buildings.find((b) => b.kind === 'market' && b.progress >= 1 && queueLen(ctx, b) === 0);
+  if (market) trainAt(ctx, market, 'factor');
 }
 
 function queuedOf(ctx: Ctx, kind: UnitKind): number {
@@ -1148,6 +1199,16 @@ function attackTarget(ctx: Ctx, from: { x: number; y: number }): Building | Unit
       best = c;
     }
   }
+  // the foe's trading camps, if one lies handier than any city
+  for (const c of ctx.enemyCamps) {
+    if (c.owner !== ctx.foe) continue;
+    const p = buildingCenter(c);
+    const score = Math.sqrt((p.x - from.x) ** 2 + (p.y - from.y) ** 2) + 12;
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
   return best;
 }
 
@@ -1440,6 +1501,7 @@ export function runAi(world: World, player: PlayerId, issue: Issue): boolean {
   trainCitizens(ctx);
   manageBoats(ctx);
   manageTrade(ctx);
+  manageRare(ctx);
   expand(ctx);
   constructBuildings(ctx);
   trainAgents(ctx);

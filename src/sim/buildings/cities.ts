@@ -2,6 +2,7 @@
  * Cities: automatic tiers (spec §3.3) and, in Phase 8, capture (spec §3.7).
  * Cities cannot be destroyed.
  */
+import { destroyCamp } from '../economy/rare';
 import {
   BUILDERS_LARGE_CITY_KINDS,
   CAPTURE_MIN_UNITS,
@@ -36,7 +37,7 @@ export function distinctKindsInRadius(world: World, city: Building): number {
   const kinds = new Set<BuildingKind>();
   for (const id of world.ids) {
     const b = world.entities.get(id);
-    if (!b || b.type !== 'building' || b.kind === 'city' || b.owner !== city.owner || b.progress < 1) continue;
+    if (!b || b.type !== 'building' || b.kind === 'city' || b.kind === 'tradingCamp' || b.owner !== city.owner || b.progress < 1) continue;
     const c = buildingCenter(b);
     if (inCityRadius(world, city, c.x, c.y)) kinds.add(b.kind);
   }
@@ -100,22 +101,31 @@ export function captureCity(world: World, city: Building, newOwner: PlayerId): v
   city.captureBy = -1;
   city.captureTime = 0;
   city.queue.length = 0;
+  delete city.queuePaid;
   city.trainElapsed = 0;
   city.rallyX = -1;
   city.rallyY = -1;
   let transferred = 0;
+  // trading camps do not change hands: they are lost in the fighting, and their sites freed
+  const burnt: Building[] = [];
   for (const id of world.ids) {
     const b = world.entities.get(id);
     if (!b || b.type !== 'building' || b.kind === 'city' || b.owner !== old) continue;
     const c = buildingCenter(b);
     if ((c.x - cx) ** 2 + (c.y - cy) ** 2 > r * r) continue;
+    if (b.kind === 'tradingCamp') {
+      burnt.push(b);
+      continue;
+    }
     b.owner = newOwner;
     b.queue.length = 0;
+    delete b.queuePaid;
     b.trainElapsed = 0;
     b.rallyX = -1;
     b.rallyY = -1;
     transferred++;
   }
+  for (const b of burnt) destroyCamp(world, b);
   world.bordersDirty = true;
   world.events.push({ kind: 'captured', city: city.id, from: old, to: newOwner });
   world.events.push({ kind: 'notice', player: newOwner, text: `City captured with ${transferred} building${transferred === 1 ? '' : 's'}` });

@@ -59,10 +59,11 @@ export function unitIcon(kind: UnitKind, owner: number, age: number): string {
   });
 }
 
-export function buildingIcon(kind: BuildingKind, owner: number, age: number): string {
-  return render(`b|${kind}|${owner}|${age}`, (ctx) => {
+/** A building's picture; `variant` is a look within the kind (a farm's grain, paddy, poultry or cattle). */
+export function buildingIcon(kind: BuildingKind, owner: number, age: number, variant?: string): string {
+  return render(`b|${kind}|${owner}|${age}|${variant ?? ''}`, (ctx) => {
     const n = BUILDING_DEFS[kind].size;
-    const s = buildingSprite({ kind, owner, age, size: n, tier: kind === 'city' ? 1 : 0, reduced: false });
+    const s = buildingSprite({ kind, owner, age, size: n, tier: kind === 'city' ? 1 : 0, reduced: false, variant });
     const k = (SIZE - 4) / (n * 64 + 20);
     // content spans x −n·32…n·32 and y −(30 + 12n)…n·32 around the anchor
     const top = 30 + 12 * n;

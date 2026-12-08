@@ -6,6 +6,7 @@
  */
 import { AGE_COST, AGE_NAMES, AGE_TECHS_REQUIRED, CATCHUP_ONE_AHEAD, CATCHUP_TWO_AHEAD, TRACKS } from '../config';
 import { canAfford, missing, pay, scaleCost } from '../economy/resources';
+import { ageCostFactor } from '../economy/goods';
 import { LAST_AGE, type Age, type Cost, type TrackKind } from '../types';
 import type { Player, World } from '../world';
 import { applyUnitTiers } from './tracks';
@@ -43,7 +44,8 @@ export function ageAdvanceCost(world: World, player: Player): Cost | null {
   const base = AGE_COST[target];
   if (!base) return null;
   const m = catchUpMultipliers(world, player);
-  return scaleCost(base, (r) => (r === 'knowledge' ? m.knowledge : m.other));
+  const goods = ageCostFactor(player); // Jade, Rare Earths
+  return scaleCost(base, (r) => (r === 'knowledge' ? m.knowledge : m.other) * goods);
 }
 
 export function ageBlocker(world: World, player: Player): string | null {

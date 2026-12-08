@@ -3,14 +3,14 @@
  * The UI and the AI both go through `validateCommand` — the same validator —
  * and `applyCommand` re-validates at the tick that drains the queue.
  */
-import { AGE_NAMES, BUILDING_DEFS, WONDERS, NUKE_LIMIT, NUKE_RANGE, TRAIN_QUEUE_MAX, TRANSPORT_CAPACITY, UNIT_DEFS } from './config';
+import { AGE_NAMES, BUILDING_DEFS, EXPLORE_CELL, RARE_GOODS, WONDERS, NUKE_LIMIT, NUKE_RANGE, TRAIN_QUEUE_MAX, TRANSPORT_CAPACITY, UNIT_DEFS } from './config';
 import { canAfford, missing, pay, refund } from './economy/resources';
-import { buildCost, trains } from './buildings/kinds';
+import { buildCost, trains, unitCost } from './buildings/kinds';
 import { nearestPort, portKind, routeBlocker } from './economy/trade';
 import { checkPlacement } from './buildings/placement';
 import { popLimit, queuedCount } from './buildings/production';
-import type { BuildingKind, EntityId, PlayerId, TilePos, TrackKind, UnitKind, Vec2 } from './types';
-import { buildingCenter, distToBuilding, getBuilding, getUnit, placeBuilding, type Unit, type UnitOrder, type World } from './world';
+import type { BuildingKind, EntityId, PlayerId, RareSite, TilePos, TrackKind, UnitKind, Vec2 } from './types';
+import { buildingCenter, distToBuilding, exploreCells, getBuilding, getUnit, placeBuilding, siteCamp, type Unit, type UnitOrder, type World } from './world';
 import { resetNav } from './units/movement';
 import { assignFormation } from './units/formation';
 import { canFight, canHit, ejectFromGarrison, validTarget } from './units/combat';
@@ -49,6 +49,8 @@ export type Command =
   | { kind: 'sabotage'; units: EntityId[]; target: EntityId }
   /** Spies buy an enemy soldier over to their side, for metal. */
   | { kind: 'bribe'; units: EntityId[]; target: EntityId }
+  /** The Merchant nearest rare site `site` (an index into `world.sites`) goes to set up camp there. */
+  | { kind: 'deploy'; units: EntityId[]; site: number }
   | { kind: 'research'; track: TrackKind }
   | { kind: 'advanceAge' };
 
@@ -73,6 +75,23 @@ function ownUnits(world: World, player: PlayerId, ids: EntityId[]): Unit[] | str
     out.push(u);
   }
   return out;
+}
+
+/**
+ * Whether `player` has found the rare site: any explore cell under its
+ * footprint has been seen, or any of its tiles lies in the player's borders.
+ * The one rule for the commands, the AI, and what the map shows.
+ */
+export function siteKnown(world: World, player: PlayerId, s: RareSite): boolean {
+  const cells = exploreCells(world.map);
+  const explored = world.explored[player];
+  const { width } = world.map;
+  for (let y = s.ty; y < s.ty + 2; y++)
+    for (let x = s.tx; x < s.tx + 2; x++) {
+      if (world.owner[y * width + x] === player) return true;
+      if (explored?.[((y / EXPLORE_CELL) | 0) * cells.w + ((x / EXPLORE_CELL) | 0)]) return true;
+    }
+  return false;
 }
 
 function inMap(world: World, p: Vec2): boolean {
@@ -153,7 +172,8 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       if (b.queue.length >= TRAIN_QUEUE_MAX) return fail('Queue is full');
       if (cmd.unit === 'missile' && missileCount(world, player) >= NUKE_LIMIT) return fail(`You may hold only ${NUKE_LIMIT} missiles at once`);
       if (p.pop + queuedCount(world, player) >= popLimit(world, player)) return fail('Population limit reached — research Military');
-      if (!canAfford(p, def.cost)) return fail(missing(p, def.cost));
+      const cost = unitCost(p, cmd.unit);
+      if (!canAfford(p, cost)) return fail(missing(p, cost));
       return OK;
     }
     case 'cancelTrain': {
@@ -250,6 +270,18 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
         }
         return fail(kind === 'city' ? 'You need a second city to trade with' : 'You need a second dock to trade with');
       }
+      return OK;
+    }
+    case 'deploy': {
+      const us = ownUnits(world, player, cmd.units);
+      if (typeof us === 'string') return fail(us);
+      if (us.some((u) => u.kind !== 'factor')) return fail('Only merchants set up camp');
+      const s = Number.isInteger(cmd.site) ? world.sites[cmd.site] : undefined;
+      if (!s) return fail('No such site');
+      if (!siteKnown(world, player, s)) return fail('You have not found that site');
+      const good = RARE_GOODS[s.good];
+      if (p.age < good.age) return fail(`${good.name} needs the ${AGE_NAMES[good.age]} Age`);
+      if (siteCamp(world, cmd.site)) return fail('That site is already taken');
       return OK;
     }
     case 'explore': {
@@ -395,15 +427,19 @@ export function applyCommand(world: World, player: PlayerId, cmd: Command): Vali
     case 'train': {
       const b = getBuilding(world, cmd.building);
       if (!b) break;
-      pay(p, UNIT_DEFS[cmd.unit].cost);
+      const cost = unitCost(p, cmd.unit);
+      pay(p, cost);
+      // what each queued unit cost, so a cancel refunds what was paid
+      b.queuePaid ??= b.queue.map((k) => UNIT_DEFS[k].cost);
       b.queue.push(cmd.unit);
+      b.queuePaid.push(cost);
       break;
     }
     case 'cancelTrain': {
       const b = getBuilding(world, cmd.building);
       const last = b?.queue.pop();
       if (b && last) {
-        refund(p, UNIT_DEFS[last].cost);
+        refund(p, b.queuePaid?.pop() ?? UNIT_DEFS[last].cost);
         if (b.queue.length === 0) b.trainElapsed = 0;
       }
       break;
@@ -505,6 +541,29 @@ export function applyCommand(world: World, player: PlayerId, cmd: Command): Vali
         // the trader sets out for whichever end is further (no pay for a trip not made)
         if (home) u.order = { type: 'trade', a: home.id, b: to.id, leg: distToBuilding(to, u.x, u.y) < distToBuilding(home, u.x, u.y) ? 1 : 0 };
       });
+      break;
+    }
+    case 'deploy': {
+      const s = world.sites[cmd.site];
+      if (!s) break;
+      // only the nearest goes: a site takes one camp
+      let best: Unit | null = null;
+      let bestD = Infinity;
+      for (const id of cmd.units) {
+        const u = getUnit(world, id);
+        if (!u) continue;
+        const d = (u.x - s.tx - 1) ** 2 + (u.y - s.ty - 1) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = u;
+        }
+      }
+      if (!best) break;
+      orderUnits(world, [best.id], (u) => {
+        u.order = { type: 'deploy', site: cmd.site };
+      });
+      // a site over the water: a transport carries the Merchant, and it sets out again once landed
+      planFerries(world, player, [best], s.tx + 1, s.ty + 1, { type: 'deploy', site: cmd.site });
       break;
     }
     case 'explore':
