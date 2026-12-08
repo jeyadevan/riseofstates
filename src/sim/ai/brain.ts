@@ -80,6 +80,8 @@ export interface AiState {
   /** Campaign battles, attacking: when the army began to gather, and whether it has set off for the city. */
   rallySince?: number;
   marching?: boolean;
+  /** Rescue battles, ambushing: the tick the ambush sprang. */
+  sprungAt?: number;
 }
 
 export type Issue = (cmd: Command) => Validation;
@@ -1373,6 +1375,53 @@ function battleArmy(ctx: Ctx): void {
   if (strays.length) ctx.try({ kind: 'move', units: ids(strays), to: front });
 }
 
+/**
+ * The ambush in a rescue battle. It waits where it stands (fighting only what
+ * comes within its reach) until a convoy unit comes within AMBUSH_SPRING of
+ * any of it, or AMBUSH_WAIT has passed. Then each unit not already on a
+ * convoy unit attacks the one nearest it. With no convoy left on the field,
+ * idle units attack-move to the enemy army.
+ */
+function ambush(ctx: Ctx): void {
+  const world = ctx.world;
+  const b = world.battle;
+  const r = b?.rescue;
+  if (!b || !r) return;
+  const army = ctx.military.filter((u) => !ctx.used.has(u.id));
+  if (army.length === 0) return;
+  const convoy: Unit[] = [];
+  for (const c of r.convoy) {
+    const u = world.entities.get(c.id);
+    if (u && u.type === 'unit' && u.owner === b.defender && u.hp > 0 && !u.garrisonedIn) convoy.push(u);
+  }
+  const st = ctx.state;
+  if (st.sprungAt === undefined) {
+    const close = convoy.some((c) => army.some((u) => Math.hypot(u.x - c.x, u.y - c.y) <= AMBUSH_SPRING));
+    if (!close && world.tick * DT < AMBUSH_WAIT) return;
+    st.sprungAt = world.tick;
+  }
+  if (convoy.length === 0) {
+    if (ctx.enemyMilitary.length === 0) return;
+    const idle = army.filter((u) => u.order.type === 'idle');
+    if (idle.length) ctx.try({ kind: 'attackMove', units: idle.map((u) => u.id), to: centroid(ctx.enemyMilitary) });
+    return;
+  }
+  const hunted = new Set(convoy.map((u) => u.id));
+  // one attack per target, by everyone it is nearest to (in the order they come)
+  const after = new Map<EntityId, EntityId[]>();
+  for (const u of army) {
+    if (u.order.type === 'attack' && hunted.has(u.order.target)) continue;
+    let best = convoy[0]!;
+    for (const c of convoy) if (Math.hypot(c.x - u.x, c.y - u.y) < Math.hypot(best.x - u.x, best.y - u.y)) best = c;
+    after.set(best.id, [...(after.get(best.id) ?? []), u.id]);
+  }
+  for (const [target, units] of after) ctx.try({ kind: 'attack', units, target });
+}
+
+/** Rescue battles: how close (tiles) a convoy unit must come to the ambush for it to spring. */
+export const AMBUSH_SPRING = 24;
+/** Rescue battles: the longest the ambush waits before it springs (s). */
+export const AMBUSH_WAIT = 60;
 /** Farther than this (tiles) from where it is bound, an army led by a general goes on a forced march. */
 const MARCH_FAR = 20;
 /** Campaign battles: how far from its city a defender's army stays (tiles). */
@@ -1566,6 +1615,11 @@ export function runAi(world: World, player: PlayerId, issue: Issue): boolean {
   if (world.tick < st.next) return false;
   st.next = world.tick + aiInterval(p.ai);
   const ctx = new Ctx(world, player, issue, st);
+  // a rescue: the ambush has no buildings and no economy, only its army
+  if (world.battle?.rescue) {
+    if (player === world.battle.attacker) ambush(ctx);
+    return true;
+  }
   if (ctx.cities.length === 0 && ctx.citizens.length === 0) return true;
   // Priority order: earlier steps spend (or reserve) first.
   manageWorkers(ctx);

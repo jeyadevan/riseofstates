@@ -74,6 +74,22 @@ export function battleSetup(over: Partial<BattleSetup> = {}): WorldSetup {
   };
 }
 
+/** A rescue battle (the convoy's side is player 0, the ambush player 1), with any part overridden. */
+export function rescueSetup(over: Partial<BattleSetup> = {}): WorldSetup {
+  return battleSetup({
+    goal: 'rescue',
+    attacker: 1,
+    limit: 1200,
+    ground: 'inland',
+    sides: [
+      { age: 2, army: { light: 4 } },
+      { age: 2, army: { light: 5, ranged: 3 } },
+    ],
+    rescue: { cargo: 'supplies', wagons: 6, generals: 0, troops: {}, need: 4 },
+    ...over,
+  });
+}
+
 /**
  * A campaign with a battle waiting between the player (power 0) and an AI
  * neighbour: the player attacking from `p` into `q`, or the AI attacking

@@ -27,7 +27,10 @@ export function BattleClock({ b }: { b: HudBattle | null }) {
   return (
     <div className={`countdown${b.youAttack ? ' theirs' : ' ours'}`} role="status">
       <span className="countdown-clock">{clock(b.timeLeft)}</span>
-      <span className="countdown-text">{b.goal}</span>
+      <span className="countdown-text">
+        {b.goal}
+        {b.progress && <span className="countdown-progress">{b.progress}</span>}
+      </span>
     </div>
   );
 }
@@ -46,6 +49,14 @@ function battleEnd(v: HudVictory): string {
       return v.youWon ? 'The attacking army is beaten.' : 'Your army is beaten.';
     case 'retreat':
       return v.youWon ? 'The enemy has retreated.' : 'You retreated. It counts as a loss.';
+    // a rescue, read from the convoy's side
+    case 'rescued':
+      return `The convoy reached ${p}.`;
+    case 'ambushed':
+      if (v.youWon) return 'The convoy is destroyed.';
+      return v.rescue === 'troops' ? 'The general has fallen.' : `Too few wagons are left to reach ${p}.`;
+    case 'late':
+      return v.youWon ? 'The convoy never arrived.' : `The convoy did not reach ${p} in time.`;
     default:
       return '';
   }

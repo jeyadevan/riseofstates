@@ -283,7 +283,10 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
           </div>
           <p className="prompt-odds">Your chance by auto-resolve: {Math.round(100 * yours)}%</p>
           <div className="prompt-actions">
-            <button className="primary" onClick={onAuto} autoFocus>
+            <button className="primary" onClick={onFight} autoFocus>
+              Fight
+            </button>
+            <button className="cmd" onClick={onAuto}>
               Auto-resolve
             </button>
           </div>

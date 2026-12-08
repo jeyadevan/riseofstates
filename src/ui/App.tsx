@@ -20,9 +20,9 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(() => {
     // Dev scenarios (?demo=…) skip the start screen; they script the rival, so it has no AI.
     const params = new URLSearchParams(window.location.search);
-    // ?battle=<seed> (and &defend): a campaign battle on its own
+    // ?battle=<seed> (and &defend, or &rescue / &rescue=troops): a campaign battle on its own
     const battle = params.get('battle');
-    if (battle !== null) return { kind: 'game', start: devBattle(Number(battle) || 1, params.has('defend')), demo: null, id: 0 };
+    if (battle !== null) return { kind: 'game', start: devBattle(Number(battle) || 1, params.has('defend'), params.get('rescue') === 'troops' ? 'troops' : params.has('rescue') ? 'supplies' : undefined), demo: null, id: 0 };
     // ?campaign=<seed>: a new World Campaign at once
     const campaign = params.get('campaign');
     if (campaign !== null) {

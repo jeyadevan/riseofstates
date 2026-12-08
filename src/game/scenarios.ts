@@ -12,7 +12,9 @@ import { T_GRASS, T_OIL } from '../sim/map/tiles';
 import type { WorldSetup } from '../sim/world';
 import { battleSetup } from '../campaign/fought';
 import { newCampaign } from '../campaign/generate';
-import type { PendingBattle } from '../campaign/types';
+import { trimArmy } from '../campaign/army';
+import { AMBUSH_SHARE, CONVOY_TROOPS, CONVOY_WAGONS } from '../campaign/config';
+import { CAMPAIGN_UNITS, type Army, type PendingBattle } from '../campaign/types';
 
 /** `town0` … `town7` show every building and unit of one age. */
 export type DemoName = 'attrition' | 'capture' | 'battle' | 'air' | 'nuke' | `town${number}` | `naval${number}` | `march${number}` | `fish${number}` | `ferry${number}` | `trade${number}` | 'wonders' | 'horde' | 'crossing';
@@ -445,7 +447,7 @@ export function applyDemo(world: World, name: string): { x: number; y: number } 
  * lowest-id foreign neighbour with its whole garrison, or that neighbour's
  * owner attacks it.
  */
-export function devBattle(seed: number, defend: boolean): WorldSetup {
+export function devBattle(seed: number, defend: boolean, rescue?: 'supplies' | 'troops'): WorldSetup {
   const c = newCampaign({ seed, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
   for (const p of c.provinces) {
     if (p.owner !== 0) continue;
@@ -454,6 +456,20 @@ export function devBattle(seed: number, defend: boolean): WorldSetup {
       .map((j) => c.provinces[j]!)
       .find((r) => r.owner !== 0);
     if (!q) continue;
+    if (rescue) {
+      // an ally's convoy to p, ambushed by q's owner with part of q's garrison, escorted by part of p's
+      const ally = c.powers.find((w) => w.alive && w.ai !== null && w.id !== q.owner)!.id;
+      const army: Army = {};
+      for (const k of CAMPAIGN_UNITS) if ((q.garrison[k] ?? 0) > 0) army[k] = Math.ceil((q.garrison[k] ?? 0) * AMBUSH_SHARE);
+      const cargo = {
+        ally,
+        help: rescue,
+        wagons: rescue === 'supplies' ? CONVOY_WAGONS : 0,
+        troops: rescue === 'troops' ? { light: CONVOY_TROOPS, general: 1 } : {},
+        escort: trimArmy(p.garrison, 6),
+      };
+      return battleSetup(c, { from: q.id, to: p.id, attacker: q.owner, defender: 0, army, kind: 'rescue', rescue: cargo });
+    }
     const b: PendingBattle = defend
       ? { from: q.id, to: p.id, attacker: q.owner, defender: 0, army: { ...q.garrison }, kind: 'defence' }
       : { from: p.id, to: q.id, attacker: 0, defender: q.owner, army: { ...p.garrison }, kind: 'conquest' };

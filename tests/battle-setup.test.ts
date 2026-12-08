@@ -104,6 +104,23 @@ describe('battle set-up', () => {
     expect(popLimit(w, 0)).toBe(POP_BASE + POP_PER_MILITARY * 0 + 63);
   });
 
+  it('a side may bring generals and supply wagons, in any age; wagons are no veterans; supplied stock is half again', () => {
+    const w = createWorld(battleSetup({ sides: [{ age: 0, army: { light: 4 }, generals: 1, wagons: 3, supplied: true }, { age: 0, army: { light: 4 } }] }));
+    const mine = units(w, 0);
+    expect(mine.filter((u) => u.kind === 'general')).toHaveLength(1);
+    expect(mine.filter((u) => u.kind === 'supply')).toHaveLength(3);
+    expect(
+      w
+        .battle!.veterans.filter((v) => v.owner === 0)
+        .map((v) => v.kind)
+        .sort(),
+    ).toEqual(['general', 'light', 'light', 'light', 'light']);
+    const stock = battleStock(0);
+    expect(w.players[0]!.stored.food).toBe(Math.floor(stock.food * 1.5));
+    expect(w.players[1]!.stored.food).toBe(stock.food);
+    expect(w.battle!.extraPop[0]).toBeGreaterThanOrEqual(8);
+  });
+
   it('a battle world saves and loads with its battle state', () => {
     const s = new Session(battleSetup());
     s.run(100);
