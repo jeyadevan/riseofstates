@@ -611,11 +611,15 @@ export interface HudVictory {
   place: string;
   /** In a campaign battle: you are the attacker. */
   youAttack: boolean;
+  /** A rescue battle's convoy (null in any other match). */
+  rescue: 'supplies' | 'troops' | null;
 }
 
 export interface HudBattle {
-  /** "Take Ostrava within 40:00" for the attacker, "Hold Ostrava for 40:00" for the defender. */
+  /** "Take Ostrava within 40:00" for the attacker, "Hold Ostrava for 40:00" for the defender; a rescue's convoy to bring in. */
   goal: string;
+  /** A rescue: how far the convoy has got ("2 of 4 wagons in"); null in other battles. */
+  progress: string | null;
   timeLeft: number;
   youAttack: boolean;
   over: boolean;
@@ -631,8 +635,23 @@ export function hudBattle(world: World, local: number): HudBattle | null {
   const b = world.battle;
   if (!b) return null;
   const youAttack = b.attacker === local;
+  const clock = battleClock(b.limit);
+  const r = b.rescue;
+  let goal = youAttack ? `Take ${b.place} within ${clock}` : `Hold ${b.place} for ${clock}`;
+  let progress: string | null = null;
+  if (r) {
+    if (youAttack) goal = `Stop the convoy to ${b.place} within ${clock}`;
+    else goal = r.cargo === 'supplies' ? `Bring ${r.need} of ${r.wagons} wagons to ${b.place} within ${clock}` : `Bring the general to ${b.place} within ${clock}`;
+    progress =
+      r.cargo === 'supplies'
+        ? `${r.arrived.filter((a) => a.kind === 'supply').length} of ${r.need} wagons in`
+        : r.arrived.some((a) => a.kind === 'general')
+          ? `The general is in ${b.place}`
+          : 'The general is on the road';
+  }
   return {
-    goal: youAttack ? `Take ${b.place} within ${battleClock(b.limit)}` : `Hold ${b.place} for ${battleClock(b.limit)}`,
+    goal,
+    progress,
     timeLeft: Math.max(0, b.limit - world.tick * DT),
     youAttack,
     over: world.victory.winner >= 0,
@@ -656,5 +675,6 @@ export function hudVictory(world: World, local: number): HudVictory {
     timeLeft: territorialTimeLeft(world),
     place: world.battle?.place ?? '',
     youAttack: world.battle?.attacker === local,
+    rescue: world.battle?.rescue?.cargo ?? null,
   };
 }

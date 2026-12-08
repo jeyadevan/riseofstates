@@ -157,12 +157,11 @@ describe('alliances and rescues on screen', () => {
     expect(out).toContain(c.powers[ally]!.name);
   });
 
-  it('the rescue prompt states the goal and offers only auto-resolve', () => {
+  it('the rescue prompt states the goal and offers Fight and auto-resolve', () => {
     const { c, p } = ambushed();
     const out = html(createElement(BattlePrompt, { c, battle: c.pending!, odds: odds(c, c.pending!), onFight: none, onAuto: none }));
     const name = c.provinces[p]!.name;
-    for (const t of [`Ambush near ${name}`, `Bring 4 of 6 wagons to ${name} within 20:00.`, 'Ambushing', 'Escorting', 'Auto-resolve']) expect(out).toContain(t);
-    expect(out).not.toContain('>Fight<');
+    for (const t of [`Ambush near ${name}`, `Bring 4 of 6 wagons to ${name} within 20:00.`, 'Ambushing', 'Escorting', '>Fight<', 'Auto-resolve']) expect(out).toContain(t);
   });
 
   it('the rescue result shows the stores', () => {

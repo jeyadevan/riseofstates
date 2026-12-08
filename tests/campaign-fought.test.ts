@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { applyBattleResult } from '../src/campaign/battle';
 import { battleResult, battleSetup } from '../src/campaign/fought';
 import { newCampaign } from '../src/campaign/generate';
+import { convoyArrives } from '../src/campaign/convoy';
+import { settleBattle } from '../src/campaign/flow';
 import { applyCampaignCommand } from '../src/campaign/rules';
-import type { Campaign, PendingBattle, Province } from '../src/campaign/types';
+import type { Army, Campaign, PendingBattle, Province } from '../src/campaign/types';
+import { allyCampaign, pendingCampaign } from './helpers';
 import { captureCity } from '../src/sim/buildings/cities';
 import { UNIT_DEFS } from '../src/sim/config';
 import { Session } from '../src/sim/session';
-import { getBuilding, placeBuilding, removeEntity, spawnUnit, type Building, type Unit } from '../src/sim/world';
+import { buildingCenter, getBuilding, placeBuilding, removeEntity, spawnUnit, type Building, type Unit } from '../src/sim/world';
 
 /** A campaign with the player's attack waiting: 10 light and 5 ranged against 8 light and 4 ranged (2 forts). */
 function waiting(): { c: Campaign; b: PendingBattle; p: Province; q: Province } {
@@ -143,6 +146,27 @@ describe('fought battles', () => {
     expect(w.q.garrison).toEqual({});
   });
 
+  it('a general fights in the battle and only comes back if he survives', () => {
+    const { c } = pendingCampaign('attack');
+    c.pending!.army.general = 1;
+    const setup = battleSetup(c, c.pending!);
+    expect(setup.battle!.sides[0]).toMatchObject({ generals: 1 });
+    expect('general' in setup.battle!.sides[0]!.army).toBe(false);
+    const s = new Session(setup);
+    const general = [...s.world.entities.values()].find((e) => e.type === 'unit' && e.owner === 0 && e.kind === 'general')!;
+    expect(general).toBeDefined();
+    removeEntity(s.world, general.id); // killed
+    s.world.victory.winner = 1;
+    s.world.victory.reason = 'held';
+    expect(battleResult(c, c.pending!, s.world).attackerSurvivors.general).toBeUndefined();
+  });
+
+  it('an attack with stores brings that many supply wagons and half again the stockpiles', () => {
+    const { c } = pendingCampaign('attack');
+    c.pending!.stores = 6;
+    expect(battleSetup(c, c.pending!).battle!.sides[0]).toMatchObject({ wagons: 6, supplied: true });
+  });
+
   it('applyBattleResult refuses a battle that is not waiting, and clamps what it is given', () => {
     const { c, b, q } = waiting();
     expect(() => applyBattleResult(c, { ...b, army: { light: 1 } }, { winner: 'attacker', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0 })).toThrow(
@@ -151,5 +175,73 @@ describe('fought battles', () => {
     applyBattleResult(c, b, { winner: 'attacker', attackerSurvivors: { light: 99, siege: 4 }, defenderSurvivors: {}, fortsLeft: 9 });
     expect(q.garrison).toEqual({ light: 10 });
     expect(q.forts).toBe(3);
+  });
+});
+
+/** An ally's convoy ambushed at the player's border province `p`, waiting to be fought. */
+function waitingRescue(help: 'supplies' | 'troops', escort: Army) {
+  const { c, p, ally } = allyCampaign();
+  for (const q of c.provinces) if (q.owner === ally) q.garrison = { light: 2 };
+  c.provinces[c.powers[ally]!.capital]!.garrison = { light: 30 };
+  const q = c.provinces[p]!;
+  q.garrison = { light: 10, ranged: 6, general: 1 };
+  expect(applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help, escort })).toEqual({ ok: true });
+  for (const j of [...q.land, ...q.sea]) {
+    const r = c.provinces[j]!;
+    if (r.owner !== 0 && !c.allies.includes(r.owner)) r.garrison = { light: 10 };
+  }
+  c.round = c.convoy!.arrives;
+  convoyArrives(c);
+  expect(c.pending?.kind).toBe('rescue');
+  return { c, q, b: c.pending! };
+}
+
+describe('fought rescues', () => {
+  it('a rescue is set up from the campaign: escort and convoy for the player, the ambush for the AI', () => {
+    const { c, q, b } = waitingRescue('supplies', { light: 4 });
+    const setup = battleSetup(c, b);
+    expect(setup.players[0]!.ai ?? null).toBeNull();
+    expect(setup.players[1]!.ai).toBeTruthy();
+    expect(setup.battle).toMatchObject({
+      goal: 'rescue',
+      attacker: 1,
+      place: q.name,
+      limit: 1200,
+      forts: 0,
+      good: null,
+      rescue: { cargo: 'supplies', wagons: 6, generals: 0, need: 4 },
+    });
+    expect(setup.battle!.sides[0]!.army).toEqual({ light: 4 });
+    expect(setup.battle!.sides[1]!.army).toEqual(b.army);
+    const s = new Session(setup);
+    expect(s.world.battle!.rescue!.convoy).toHaveLength(6);
+  });
+
+  it("a fought rescue's result: arrivals, escort survivors and the player's own general", () => {
+    const { c, q, b } = waitingRescue('troops', { light: 4, general: 1 });
+    expect(b.rescue!.troops.general).toBe(1);
+    const setup = battleSetup(c, b);
+    expect(setup.battle!.sides[0]).toMatchObject({ army: { light: 4 }, generals: 1 });
+    const s = new Session(setup);
+    const r = s.world.battle!.rescue!;
+    const cc = buildingCenter(getBuilding(s.world, s.world.battle!.city)!);
+    const coming = r.convoy.filter((v) => v.kind === 'general').concat(r.convoy.filter((v) => v.kind === 'light').slice(0, 2));
+    for (const v of coming) {
+      const u = s.world.entities.get(v.id) as Unit;
+      u.x = cc.x + 3;
+      u.y = cc.y;
+    }
+    s.run(1);
+    expect(s.world.victory).toMatchObject({ winner: 0, reason: 'rescued' });
+    const result = battleResult(c, b, s.world);
+    expect(result.winner).toBe('defender');
+    expect(result.arrived).toEqual({ wagons: 0, troops: { general: 1, light: 6 } }); // the soldiers still on the road come in with him
+    expect(result.defenderSurvivors).toEqual({ light: 4, general: 1 });
+    expect(result.attackerSurvivors).toEqual(b.army);
+    const before = { ...q.garrison };
+    settleBattle(c, result, true);
+    expect(c.pending).toBeNull();
+    expect(q.garrison.light).toBe((before.light ?? 0) + 4 + 6);
+    expect(q.garrison.general).toBe((before.general ?? 0) + 1 + 1);
   });
 });

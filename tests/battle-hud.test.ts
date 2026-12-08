@@ -13,7 +13,7 @@ import { battleSetup } from './helpers';
 describe('the battle HUD', () => {
   it('the battle clock shows the goal and the time left', () => {
     const s = new Session(battleSetup());
-    expect(hudBattle(s.world, 0)).toEqual({ goal: 'Take Ostrava within 40:00', timeLeft: 2400, youAttack: true, over: false });
+    expect(hudBattle(s.world, 0)).toEqual({ goal: 'Take Ostrava within 40:00', progress: null, timeLeft: 2400, youAttack: true, over: false });
     expect(hudBattle(s.world, 1)?.goal).toBe('Hold Ostrava for 40:00');
     s.run(1200);
     expect(hudBattle(s.world, 0)?.timeLeft).toBe(2340);

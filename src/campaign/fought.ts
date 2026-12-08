@@ -5,24 +5,32 @@
  * the finished match becomes a `BattleResult` for `applyBattleResult`.
  * The human's side is always the match's player 0.
  *
- * Generals sit fought battles out for now: they are left off the field and
- * come back with their side's survivors, wherever those go.
+ * Generals fight beside their army and come back only if they survive; an
+ * attack carrying stores brings them as supply wagons, with richer stockpiles.
+ * A rescue is the player's escort and the ally's convoy against the ambush.
  */
-import { BATTLE_LIMIT } from '../sim/battle';
+import { BATTLE_LIMIT, type BattleArmy, type BattleSide } from '../sim/battle';
 import { borderRadius } from '../sim/territory/borders';
 import { buildingCenter, type World, type WorldSetup } from '../sim/world';
-import { MAX_FORTS } from './config';
+import { MAX_FORTS, RESCUE_SHARE } from './config';
 import { type Army, type BattleResult, type Campaign, type PendingBattle } from './types';
 
-/** The army without its generals (who are not placed on a battlefield yet). */
-function onField(army: Army): Army {
-  const out: Army = { ...army };
-  delete out.general;
-  return out;
+/** A campaign army without its generals. */
+function soldiersOf(army: Army): BattleArmy {
+  const soldiers: Army = { ...army };
+  delete soldiers.general;
+  return soldiers;
+}
+
+/** A side from a campaign army: its soldiers, and its generals beside them. */
+function sideOf(age: BattleSide['age'], army: Army): BattleSide {
+  const side: BattleSide = { age, army: soldiersOf(army) };
+  if ((army.general ?? 0) > 0) side.generals = army.general;
+  return side;
 }
 
 export function battleSetup(c: Campaign, b: PendingBattle): WorldSetup {
-  if (b.kind === 'rescue') throw new Error('A rescue is not fought yet');
+  if (b.kind === 'rescue') return rescueSetup(c, b);
   const goal = b.kind;
   const att = c.powers[b.attacker];
   const def = c.powers[b.defender];
@@ -32,8 +40,12 @@ export function battleSetup(c: Campaign, b: PendingBattle): WorldSetup {
   if (!human) throw new Error('Only a battle with the player can be fought');
   const ai = human === att ? def : att;
   const attacker = human === att ? 0 : 1;
-  const attackSide = { age: att.age, army: onField(b.army) };
-  const defenceSide = { age: def.age, army: onField(to.garrison) };
+  const attackSide = sideOf(att.age, b.army);
+  if ((b.stores ?? 0) > 0) {
+    attackSide.wagons = b.stores;
+    attackSide.supplied = true;
+  }
+  const defenceSide = sideOf(def.age, to.garrison);
   return {
     seed: to.seed,
     players: [
@@ -50,6 +62,41 @@ export function battleSetup(c: Campaign, b: PendingBattle): WorldSetup {
       forts: to.forts,
       good: to.good,
       sides: attacker === 0 ? [attackSide, defenceSide] : [defenceSide, attackSide],
+    },
+  };
+}
+
+/** A rescue: the player (the defender, player 0) escorts the ally's convoy; the ambusher (player 1) attacks it. */
+function rescueSetup(c: Campaign, b: PendingBattle): WorldSetup {
+  const cargo = b.rescue;
+  const att = c.powers[b.attacker];
+  const def = c.powers[b.defender];
+  const to = c.provinces[b.to];
+  if (!cargo || !att || !def || !to) throw new Error('No such battle');
+  if (def.ai !== null || att.ai === null) throw new Error('Only a rescue of the player can be fought');
+  return {
+    seed: to.seed,
+    players: [
+      { name: def.name, nation: def.nation },
+      { name: att.name, nation: att.nation, ai: att.ai },
+    ],
+    battle: {
+      goal: 'rescue',
+      attacker: 1,
+      place: to.name,
+      limit: BATTLE_LIMIT.rescue,
+      ground: to.coastal ? 'coastal' : 'inland',
+      level: to.level,
+      forts: 0,
+      good: null,
+      sides: [sideOf(def.age, cargo.escort), sideOf(att.age, b.army)],
+      rescue: {
+        cargo: cargo.help,
+        wagons: cargo.wagons,
+        generals: cargo.troops.general ?? 0,
+        troops: soldiersOf(cargo.troops),
+        need: cargo.help === 'supplies' ? Math.ceil(RESCUE_SHARE * cargo.wagons) : 1,
+      },
     },
   };
 }
@@ -82,14 +129,23 @@ export function battleResult(c: Campaign, b: PendingBattle, world: World): Battl
       if (Math.hypot(f.x - c.x, f.y - c.y) <= reach) forts++;
     }
   }
-  // generals sat the battle out: they come back with their side
-  const withGenerals = (army: Army, from: Army): Army => ((from.general ?? 0) > 0 ? { ...army, general: from.general } : army);
   const r: BattleResult = {
     winner: world.victory.winner === battle.attacker ? 'attacker' : 'defender',
-    attackerSurvivors: withGenerals(survivors(battle.attacker), b.army),
-    defenderSurvivors: withGenerals(survivors(battle.defender), c.provinces[b.to]?.garrison ?? {}),
+    attackerSurvivors: survivors(battle.attacker),
+    defenderSurvivors: survivors(battle.defender),
     fortsLeft: Math.min(MAX_FORTS, forts),
   };
+  if (battle.rescue) {
+    // a rescue has no forts on its field: the province keeps its own; what entered the city arrived
+    r.fortsLeft = c.provinces[b.to]?.forts ?? 0;
+    const troops: Army = {};
+    let wagons = 0;
+    for (const a of battle.rescue.arrived) {
+      if (a.kind === 'supply') wagons++;
+      else troops[a.kind] = (troops[a.kind] ?? 0) + 1;
+    }
+    r.arrived = { wagons, troops };
+  }
   if (battle.retreated === battle.defender) r.retreat = 'defender';
   return r;
 }

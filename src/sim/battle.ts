@@ -13,15 +13,26 @@ import { T_GRASS, T_WATER, terrainPassable } from './map/tiles';
 import { Borders } from './territory/borders';
 import { trainTier } from './units/kinds';
 import { MILITARY_ROLES, type Age, type BuildingKind, type EntityId, type MilitaryRole, type PlayerId, type RareGood, type ResourceKind } from './types';
-import { buildingCenter, placeBuilding, spawnUnit, type Building, type World } from './world';
+import { buildingCenter, landRegionAt, placeBuilding, removeEntity, spawnUnit, type Building, type World } from './world';
 
-export type BattleGoal = 'conquest' | 'defence';
+export type BattleGoal = 'conquest' | 'defence' | 'rescue';
 export type BattleArmy = Partial<Record<MilitaryRole, number>>;
 
 export interface BattleSide {
   age: Age;
   army: BattleArmy;
+  /** Generals standing with the army: veterans, placed whatever the age. */
+  generals?: number;
+  /** Supply wagons standing with the army: placed whatever the age, never veterans. */
+  wagons?: number;
+  /** An attack carrying stores: the stockpiles are half again (rounded down). */
+  supplied?: boolean;
 }
+
+/** A unit that can go back to the campaign. */
+export type VeteranKind = MilitaryRole | 'general';
+/** A unit a side brings onto the field. */
+export type CargoKind = MilitaryRole | 'general' | 'supply';
 
 export interface BattleSetup {
   goal: BattleGoal;
@@ -36,8 +47,32 @@ export interface BattleSetup {
   /** 0..3 fort buildings for the defender. */
   forts: number;
   good: RareGood | null;
-  /** Indexed by player id. */
+  /** Indexed by player id. In a rescue the escort is the defender's side and the ambush the attacker's army. */
   sides: [BattleSide, BattleSide];
+  /** A rescue's convoy, which belongs to the defender (the ally's units, under the player's command). */
+  rescue?: RescueSetup;
+}
+
+export interface RescueSetup {
+  cargo: 'supplies' | 'troops';
+  /** Supply wagons (a supply convoy). */
+  wagons: number;
+  /** The ally's generals (a troop convoy). */
+  generals: number;
+  /** The ally's soldiers (a troop convoy). */
+  troops: BattleArmy;
+  /** Wagons that must arrive to win a supply convoy. */
+  need: number;
+}
+
+export interface RescueState {
+  cargo: 'supplies' | 'troops';
+  need: number;
+  wagons: number;
+  /** The convoy's units still on the field, ascending id. */
+  convoy: { id: EntityId; kind: CargoKind }[];
+  /** The convoy's units that entered the city, in the order they did. */
+  arrived: { id: EntityId; kind: CargoKind }[];
 }
 
 export interface BattleState {
@@ -48,17 +83,25 @@ export interface BattleState {
   limit: number;
   /** The defender's city. */
   city: EntityId;
-  /** The attacker's camp city. */
+  /** The attacker's camp city (-1 in a rescue: the ambush has none). */
   camp: EntityId;
   /** The starting armies, ascending id: only these can go back to the campaign. */
-  veterans: { id: EntityId; owner: PlayerId; kind: MilitaryRole }[];
+  veterans: { id: EntityId; owner: PlayerId; kind: VeteranKind }[];
   /** Added to each player's population limit, so the whole starting army fits. */
   extraPop: [number, number];
   /** The player who retreated, or -1. */
   retreated: PlayerId;
+  /** A rescue's convoy: what is on the road and what has arrived. */
+  rescue?: RescueState;
 }
 
-export const BATTLE_LIMIT: Record<BattleGoal, number> = { conquest: 2400, defence: 1800 };
+export const BATTLE_LIMIT: Record<BattleGoal, number> = { conquest: 2400, defence: 1800, rescue: 1200 };
+/** How far from the city the convoy starts (tiles). */
+export const RESCUE_ROUTE = 80;
+/** A convoy unit this close to the city's centre has arrived (tiles). */
+export const ARRIVE_RADIUS = 6;
+/** How far beside the route the ambush groups wait (tiles). */
+const AMBUSH_SIDE = 12;
 
 /** The economy a defending province stands up with, by level. */
 const ECONOMY: Record<1 | 2 | 3, { farms: number; citizens: number; extra: BuildingKind[] }> = {
@@ -86,8 +129,8 @@ export function landlocked(map: GeneratedMap): void {
   for (let i = 0; i < map.terrain.length; i++) if (map.terrain[i] === T_WATER) map.terrain[i] = T_GRASS;
 }
 
-/** Free tiles to stand on, nearest (x, y) first (ties by tile index), at least `minR` from it. */
-function standingTiles(world: World, x: number, y: number, n: number, minR = 0): { x: number; y: number }[] {
+/** Free tiles to stand on, nearest (x, y) first (ties by tile index), at least `minR` from it, on land `region` when not 0. */
+function standingTiles(world: World, x: number, y: number, n: number, minR = 0, region = 0): { x: number; y: number }[] {
   const { width, height } = world.map;
   const out: { i: number; d: number }[] = [];
   for (let r = 16; out.length < n && r <= 64; r *= 2) {
@@ -95,7 +138,7 @@ function standingTiles(world: World, x: number, y: number, n: number, minR = 0):
     for (let ty = Math.max(0, Math.floor(y - r)); ty <= Math.min(height - 1, Math.floor(y + r)); ty++)
       for (let tx = Math.max(0, Math.floor(x - r)); tx <= Math.min(width - 1, Math.floor(x + r)); tx++) {
         const i = ty * width + tx;
-        if (!world.passable[i] || world.buildingAt[i]) continue;
+        if (!world.passable[i] || world.buildingAt[i] || (region && world.landRegion[i] !== region)) continue;
         const d = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
         if (d < minR * minR) continue;
         out.push({ i, d });
@@ -143,16 +186,28 @@ function setToWork(world: World, owner: PlayerId, city: Building, count: number,
   return spots.length;
 }
 
-/** Stands an army on the tiles nearest (x, y), at least `minR` from it; returns the veterans. */
-function standArmy(world: World, owner: PlayerId, army: BattleArmy, x: number, y: number, minR: number): BattleState['veterans'] {
+type Placed = { id: EntityId; owner: PlayerId; kind: CargoKind };
+
+/**
+ * Stands an army on the tiles nearest (x, y), at least `minR` from it: the
+ * soldiers, then `generals` generals, then `wagons` supply wagons, whatever
+ * the owner's age. Returns every unit placed.
+ */
+function standArmy(world: World, owner: PlayerId, army: BattleArmy, x: number, y: number, minR: number, generals = 0, wagons = 0, region = 0): Placed[] {
   const p = world.players[owner]!;
-  const kinds = MILITARY_ROLES.flatMap((k) => Array.from({ length: Math.max(0, Math.floor(army[k] ?? 0)) }, () => k));
-  const spots = standingTiles(world, x, y, kinds.length, minR);
+  const many = <K extends CargoKind>(k: K, n: number): K[] => Array.from({ length: Math.max(0, Math.floor(n)) }, () => k);
+  const kinds: CargoKind[] = [...MILITARY_ROLES.flatMap((k) => many(k, army[k] ?? 0)), ...many('general', generals), ...many('supply', wagons)];
+  const spots = standingTiles(world, x, y, kinds.length, minR, region);
   return spots.map((s, k) => {
-    const kind = kinds[k] as MilitaryRole;
+    const kind = kinds[k]!;
     const u = spawnUnit(world, owner, kind, s.x, s.y, trainTier(p, kind));
     return { id: u.id, owner, kind };
   });
+}
+
+/** The units placed that can go back to the campaign: all but the wagons. */
+function veteransOf(placed: Placed[]): BattleState['veterans'] {
+  return placed.flatMap((v) => (v.kind === 'supply' ? [] : [{ id: v.id, owner: v.owner, kind: v.kind }]));
 }
 
 /** Builds the battle on a fresh world shell (players made, map laid, nothing placed yet). */
@@ -163,8 +218,12 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
     const side = b.sides[i as 0 | 1];
     p.age = side.age;
     for (const t of TRACKS) p.research[t] = side.age;
-    p.stored = battleStock(side.age);
+    // a rescue has no stockpiles: nothing to train or build with, so it stays short
+    const stock = b.goal === 'rescue' ? { food: 0, timber: 0, metal: 0, knowledge: 0, oil: 0 } : battleStock(side.age);
+    if (side.supplied) for (const r of Object.keys(stock) as ResourceKind[]) stock[r] = Math.floor(stock[r] * 1.5);
+    p.stored = stock;
   });
+  if (b.goal === 'rescue') return createRescue(world, gen, b);
   const sa = gen.starts[att]!;
   const sd = gen.starts[def]!;
   const city = placeBuilding(world, def, 'city', sd.tx - 1, sd.ty - 1, true);
@@ -223,11 +282,14 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
   extraPop[def] += setToWork(world, def, city, eco.citizens, work);
   extraPop[att] += setToWork(world, att, camp, CAMP_CITIZENS, []);
   // the garrison round its city; the attacking army in front of its camp, facing the city
-  const veterans = [
-    ...standArmy(world, def, b.sides[def].army, cc.x + dx * 3, cc.y + dy * 3, 2),
-    ...standArmy(world, att, b.sides[att].army, ac.x - dx * 6, ac.y - dy * 6, 0),
-  ].sort((p, q) => p.id - q.id);
-  for (const v of veterans) extraPop[v.owner]++;
+  const held = b.sides[def];
+  const coming = b.sides[att];
+  const placed = [
+    ...standArmy(world, def, held.army, cc.x + dx * 3, cc.y + dy * 3, 2, held.generals, held.wagons),
+    ...standArmy(world, att, coming.army, ac.x - dx * 6, ac.y - dy * 6, 0, coming.generals, coming.wagons),
+  ];
+  for (const v of placed) extraPop[v.owner]++;
+  const veterans = veteransOf(placed).sort((p, q) => p.id - q.id);
 
   world.battle = { goal: b.goal, attacker: att, defender: def, place: b.place, limit: b.limit, city: city.id, camp: camp.id, veterans, extraPop, retreated: -1 };
   Borders.recompute(world);
@@ -237,12 +299,14 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
  * A battle's end, checked each tick in place of conquest and territory; the
  * first that holds decides: the defender's city taken, the attacker's camp
  * taken, the attacker without a single soldier, or the clock run out (the
- * defender holds). A retreat ends it in the command itself.
+ * defender holds). A rescue has its own rules (see `updateRescue`). A retreat
+ * ends it in the command itself.
  */
 export function updateBattle(world: World): void {
   const b = world.battle;
   const v = world.victory;
   if (!b || v.winner >= 0) return;
+  if (b.rescue) return updateRescue(world, b, b.rescue);
   const end = (winner: PlayerId, reason: 'taken' | 'held' | 'routed') => {
     v.winner = winner;
     v.reason = reason;
@@ -261,5 +325,135 @@ export function updateBattle(world: World): void {
   }
   if (!soldiers) return end(b.defender, 'routed');
   // checked before the tick count moves on: this tick ends at (tick + 1) × DT
-  if ((world.tick + 1) * DT >= b.limit - 1e-9) end(b.defender, 'held');
+  if (outOfTime(world, b)) end(b.defender, 'held');
+}
+
+/** Whether this tick ends at or past the battle's clock. */
+function outOfTime(world: World, b: BattleState): boolean {
+  return (world.tick + 1) * DT >= b.limit - 1e-9;
+}
+
+/**
+ * A rescue's end, after the convoy units at the city have entered it: the
+ * city taken loses; a supply convoy wins once `need` wagons are in (and the
+ * rest of the convoy still alive comes in with them) and loses
+ * once too few are left to make it; a troop convoy wins when its general is
+ * in and loses when he is dead; the clock running out loses. The ambush
+ * wiped out ends nothing.
+ */
+function updateRescue(world: World, b: BattleState, r: RescueState): void {
+  const v = world.victory;
+  const end = (winner: PlayerId, reason: 'taken' | 'rescued' | 'ambushed' | 'late') => {
+    v.winner = winner;
+    v.reason = reason;
+  };
+  const city = world.entities.get(b.city);
+  if (!city || city.type !== 'building' || city.owner !== b.defender) return end(b.attacker, 'taken');
+  const cc = buildingCenter(city);
+  const still: RescueState['convoy'] = [];
+  for (const c of r.convoy) {
+    const u = world.entities.get(c.id);
+    if (!u || u.type !== 'unit' || u.owner !== b.defender || u.hp <= 0) continue;
+    if (Math.hypot(u.x - cc.x, u.y - cc.y) <= ARRIVE_RADIUS) {
+      r.arrived.push(c);
+      removeEntity(world, c.id);
+    } else still.push(c);
+  }
+  r.convoy = still;
+  // won: the rest of the convoy still on the road comes in with it
+  const rescued = () => {
+    for (const c of r.convoy) {
+      r.arrived.push(c);
+      removeEntity(world, c.id);
+    }
+    r.convoy = [];
+    end(b.defender, 'rescued');
+  };
+  if (r.cargo === 'supplies') {
+    const inside = r.arrived.filter((c) => c.kind === 'supply').length;
+    if (inside >= r.need) return rescued();
+    if (inside + r.convoy.filter((c) => c.kind === 'supply').length < r.need) return end(b.attacker, 'ambushed');
+  } else {
+    if (r.arrived.some((c) => c.kind === 'general')) return rescued();
+    if (!r.convoy.some((c) => c.kind === 'general')) return end(b.attacker, 'ambushed');
+  }
+  if (outOfTime(world, b)) end(b.attacker, 'late');
+}
+
+/** Halves an army, per kind: the first gets ceil(n / 2), the second the rest. */
+function halves(army: BattleArmy): [BattleArmy, BattleArmy] {
+  const a: BattleArmy = {};
+  const z: BattleArmy = {};
+  for (const k of MILITARY_ROLES) {
+    const n = Math.max(0, Math.floor(army[k] ?? 0));
+    if (n === 0) continue;
+    a[k] = Math.ceil(n / 2);
+    if (n - a[k] > 0) z[k] = n - a[k];
+  }
+  return [a, z];
+}
+
+/**
+ * A rescue: the defender's city at its start, with no economy, forts or
+ * citizens; the convoy and its escort RESCUE_ROUTE tiles off, towards the
+ * other start; the ambush in two groups beside the route, in its middle third.
+ */
+function createRescue(world: World, gen: GeneratedMap, b: BattleSetup): void {
+  const r = b.rescue;
+  if (!r) throw new Error('A rescue needs its convoy');
+  const att = b.attacker;
+  const def = (1 - att) as PlayerId;
+  const sa = gen.starts[att]!;
+  const sd = gen.starts[def]!;
+  const city = placeBuilding(world, def, 'city', sd.tx - 1, sd.ty - 1, true);
+  if (b.level === 3) promoteToLarge(world, city);
+  world.events.length = 0;
+  Borders.recompute(world);
+  const cc = buildingCenter(city);
+  const len = Math.hypot(sa.tx - cc.x, sa.ty - cc.y) || 1;
+  const dx = (sa.tx - cc.x) / len;
+  const dy = (sa.ty - cc.y) / len;
+  const { width, height } = world.map;
+  const clampX = (x: number) => Math.min(width - 2, Math.max(1, x));
+  const clampY = (y: number) => Math.min(height - 2, Math.max(1, y));
+  // the convoy starts on the city's own land: back along the route from RESCUE_ROUTE until it is
+  const home = landRegionAt(world, cc.x, cc.y);
+  let sx = cc.x;
+  let sy = cc.y;
+  for (let d = RESCUE_ROUTE; d > 0; d--) {
+    const x = clampX(cc.x + dx * d);
+    const y = clampY(cc.y + dy * d);
+    if (landRegionAt(world, x, y) !== home) continue;
+    sx = x;
+    sy = y;
+    break;
+  }
+  // a point `t` of the way from the convoy's start to the city, `side` tiles across the route
+  const along = (t: number, side: number) => ({ x: clampX(sx + (cc.x - sx) * t - dy * side), y: clampY(sy + (cc.y - sy) * t + dx * side) });
+
+  const escort = b.sides[def];
+  const convoy = standArmy(world, def, r.troops, sx, sy, 0, r.generals, r.wagons, home);
+  const guard = standArmy(world, def, escort.army, sx, sy, 0, escort.generals, 0, home);
+  const [first, second] = halves(b.sides[att].army);
+  const g1 = along(0.45, AMBUSH_SIDE);
+  const g2 = along(0.6, -AMBUSH_SIDE);
+  const ambush = [...standArmy(world, att, first, g1.x, g1.y, 0, 0, 0, home), ...standArmy(world, att, second, g2.x, g2.y, 0, 0, 0, home)];
+
+  const extraPop: [number, number] = [0, 0];
+  for (const v of [...convoy, ...guard, ...ambush]) extraPop[v.owner]++;
+  const veterans = veteransOf([...guard, ...ambush]).sort((p, q) => p.id - q.id);
+  world.battle = {
+    goal: b.goal,
+    attacker: att,
+    defender: def,
+    place: b.place,
+    limit: b.limit,
+    city: city.id,
+    camp: -1,
+    veterans,
+    extraPop,
+    retreated: -1,
+    rescue: { cargo: r.cargo, need: r.need, wagons: r.wagons, convoy: convoy.map((v) => ({ id: v.id, kind: v.kind })).sort((p, q) => p.id - q.id), arrived: [] },
+  };
+  Borders.recompute(world);
 }
