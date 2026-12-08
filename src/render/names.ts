@@ -10,3 +10,8 @@ const NAMES = [
 export function cityName(id: number): string {
   return NAMES[(id * 7919 + 13) % NAMES.length] ?? 'City';
 }
+
+/** A city's name in this world: in a campaign battle the defended city is the province itself. */
+export function placeName(world: { battle: { city: number; place: string } | null }, id: number): string {
+  return world.battle?.city === id ? world.battle.place : cityName(id);
+}

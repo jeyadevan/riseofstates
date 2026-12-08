@@ -9,6 +9,7 @@ import { DT, TERRITORY_HOLD_SECONDS, TERRITORY_WIN_FRACTION } from './config';
 import type { PlayerId } from './types';
 import type { Building, World } from './world';
 import { destroyCamp } from './economy/rare';
+import { updateBattle } from './battle';
 
 export function territoryFraction(world: World, player: PlayerId): number {
   const p = world.players[player];
@@ -45,6 +46,11 @@ function checkElimination(world: World): void {
 
 export function updateVictory(world: World): void {
   if (world.victory.winner >= 0 || world.sandbox) return;
+  // a campaign battle has its own goal instead of conquest and territory
+  if (world.battle) {
+    updateBattle(world);
+    return;
+  }
   checkElimination(world);
   const alive = world.players.filter((p) => !p.eliminated);
   if (world.players.length > 1 && alive.length === 1 && alive[0]) {

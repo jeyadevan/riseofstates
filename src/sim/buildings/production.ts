@@ -17,7 +17,7 @@ import { freeShoal, shoalAt } from '../economy/fishing';
 export function popLimit(world: World, player: PlayerId): number {
   const p = world.players[player];
   if (!p) return 0;
-  return Math.min(POP_MAX, POP_BASE + POP_PER_MILITARY * p.research.military) + (hasWonder(world, player, W_POP) ? WONDER_POP : 0);
+  return Math.min(POP_MAX, POP_BASE + POP_PER_MILITARY * p.research.military) + (hasWonder(world, player, W_POP) ? WONDER_POP : 0) + (world.battle?.extraPop[player] ?? 0);
 }
 
 export function queuedCount(world: World, player: PlayerId): number {

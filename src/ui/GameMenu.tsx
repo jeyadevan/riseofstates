@@ -23,6 +23,7 @@ export function GameMenu({
   const fileRef = useRef<HTMLInputElement>(null);
   const [fog, setFog] = useState(game.fogEnabled);
   const [sound, setSound] = useState(game.sound.settings);
+  const [leaving, setLeaving] = useState(false);
   const tune = (patch: Partial<typeof sound>) => {
     game.sound.set(patch);
     setSound(game.sound.settings);
@@ -129,6 +130,31 @@ export function GameMenu({
           </label>
           <p className="menu-note">{fog ? 'Enemies show only where your units, buildings and borders can see.' : 'The whole map is shown.'}</p>
         </div>
+        {snap.battle && !snap.battle.over && (
+          <div className="menu-group">
+            {leaving ? (
+              <>
+                <p className="menu-note">Retreat? It counts as a loss.</p>
+                <button
+                  className="cmd menu-wide"
+                  onClick={() => {
+                    game.issue({ kind: 'retreat' });
+                    game.setMenuOpen(false);
+                  }}
+                >
+                  Retreat
+                </button>
+                <button className="cmd menu-wide" onClick={() => setLeaving(false)}>
+                  Keep fighting
+                </button>
+              </>
+            ) : (
+              <button className="cmd menu-wide" onClick={() => setLeaving(true)}>
+                Retreat
+              </button>
+            )}
+          </div>
+        )}
         <button className="link menu-quit" onClick={onQuit}>
           Quit to the start screen
         </button>
