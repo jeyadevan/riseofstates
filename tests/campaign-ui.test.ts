@@ -1,0 +1,123 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { odds } from '../src/campaign/battle';
+import { settleBattle } from '../src/campaign/flow';
+import { newCampaign } from '../src/campaign/generate';
+import { income } from '../src/campaign/rules';
+import { provinceView, topBar } from '../src/campaign/view';
+import { UNIT_DEFS } from '../src/sim/config';
+import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, ProvincePanel, TurnReport, unitCount } from '../src/ui/CampaignPanels';
+import { CampaignScreen } from '../src/ui/CampaignScreen';
+import { pendingCampaign } from './helpers';
+
+/** Rendered markup with React's escaped apostrophes put back. */
+const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el).replaceAll('&#x27;', "'");
+const none = () => {};
+
+describe('campaign screen panels', () => {
+  it('the top bar shows the turn, Treasury with income, age, research cost and End Turn', () => {
+    const c = newCampaign({ seed: 9, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
+    const bar = topBar(c, 0);
+    const out = html(createElement(CampaignTopBar, { bar, onResearch: none, onEndTurn: none, onMenu: none }));
+    for (const t of ['Turn 1', String(bar.treasury), `+${income(c, 0)}`, 'Ancient Age', 'Research', String(bar.nextAge!.cost), 'End Turn']) expect(out).toContain(t);
+  });
+
+  it('the province panel offers recruits at their cost and says why one is out of reach', () => {
+    const c = newCampaign({ seed: 9, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
+    const cap = c.provinces[c.powers[0]!.capital]!;
+    cap.garrison = { light: 5 };
+    cap.fresh = { light: 2 };
+    let v = provinceView(c, 0, cap.id);
+    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none }));
+    for (const r of v.recruit) expect(out).toContain(String(r.cost));
+    expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack.');
+    expect(out).toContain('of 3'); // ready light infantry: 3 of 5
+    c.powers[0]!.treasury = 0;
+    v = provinceView(c, 0, cap.id);
+    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none }));
+    expect(out).toContain('Not enough Treasury');
+    const recruitButtons = out.match(/<button[^>]*>Recruit<\/button>/g) ?? [];
+    expect(recruitButtons.length).toBe(v.recruit.length);
+    for (const b of recruitButtons) expect(b).toContain('disabled');
+  });
+
+  it('the battle prompt shows both armies, ages, forts and your odds', () => {
+    for (const kind of ['attack', 'defence'] as const) {
+      const { c } = pendingCampaign(kind);
+      const b = c.pending!;
+      c.provinces[b.to]!.forts = 2;
+      const o = odds(c, b);
+      const out = html(createElement(BattlePrompt, { c, battle: b, odds: o, onFight: none, onAuto: none }));
+      const att = c.powers[b.attacker]!;
+      const def = c.powers[b.defender]!;
+      expect(out).toContain(att.name);
+      expect(out).toContain(def.name);
+      // Ancient heavy infantry are Spearmen: counts read as plurals
+      expect(att.age).toBe(0);
+      expect(UNIT_DEFS.heavy.names[0]).toBe('Spearman');
+      expect(out).toContain('8 Spearmen');
+      expect(out).toContain('10 Spearmen');
+      expect(out).toContain('4 Archers');
+      expect(out).toContain('2 forts');
+      const yours = kind === 'attack' ? o : 1 - o;
+      expect(out).toContain(`Your chance by auto-resolve: ${Math.round(100 * yours)}%`);
+      expect(out).toContain('>Fight<');
+      expect(out).toContain('>Auto-resolve<');
+    }
+  });
+
+  it('unit counts read as plurals, and mass nouns stay as they are', () => {
+    expect(unitCount(1, 'Spearman')).toBe('1 Spearman');
+    expect(unitCount(3, 'Spearman')).toBe('3 Spearmen');
+    expect(unitCount(2, 'Archer')).toBe('2 Archers');
+    expect(unitCount(5, 'Light Infantry')).toBe('5 Light Infantry');
+    expect(unitCount(2, 'Field Artillery')).toBe('2 Field Artillery');
+    expect(unitCount(4, 'Battle Tank')).toBe('4 Battle Tanks');
+  });
+
+  it("the result card shows the headline, each side's losses and what changed hands", () => {
+    const { c } = pendingCampaign('attack');
+    const report = settleBattle(c, { winner: 'attacker', attackerSurvivors: { heavy: 5, ranged: 4 }, defenderSurvivors: {}, fortsLeft: 0 }, true);
+    const out = html(createElement(BattleResultCard, { report, onContinue: none }));
+    expect(out).toContain(report.headline);
+    // heavy: 8 sent, 3 lost; the defender's 10 heavy all lost
+    expect(out).toMatch(/8<\/td><td[^>]*>3</);
+    expect(out).toMatch(/10<\/td><td[^>]*>10</);
+    for (const t of report.changes) expect(out).toContain(t);
+    expect(out).toContain('>Continue<');
+  });
+
+  it('the turn report lists what each power did', () => {
+    const c = newCampaign({ seed: 9, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
+    const events = [
+      { round: 1, power: 1, kind: 'age' as const, province: 0, text: 'Varn reached the Classical Age' },
+      { round: 1, power: 2, kind: 'captured' as const, province: 3, text: 'Osk took Lima from Varn' },
+    ];
+    const out = html(createElement(TurnReport, { c, events, onClose: none }));
+    for (const e of events) expect(out).toContain(e.text);
+    expect(out).toContain('>Your turn<');
+  });
+
+  it('victory and defeat close the campaign', () => {
+    const won = html(createElement(CampaignOver, { outcome: 'won', onNew: none, onQuit: none }));
+    expect(won).toContain('Every rival power has fallen. The world is yours.');
+    const lost = html(createElement(CampaignOver, { outcome: 'lost', onNew: none, onQuit: none }));
+    expect(lost).toContain('Your capital has fallen. The campaign is lost.');
+    for (const out of [won, lost]) {
+      expect(out).toContain('>New campaign<');
+      expect(out).toContain('>Back to the start<');
+    }
+  });
+
+  it('while a dialog is open, the map and its controls cannot be reached behind it', () => {
+    const { c } = pendingCampaign('attack');
+    const screen = (opening: Parameters<typeof CampaignScreen>[0]['opening']) =>
+      html(createElement(CampaignScreen, { start: c, battle: null, opening, warning: null, onQuit: none, onNew: none }));
+    const prompt = screen({ kind: 'prompt', battle: c.pending!, odds: odds(c, c.pending!) });
+    expect(prompt).toMatch(/<header class="campaign-bar" inert=""/);
+    expect(prompt).toMatch(/<div class="campaign-body" inert=""/);
+    const turn = screen({ kind: 'turn', notice: null });
+    expect(turn).not.toContain('inert');
+  });
+});

@@ -1,0 +1,135 @@
+/**
+ * The campaign between the player's decisions: which screen comes next (a
+ * `Stage`), and what a settled battle did (a `BattleReport`). DOM-free, so
+ * the screens only draw what this decides.
+ */
+import type { World } from '../sim/world';
+import type { Age } from '../sim/types';
+import { applyBattleResult, autoResolve, odds } from './battle';
+import { battleResult } from './fought';
+import { advance } from './play';
+import { applyCampaignCommand, type CampaignCommand } from './rules';
+import type { Army, BattleResult, Campaign, CampaignEvent, PendingBattle } from './types';
+
+export type Stage =
+  | { kind: 'turn'; notice: string | null }
+  | { kind: 'report'; events: CampaignEvent[] }
+  /** `odds`: the attacker's chance by auto-resolve. */
+  | { kind: 'prompt'; battle: PendingBattle; odds: number }
+  | { kind: 'result'; report: BattleReport }
+  | { kind: 'over'; outcome: 'won' | 'lost' };
+
+export interface BattleReport {
+  province: string;
+  attacker: string;
+  defender: string;
+  youAttacked: boolean;
+  youWon: boolean;
+  fought: boolean;
+  headline: string;
+  /** [attacker, defender]: the army each brought (the defender's whole garrison) and what is left of it. */
+  sides: { power: number; age: Age; before: Army; after: Army }[];
+  /** The log lines the battle added: captured or held, and eliminated. */
+  changes: string[];
+}
+
+/** The player's power, -1 in an AI-only campaign. */
+export function humanPower(c: Campaign): number {
+  return c.powers.findIndex((p) => p.ai === null);
+}
+
+/** Where a campaign stands, as loaded: changes nothing (a save is only made where the player is needed). */
+export function currentStage(c: Campaign): Stage {
+  if (c.outcome !== 'playing') return { kind: 'over', outcome: c.outcome };
+  if (c.pending) return { kind: 'prompt', battle: c.pending, odds: odds(c, c.pending) };
+  return { kind: 'turn', notice: null };
+}
+
+/** Plays the AI powers on until the player is needed, and says for what. */
+export function proceed(c: Campaign): Stage {
+  const wasAi = c.turn !== humanPower(c);
+  advance(c);
+  if (c.outcome !== 'playing') return { kind: 'over', outcome: c.outcome };
+  if (c.pending) return { kind: 'prompt', battle: c.pending, odds: odds(c, c.pending) };
+  if (wasAi && c.log.length > 0) return { kind: 'report', events: c.log.slice() };
+  return { kind: 'turn', notice: null };
+}
+
+export function endPlayerTurn(c: Campaign): Stage {
+  const r = applyCampaignCommand(c, humanPower(c), { kind: 'endTurn' });
+  if (!r.ok) return { kind: 'turn', notice: r.reason };
+  return proceed(c);
+}
+
+/** The player's order: refused with the reason, or the stage it leads to. */
+export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage } | { refused: string } {
+  const logged = c.log.length;
+  const r = applyCampaignCommand(c, humanPower(c), cmd);
+  if (!r.ok) return { refused: r.reason };
+  if (cmd.kind === 'endTurn') return { stage: proceed(c) };
+  if (cmd.kind !== 'attack') return { stage: { kind: 'turn', notice: null } };
+  const stage = proceed(c);
+  // an overpowering attack: the province surrendered with no battle
+  if (stage.kind === 'turn') return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
+  return { stage };
+}
+
+/** Settles the waiting battle with `r` and describes it from the player's side. */
+export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): BattleReport {
+  const b = c.pending;
+  if (!b) throw new Error('No battle is waiting');
+  const to = c.provinces[b.to]!;
+  const att = c.powers[b.attacker]!;
+  const def = c.powers[b.defender]!;
+  const held: Army = { ...to.garrison };
+  const logged = c.log.length;
+  const human = humanPower(c);
+  const applied = applyBattleResult(c, b, r);
+  const youAttacked = b.attacker === human;
+  const youWon = (applied.winner === 'attacker') === youAttacked;
+  const place = to.name;
+  const headline = youAttacked
+    ? youWon
+      ? `You took ${place} from ${def.name}.`
+      : `${def.name} held ${place}.`
+    : youWon
+      ? `You held ${place} against ${att.name}.`
+      : `${att.name} took ${place}.`;
+  return {
+    province: place,
+    attacker: att.name,
+    defender: def.name,
+    youAttacked,
+    youWon,
+    fought,
+    headline,
+    sides: [
+      { power: att.id, age: att.age, before: { ...b.army }, after: applied.attackerSurvivors },
+      { power: def.id, age: def.age, before: held, after: applied.defenderSurvivors },
+    ],
+    changes: c.log.slice(logged).map((e) => e.text),
+  };
+}
+
+export function autoBattle(c: Campaign): Stage {
+  const b = c.pending;
+  if (!b) throw new Error('No battle is waiting');
+  return { kind: 'result', report: settleBattle(c, autoResolve(c, b), false) };
+}
+
+export function foughtBattle(c: Campaign, world: World): Stage {
+  const b = c.pending;
+  if (!b) throw new Error('No battle is waiting');
+  return { kind: 'result', report: settleBattle(c, battleResult(c, b, world), true) };
+}
+
+/**
+ * Where a campaign opens: as it stands, unless it stopped in an AI power's
+ * turn (saved at a battle's result, when the attacking AI's turn has not
+ * ended yet), in which case the AI powers play on first. Call it from an
+ * event handler, once: it may change the campaign.
+ */
+export function openingStage(c: Campaign): Stage {
+  if (c.outcome === 'playing' && !c.pending && c.turn !== humanPower(c)) return proceed(c);
+  return currentStage(c);
+}

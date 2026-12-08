@@ -3,11 +3,12 @@ import { resolvePending } from '../src/campaign/battle';
 import { newCampaign } from '../src/campaign/generate';
 import { advance, playUntil } from '../src/campaign/play';
 import { applyCampaignCommand } from '../src/campaign/rules';
-import { loadCampaign, saveCampaign } from '../src/campaign/save';
+import { battleSetup } from '../src/campaign/fought';
+import { loadCampaign, loadCampaignFile, saveCampaign } from '../src/campaign/save';
 import type { CampaignSetup } from '../src/campaign/types';
-import { saveGame } from '../src/sim/save';
+import { hashWorld, loadGame, saveGame } from '../src/sim/save';
 import { Session } from '../src/sim/session';
-import { emptyWorld } from './helpers';
+import { emptyWorld, pendingCampaign } from './helpers';
 
 const setup = (seed: number, allAi = true): CampaignSetup => ({ seed, nation: 'builders', rivals: 4, difficulty: 'normal', startAge: 0, allAi });
 
@@ -43,13 +44,37 @@ describe('campaign saves', () => {
     expect(JSON.stringify(back)).toBe(JSON.stringify(c));
   });
 
+  it('a save made in a battle loads the campaign and the same battle', () => {
+    const { c } = pendingCampaign('attack');
+    const s = new Session(battleSetup(c, c.pending!));
+    s.run(300);
+    const back = loadCampaignFile(saveCampaign(c, saveGame(s)));
+    expect(JSON.stringify(back.campaign)).toBe(JSON.stringify(c));
+    expect(back.battle).not.toBeNull();
+    expect(hashWorld(loadGame(back.battle!).world)).toBe(hashWorld(s.world));
+  });
+
+  it('a version 1 save still loads, with no battle', () => {
+    const c = newCampaign(setup(4));
+    const back = loadCampaignFile(JSON.stringify({ format: 'rise-of-states-campaign', version: 1, campaign: c }));
+    expect(JSON.stringify(back.campaign)).toBe(JSON.stringify(c));
+    expect(back.battle).toBeNull();
+  });
+
+  it('a battle with no battle waiting is refused', () => {
+    const c = newCampaign(setup(4));
+    expect(c.pending).toBeNull();
+    const text = JSON.stringify({ format: 'rise-of-states-campaign', version: 2, campaign: c, battle: '{}' });
+    expect(() => loadCampaignFile(text)).toThrow('This campaign save is damaged');
+  });
+
   it('refuses text that is not a campaign save, or from a newer version', () => {
     expect(() => loadCampaign('not json')).toThrow('Not a campaign save');
     expect(() => loadCampaign('{}')).toThrow('Not a campaign save');
     const match = saveGame(new Session({ seed: 1, players: [] }, emptyWorld()));
     expect(() => loadCampaign(match)).toThrow('Not a campaign save');
     const newer = JSON.parse(saveCampaign(newCampaign(setup(1)))) as { version: number };
-    newer.version = 2;
+    newer.version = 3;
     expect(() => loadCampaign(JSON.stringify(newer))).toThrow('This campaign was saved by a newer version');
   });
 });

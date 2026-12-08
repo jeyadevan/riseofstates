@@ -1,0 +1,212 @@
+import { useRef, useState } from 'react';
+import { armySize } from '../campaign/army';
+import { autoBattle, foughtBattle, humanPower, playerOrder, proceed, type Stage } from '../campaign/flow';
+import { battleSetup } from '../campaign/fought';
+import type { CampaignCommand } from '../campaign/rules';
+import { saveCampaign } from '../campaign/save';
+import type { Army, Campaign } from '../campaign/types';
+import { neighbourMarks, orderFor, provinceView, saveLine, topBar, type Mark } from '../campaign/view';
+import type { Session } from '../sim/session';
+import type { WorldSetup } from '../sim/world';
+import { CampaignMap } from './CampaignMap';
+import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, ProvincePanel, TurnReport } from './CampaignPanels';
+import { GameView } from './GameView';
+import { autosaveCampaign } from './campaignSession';
+import { campaignFileName, downloadText, writeCampaignSave } from './storage';
+
+/**
+ * The World Campaign: the map with its panels between battles, and a fought
+ * battle when there is one. The campaign object is changed in place by the
+ * rules; `version` redraws after each change. The campaign is saved to its
+ * slot wherever it stops for the player (a turn's start, a battle prompt, a
+ * battle's result) and cleared when it ends. It opens at `opening`, worked
+ * out (and saved) by `beginCampaign` before the screen mounts.
+ */
+export function CampaignScreen({
+  start,
+  battle,
+  opening,
+  warning,
+  onQuit,
+  onNew,
+}: {
+  start: Campaign;
+  battle: Session | null;
+  opening: Stage;
+  /** A failed save when the campaign opened. */
+  warning: string | null;
+  onQuit: () => void;
+  onNew: () => void;
+}) {
+  const [c] = useState(start);
+  const me = humanPower(c);
+  const [version, setVersion] = useState(0);
+  const [stage, setStage] = useState<Stage>(opening);
+  const [fight, setFight] = useState<{ start: WorldSetup | Session; id: number } | null>(() => (battle ? { start: battle, id: 1 } : null));
+  const [selected, setSelected] = useState(() => c.powers[me]?.capital ?? -1);
+  const [pick, setPick] = useState<Army>({});
+  const [notice, setNotice] = useState<string | null>(warning);
+  const [menu, setMenu] = useState(false);
+  const fights = useRef(1);
+
+  const changed = () => setVersion((v) => v + 1);
+  /** A stage the campaign stopped at for the player: shown and saved (or the slot cleared, once the campaign is over). */
+  const reach = (next: Stage) => {
+    setStage(next);
+    changed();
+    const failed = autosaveCampaign(c);
+    if (failed) setNotice(failed);
+  };
+  const order = (cmd: CampaignCommand) => {
+    const out = playerOrder(c, cmd);
+    changed();
+    if ('refused' in out) {
+      setNotice(out.refused);
+      return;
+    }
+    setNotice(out.stage.kind === 'turn' ? out.stage.notice : null);
+    if (cmd.kind === 'endTurn' || cmd.kind === 'attack') reach(out.stage);
+    else setStage(out.stage);
+  };
+
+  // the campaign changes in place, so these are worked out afresh on every render
+  const marks = stage.kind === 'turn' && selected >= 0 ? neighbourMarks(c, me, selected) : new Map<number, Mark>();
+  const view = selected >= 0 ? provinceView(c, me, selected) : null;
+
+  if (fight)
+    return (
+      <GameView
+        key={fight.id}
+        start={fight.start}
+        demo={null}
+        onLoad={() => {}}
+        onQuit={onQuit}
+        campaign={{
+          onDone: (world) => {
+            const next = foughtBattle(c, world);
+            setFight(null);
+            reach(next);
+          },
+          save: (b) => writeCampaignSave(saveCampaign(c, b), saveLine(c)),
+          download: (b) => downloadText(campaignFileName(c), saveCampaign(c, b)),
+        }}
+      />
+    );
+
+  // a dialog is open: what lies behind it is out of reach, by keyboard too
+  const blocked = stage.kind !== 'turn' || menu;
+
+  const pickProvince = (id: number) => {
+    setNotice(null);
+    if (id < 0) return;
+    const mark = marks.get(id);
+    if (mark && armySize(pick) > 0) {
+      const cmd = orderFor(c, me, selected, id, pick);
+      setPick({});
+      if (cmd) order(cmd);
+      if (cmd?.kind === 'move') setSelected(id);
+      return;
+    }
+    setSelected(id);
+    setPick({});
+  };
+
+  return (
+    <div className="campaign">
+      <CampaignTopBar
+        bar={topBar(c, me)}
+        inert={blocked}
+        onResearch={() => order({ kind: 'research' })}
+        onEndTurn={() => order({ kind: 'endTurn' })}
+        onMenu={() => setMenu(true)}
+      />
+      <div className="campaign-body" inert={blocked}>
+        <div style={{ position: 'relative', minHeight: 0 }}>
+          <CampaignMap c={c} version={version} selected={selected} targets={marks} onPick={pickProvince} />
+          {notice && (
+            <div className="campaign-notice" role="status">
+              {notice}
+            </div>
+          )}
+          <p className="campaign-help">Drag to pan, scroll to zoom.</p>
+        </div>
+        {view ? (
+          <ProvincePanel
+            view={view}
+            pick={pick}
+            setPick={setPick}
+            onRecruit={(unit, count) => order({ kind: 'recruit', province: view.id, unit, count })}
+            onFortify={() => order({ kind: 'fortify', province: view.id })}
+          />
+        ) : (
+          <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>
+        )}
+      </div>
+
+      {stage.kind === 'report' && <TurnReport c={c} events={stage.events} onClose={() => setStage({ kind: 'turn', notice: null })} />}
+      {stage.kind === 'prompt' && (
+        <BattlePrompt
+          c={c}
+          battle={stage.battle}
+          odds={stage.odds}
+          onFight={() => {
+            fights.current += 1;
+            setFight({ start: battleSetup(c, stage.battle), id: fights.current });
+          }}
+          onAuto={() => reach(autoBattle(c))}
+        />
+      )}
+      {stage.kind === 'result' && <BattleResultCard report={stage.report} onContinue={() => reach(proceed(c))} />}
+      {stage.kind === 'over' && <CampaignOver outcome={stage.outcome} onNew={onNew} onQuit={onQuit} />}
+      {menu && <CampaignMenu c={c} onClose={() => setMenu(false)} onQuit={onQuit} />}
+    </div>
+  );
+}
+
+function CampaignMenu({ c, onClose, onQuit }: { c: Campaign; onClose: () => void; onQuit: () => void }) {
+  const [status, setStatus] = useState<{ text: string; warn: boolean } | null>(null);
+  const save = () => {
+    try {
+      writeCampaignSave(saveCampaign(c), saveLine(c));
+      setStatus({ text: `Saved: ${saveLine(c)}.`, warn: false });
+    } catch (e) {
+      setStatus({ text: (e as Error).message, warn: true });
+    }
+  };
+  return (
+    <div
+      className="menu-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="campaign-menu-title"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+    >
+      <div className="menu-card">
+        <h1 id="campaign-menu-title">World Campaign</h1>
+        <p className="menu-sub">{saveLine(c)}</p>
+        <button className="primary menu-wide" onClick={onClose} autoFocus>
+          Resume
+        </button>
+        <div className="menu-group">
+          <button className="cmd menu-wide" onClick={save}>
+            Save the campaign
+          </button>
+          <button className="cmd menu-wide" onClick={() => downloadText(campaignFileName(c), saveCampaign(c))}>
+            Download save file
+          </button>
+          <p className="menu-note">The campaign also saves itself at the start of each of your turns and after every battle.</p>
+        </div>
+        <button className="link menu-quit" onClick={onQuit}>
+          Quit to the start screen
+        </button>
+        {status && (
+          <p className={`menu-status ${status.warn ? 'warn-text' : ''}`} role="status">
+            {status.text}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

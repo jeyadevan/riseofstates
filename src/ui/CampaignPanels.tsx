@@ -1,0 +1,306 @@
+import { useState } from 'react';
+import type { BattleReport } from '../campaign/flow';
+import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle } from '../campaign/types';
+import type { ProvinceView, TopBar } from '../campaign/view';
+import { powerColor } from '../render/colors';
+import { AGE_NAMES, UNIT_DEFS } from '../sim/config';
+import type { Age } from '../sim/types';
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "3 Spearmen", "2 Archers", "5 Light Infantry": a count of a unit kind by its age's name. */
+export function unitCount(n: number, name: string): string {
+  if (n === 1 || /(Infantry|Artillery)$/.test(name)) return `${n} ${name}`;
+  return `${n} ${name.endsWith('man') ? `${name.slice(0, -3)}men` : `${name}s`}`;
+}
+
+/** `onStep` gets the change (-1 or +1): the owner applies it to its latest state, so quick clicks add up. */
+function Stepper({ value, min, max, label, onStep }: { value: number; min: number; max: number; label: string; onStep: (delta: number) => void }) {
+  return (
+    <span className="stepper">
+      <button type="button" className="cmd" aria-label={`Fewer ${label}`} disabled={value <= min} onClick={() => onStep(-1)}>
+        −
+      </button>
+      <span className="stepper-value">{value}</span>
+      <button type="button" className="cmd" aria-label={`More ${label}`} disabled={value >= max} onClick={() => onStep(1)}>
+        +
+      </button>
+    </span>
+  );
+}
+
+export function CampaignTopBar({
+  bar,
+  inert = false,
+  onResearch,
+  onEndTurn,
+  onMenu,
+}: {
+  bar: TopBar;
+  /** Out of reach while a dialog is open. */
+  inert?: boolean;
+  onResearch: () => void;
+  onEndTurn: () => void;
+  onMenu: () => void;
+}) {
+  return (
+    <header className="campaign-bar" inert={inert}>
+      <div className="campaign-turn">Turn {bar.turn}</div>
+      <div className="campaign-treasury" title="Treasury, and what your provinces pay at the start of each turn">
+        <span className="campaign-treasury-sum">{bar.treasury}</span> Treasury <span className="campaign-income">+{bar.income}</span>
+      </div>
+      <div className="campaign-age">{bar.ageName} Age</div>
+      {bar.nextAge ? (
+        <button className="cmd" onClick={onResearch} disabled={!bar.nextAge.ok} title={bar.nextAge.ok ? undefined : 'Not enough Treasury'}>
+          Research the {bar.nextAge.name} Age ({bar.nextAge.cost})
+        </button>
+      ) : (
+        <span className="campaign-note">The last age</span>
+      )}
+      <span className="campaign-attack">{bar.attackUsed ? "This turn's attack is used" : 'One attack this turn'}</span>
+      <span className="campaign-bar-gap" />
+      <button className="primary" onClick={onEndTurn}>
+        End Turn
+      </button>
+      <button className="cmd" onClick={onMenu}>
+        Menu
+      </button>
+    </header>
+  );
+}
+
+function RecruitLine({ row, onRecruit }: { row: ProvinceView['recruit'][number]; onRecruit: (k: CampaignUnit, n: number) => void }) {
+  const [n, setN] = useState(1);
+  const count = Math.max(1, Math.min(n, Math.max(1, row.most)));
+  return (
+    <li className="recruit-row">
+      <span className="recruit-name">{row.name}</span>
+      <span className="recruit-cost">{row.cost} each</span>
+      <Stepper value={count} min={1} max={Math.max(1, row.most)} label={row.name} onStep={(d) => setN((v) => Math.max(1, Math.min(Math.max(1, row.most), v + d)))} />
+      <button type="button" className="cmd" disabled={row.most < 1} onClick={() => onRecruit(row.kind, count)}>
+        Recruit
+      </button>
+      {row.why && <span className="recruit-why">{row.why}</span>}
+    </li>
+  );
+}
+
+export function ProvincePanel({
+  view,
+  pick,
+  setPick,
+  onRecruit,
+  onFortify,
+}: {
+  view: ProvinceView;
+  pick: Army;
+  setPick: (a: Army | ((a: Army) => Army)) => void;
+  onRecruit: (k: CampaignUnit, n: number) => void;
+  onFortify: () => void;
+}) {
+  const colour = powerColor(view.ownerId);
+  return (
+    <aside className="province-panel" aria-label={`${view.name}, ${view.owner}`}>
+      <h2 className="province-name">{view.name}</h2>
+      <p className="province-owner">
+        <span className="power-dot" style={{ background: colour.fill }} /> {view.owner}, {view.level === 'Province' ? 'a province' : view.level === 'Capital' ? 'the capital' : 'a rare site'}
+      </p>
+      {view.good && <p className="province-line">Rare good: {view.good}</p>}
+      <p className="province-line">{view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}, at most 3</p>
+
+      <h3 className="province-head">Garrison</h3>
+      {view.garrison.length === 0 && <p className="province-line">No troops.</p>}
+      <ul className="garrison">
+        {view.garrison.map((u) => (
+          <li key={u.kind} className="garrison-row">
+            <span className="garrison-name">{u.name}</span>
+            {view.mine ? (
+              <>
+                <Stepper
+                  value={pick[u.kind] ?? 0}
+                  min={0}
+                  max={u.ready}
+                  label={u.name}
+                  onStep={(d) => setPick((p) => ({ ...p, [u.kind]: Math.max(0, Math.min(u.ready, (p[u.kind] ?? 0) + d)) }))}
+                />
+                <span className="garrison-ready">of {u.ready}</span>
+                {u.ready < u.count && <span className="garrison-fresh">({u.count - u.ready} moved or new)</span>}
+              </>
+            ) : (
+              <span className="garrison-count">{u.count}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {view.mine && view.garrison.length > 0 && <p className="province-hint">Choose units, then click a neighbour: one of yours to move there, a marked one to attack.</p>}
+
+      {view.mine && (
+        <>
+          <h3 className="province-head">Recruit</h3>
+          <ul className="recruits">
+            {view.recruit.map((r) => (
+              <RecruitLine key={r.kind} row={r} onRecruit={onRecruit} />
+            ))}
+          </ul>
+        </>
+      )}
+      {view.fortify && (
+        <div className="province-fortify">
+          <button type="button" className="cmd" disabled={view.fortify.why !== null} onClick={onFortify}>
+            Fortify ({view.fortify.cost})
+          </button>
+          {view.fortify.why && <span className="recruit-why">{view.fortify.why}</span>}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function ArmyList({ army, age }: { army: Army; age: Age }) {
+  const kinds = CAMPAIGN_UNITS.filter((k) => (army[k] ?? 0) > 0);
+  if (kinds.length === 0) return <p className="province-line">No troops</p>;
+  return (
+    <ul className="army-list">
+      {kinds.map((k) => (
+        <li key={k}>{unitCount(army[k] ?? 0, UNIT_DEFS[k].names[age])}</li>
+      ))}
+    </ul>
+  );
+}
+
+export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign; battle: PendingBattle; odds: number; onFight: () => void; onAuto: () => void }) {
+  const att = c.powers[battle.attacker]!;
+  const def = c.powers[battle.defender]!;
+  const to = c.provinces[battle.to]!;
+  const youAttack = att.ai === null;
+  const yours = youAttack ? odds : 1 - odds;
+  return (
+    <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
+      <div className="menu-card campaign-card">
+        <h1 id="prompt-title">{youAttack ? `Attack on ${to.name}` : `${att.name} attacks ${to.name}`}</h1>
+        <p className="menu-sub">{youAttack ? 'Take the city within 40:00.' : 'Hold the city for 30:00.'}</p>
+        <div className="prompt-sides">
+          <section>
+            <h2>
+              <span className="power-dot" style={{ background: powerColor(att.id).fill }} /> {att.name}
+            </h2>
+            <p className="province-line">Attacking, {AGE_NAMES[att.age]} Age</p>
+            <ArmyList army={battle.army} age={att.age} />
+          </section>
+          <section>
+            <h2>
+              <span className="power-dot" style={{ background: powerColor(def.id).fill }} /> {def.name}
+            </h2>
+            <p className="province-line">
+              Defending, {AGE_NAMES[def.age]} Age, {to.forts === 0 ? 'no forts' : plural(to.forts, 'fort')}
+            </p>
+            <ArmyList army={to.garrison} age={def.age} />
+          </section>
+        </div>
+        <p className="prompt-odds">Your chance by auto-resolve: {Math.round(100 * yours)}%</p>
+        <div className="prompt-actions">
+          <button className="primary" onClick={onFight} autoFocus>
+            Fight
+          </button>
+          <button className="cmd" onClick={onAuto}>
+            Auto-resolve
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function BattleResultCard({ report, onContinue }: { report: BattleReport; onContinue: () => void }) {
+  return (
+    <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <div className="menu-card campaign-card">
+        <h1 id="result-title">{report.youWon ? 'Victory' : 'Defeat'}</h1>
+        <p className="menu-sub">{report.fought ? 'Fought' : 'Auto-resolved'}</p>
+        <p className="result-headline">{report.headline}</p>
+        <div className="prompt-sides">
+          {report.sides.map((s, i) => {
+            const kinds = CAMPAIGN_UNITS.filter((k) => (s.before[k] ?? 0) > 0);
+            return (
+              <section key={i}>
+                <h2>
+                  <span className="power-dot" style={{ background: powerColor(s.power).fill }} /> {i === 0 ? report.attacker : report.defender}
+                </h2>
+                {kinds.length === 0 ? (
+                  <p className="province-line">No troops</p>
+                ) : (
+                  <table className="result-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Unit</th>
+                        <th scope="col">{i === 0 ? 'Sent' : 'Held'}</th>
+                        <th scope="col">Lost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {kinds.map((k) => (
+                        <tr key={k}>
+                          <td>{UNIT_DEFS[k].names[s.age]}</td>
+                          <td className="num">{s.before[k]}</td>
+                          <td className="num">{(s.before[k] ?? 0) - (s.after[k] ?? 0)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+            );
+          })}
+        </div>
+        {report.changes.length > 0 && (
+          <ul className="result-changes">
+            {report.changes.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        )}
+        <button className="primary menu-wide" onClick={onContinue} autoFocus>
+          Continue
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function TurnReport({ c, events, onClose }: { c: Campaign; events: CampaignEvent[]; onClose: () => void }) {
+  return (
+    <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-title">
+      <div className="menu-card campaign-card">
+        <h1 id="report-title">Turn {c.round}</h1>
+        <p className="menu-sub">What the other powers did</p>
+        <ul className="report-list">
+          {events.map((e, i) => (
+            <li key={i}>
+              <span className="power-dot" style={{ background: powerColor(e.power).fill }} /> {e.text}
+            </li>
+          ))}
+        </ul>
+        <button className="primary menu-wide" onClick={onClose} autoFocus>
+          Your turn
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function CampaignOver({ outcome, onNew, onQuit }: { outcome: 'won' | 'lost'; onNew: () => void; onQuit: () => void }) {
+  return (
+    <div className="gameover" role="dialog" aria-modal="true" aria-labelledby="over-title">
+      <div className="gameover-card">
+        <h1 id="over-title">{outcome === 'won' ? 'Victory' : 'Defeat'}</h1>
+        <p>{outcome === 'won' ? 'Every rival power has fallen. The world is yours.' : 'Your capital has fallen. The campaign is lost.'}</p>
+        <button className="primary" onClick={onNew} autoFocus>
+          New campaign
+        </button>
+        <button className="cmd" onClick={onQuit}>
+          Back to the start
+        </button>
+      </div>
+    </div>
+  );
+}
