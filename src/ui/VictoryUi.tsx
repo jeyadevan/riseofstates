@@ -51,7 +51,8 @@ function battleEnd(v: HudVictory): string {
   }
 }
 
-export function GameOver({ v, onRestart }: { v: HudVictory; onRestart: () => void }) {
+/** The end of a match or battle. `label` names the way on (a campaign battle goes back to its campaign). */
+export function GameOver({ v, onRestart, label }: { v: HudVictory; onRestart: () => void; label?: string }) {
   const [watching, setWatching] = useState(false);
   if (v.winner < 0 && (!v.youOut || watching)) return null;
   const battle = v.place !== '';
@@ -72,7 +73,7 @@ export function GameOver({ v, onRestart }: { v: HudVictory; onRestart: () => voi
         <h1 id="gameover-title">{v.youWon ? 'Victory' : 'Defeat'}</h1>
         <p>{how}</p>
         <button className="primary" onClick={onRestart} autoFocus>
-          {battle ? 'Back to the start' : 'New game'}
+          {label ?? (battle ? 'Back to the start' : 'New game')}
         </button>
         {v.youOut && (
           <button className="cmd" onClick={() => setWatching(true)}>

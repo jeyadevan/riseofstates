@@ -3,6 +3,10 @@ import { T_GRASS, T_MOUNTAIN } from '../src/sim/map/tiles';
 import { fnv1a } from '../src/sim/hash';
 import type { BattleSetup } from '../src/sim/battle';
 import { createWorld, type World, type WorldSetup } from '../src/sim/world';
+import { launchAttack } from '../src/campaign/battle';
+import { newCampaign } from '../src/campaign/generate';
+import { applyCampaignCommand } from '../src/campaign/rules';
+import type { Army, Campaign } from '../src/campaign/types';
 import type { NationKind } from '../src/sim/types';
 
 export function flatMap(width = 128, height = 128, fill = T_GRASS): GeneratedMap {
@@ -68,4 +72,45 @@ export function battleSetup(over: Partial<BattleSetup> = {}): WorldSetup {
       ...over,
     },
   };
+}
+
+/**
+ * A campaign with a battle waiting between the player (power 0) and an AI
+ * neighbour: the player attacking from `p` into `q`, or the AI attacking
+ * from `q` into `p`. Both garrisons are { heavy: 10, ranged: 6 }, with no
+ * forts, so neither side overpowers the other. With `capital`, `p` is the
+ * player's capital and its first land neighbour is handed to power 1.
+ */
+export function pendingCampaign(kind: 'attack' | 'defence', over: { capital?: boolean } = {}): { c: Campaign; p: number; q: number; army: Army } {
+  const c = newCampaign({ seed: 3, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
+  const owned = (id: number) => c.provinces[id]!.owner;
+  let p: number;
+  let q: number;
+  if (over.capital) {
+    p = c.powers[0]!.capital;
+    q = c.provinces[p]!.land[0]!;
+    if (owned(q) === 0) c.provinces[q]!.owner = 1;
+  } else {
+    const isCapital = (id: number) => c.powers.some((w) => w.capital === id);
+    const from = c.provinces.find((r) => r.owner === 0 && !isCapital(r.id) && r.land.some((j) => owned(j) !== 0 && !isCapital(j)));
+    if (!from) throw new Error('No border province to fight over');
+    p = from.id;
+    q = from.land.find((j) => owned(j) !== 0 && !isCapital(j))!;
+  }
+  for (const id of [p, q]) {
+    const r = c.provinces[id]!;
+    r.garrison = { heavy: 10, ranged: 6 };
+    r.fresh = {};
+    r.forts = 0;
+  }
+  const army: Army = { heavy: 8, ranged: 4 };
+  if (kind === 'attack') {
+    const r = applyCampaignCommand(c, 0, { kind: 'attack', from: p, to: q, army });
+    if (!r.ok) throw new Error(r.reason);
+  } else {
+    c.turn = owned(q);
+    launchAttack(c, owned(q), { from: q, to: p, army });
+  }
+  if (!c.pending) throw new Error('No battle waiting');
+  return { c, p, q, army };
 }

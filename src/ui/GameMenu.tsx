@@ -3,6 +3,7 @@ import type { GameController } from '../game/controller';
 import type { Snapshot } from '../game/snapshot';
 import { loadGame } from '../sim/save';
 import type { Session } from '../sim/session';
+import type { CampaignBattleHooks } from './GameView';
 import { nationName } from './ResourceBar';
 import { describeSave, downloadText, matchClock, readSave, readSaveMeta, writeSave } from './storage';
 
@@ -12,11 +13,14 @@ export function GameMenu({
   snap,
   onLoad,
   onQuit,
+  campaign,
 }: {
   game: GameController;
   snap: Snapshot;
   onLoad: (s: Session) => void;
   onQuit: () => void;
+  /** A campaign battle: saves store the campaign with the battle, and match saves are not offered. */
+  campaign?: CampaignBattleHooks;
 }) {
   const [status, setStatus] = useState<{ text: string; tone: 'info' | 'warn' } | null>(null);
   const [meta, setMeta] = useState(readSaveMeta);
@@ -31,6 +35,11 @@ export function GameMenu({
 
   const save = () => {
     try {
+      if (campaign) {
+        campaign.save(game.saveText());
+        setStatus({ text: `Campaign saved, with this battle at ${matchClock(snap.clock)}.`, tone: 'info' });
+        return;
+      }
       const m = { clock: snap.clock, ageName: snap.player.ageName, nation: nationName(snap.player.nation), savedAt: new Date().toISOString() };
       writeSave(game.saveText(), m);
       setMeta(m);
@@ -68,18 +77,26 @@ export function GameMenu({
           <button className="cmd menu-wide" onClick={save}>
             Save game
           </button>
-          <button className="cmd menu-wide" onClick={() => load(readSave())} disabled={!meta}>
-            Load saved game
-          </button>
-          {meta && <p className="menu-note">Saved game: {describeSave(meta)}</p>}
+          {!campaign && (
+            <button className="cmd menu-wide" onClick={() => load(readSave())} disabled={!meta}>
+              Load saved game
+            </button>
+          )}
+          {!campaign && meta && <p className="menu-note">Saved game: {describeSave(meta)}</p>}
+          {campaign && <p className="menu-note">Saves the campaign with this battle. Continue the campaign to come back to it.</p>}
         </div>
         <div className="menu-group">
-          <button className="cmd menu-wide" onClick={() => downloadText(`rise-of-states-${matchClock(snap.clock).replace(/:/g, '-')}.json`, game.saveText())}>
+          <button
+            className="cmd menu-wide"
+            onClick={() => (campaign ? campaign.download(game.saveText()) : downloadText(`rise-of-states-${matchClock(snap.clock).replace(/:/g, '-')}.json`, game.saveText()))}
+          >
             Download save file
           </button>
-          <button className="cmd menu-wide" onClick={() => fileRef.current?.click()}>
-            Open save file
-          </button>
+          {!campaign && (
+            <button className="cmd menu-wide" onClick={() => fileRef.current?.click()}>
+              Open save file
+            </button>
+          )}
           <input
             ref={fileRef}
             type="file"

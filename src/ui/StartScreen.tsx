@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { newCampaign } from '../campaign/generate';
+import { loadCampaignFile } from '../campaign/save';
+import type { Campaign } from '../campaign/types';
 import { matchMap, type MapKind } from '../sim/map/generate';
 import { loadGame } from '../sim/save';
 import type { Session } from '../sim/session';
@@ -6,7 +9,8 @@ import type { AiDifficulty, NationKind } from '../sim/types';
 import type { WorldSetup } from '../sim/world';
 import { palette } from '../render/colors';
 import { drawMapPreview } from '../render/minimap';
-import { describeSave, readSave, readSaveMeta } from './storage';
+import { CampaignStart } from './CampaignStart';
+import { describeSave, readCampaignMeta, readCampaignSave, readSave, readSaveMeta } from './storage';
 
 const NATIONS: { kind: NationKind; name: string; power: string }[] = [
   { kind: 'traders', name: 'Traders', power: 'Large stockpiles raise your gather rates, up to 50 a minute past the commerce limit.' },
@@ -60,7 +64,62 @@ function listed(items: string[]): string {
   return items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
-export function StartScreen({ onStart, onContinue }: { onStart: (setup: WorldSetup) => void; onContinue: (s: Session) => void }) {
+export type StartTab = 'match' | 'campaign';
+
+function Tabs({ tab, setTab }: { tab: StartTab; setTab: (t: StartTab) => void }) {
+  const tabs: { kind: StartTab; name: string }[] = [
+    { kind: 'match', name: 'Match' },
+    { kind: 'campaign', name: 'World Campaign' },
+  ];
+  return (
+    <div className="start-tabs" role="tablist" aria-label="Game mode">
+      {tabs.map((t) => (
+        <button key={t.kind} type="button" role="tab" aria-selected={tab === t.kind} className={`start-tab${tab === t.kind ? ' on' : ''}`} onClick={() => setTab(t.kind)}>
+          {t.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function StartScreen({
+  tab: firstTab = 'match',
+  onStart,
+  onContinue,
+  onCampaign,
+}: {
+  tab?: StartTab;
+  onStart: (setup: WorldSetup) => void;
+  onContinue: (s: Session) => void;
+  onCampaign: (c: Campaign, battle: Session | null) => void;
+}) {
+  const [tab, setTab] = useState<StartTab>(firstTab);
+  const [campaignError, setCampaignError] = useState<string | null>(null);
+  if (tab === 'campaign') {
+    const open = (text: string | null) => {
+      if (!text) return;
+      try {
+        const { campaign, battle } = loadCampaignFile(text);
+        onCampaign(campaign, battle === null ? null : loadGame(battle));
+      } catch (e) {
+        setCampaignError((e as Error).message);
+      }
+    };
+    return (
+      <CampaignStart
+        meta={readCampaignMeta()}
+        error={campaignError}
+        tabs={<Tabs tab={tab} setTab={setTab} />}
+        onStart={(setup) => onCampaign(newCampaign(setup), null)}
+        onContinue={() => open(readCampaignSave())}
+        onOpen={open}
+      />
+    );
+  }
+  return <MatchStart tabs={<Tabs tab={tab} setTab={setTab} />} onStart={onStart} onContinue={onContinue} />;
+}
+
+function MatchStart({ tabs, onStart, onContinue }: { tabs: ReactNode; onStart: (setup: WorldSetup) => void; onContinue: (s: Session) => void }) {
   const [nation, setNation] = useState<NationKind>('traders');
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal');
   const [seedText, setSeedText] = useState('42');
@@ -100,6 +159,7 @@ export function StartScreen({ onStart, onContinue }: { onStart: (setup: WorldSet
     <main className="start">
       <section className="start-setup">
         <h1 className="start-title">Rise of States</h1>
+        {tabs}
         <p className="start-lede">Found cities, push your borders and out-research a rival. Conquer them, or hold seventy percent of the land for three minutes.</p>
 
         <form

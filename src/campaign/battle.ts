@@ -123,9 +123,9 @@ export function resolvePending(c: Campaign): void {
 /**
  * Applies a battle's result to the map: the battle must be the one waiting,
  * and no side gets back more of a kind than it took into the battle, nor the
- * province more forts than it can hold.
+ * province more forts than it can hold. Returns the result as applied.
  */
-export function applyBattleResult(c: Campaign, b: PendingBattle, r: BattleResult): void {
+export function applyBattleResult(c: Campaign, b: PendingBattle, r: BattleResult): BattleResult {
   if (!c.pending || JSON.stringify(c.pending) !== JSON.stringify(b)) throw new Error('That battle is not the one waiting');
   const to = c.provinces[b.to]!;
   const upTo = (army: Army, most: Army): Army => {
@@ -136,7 +136,14 @@ export function applyBattleResult(c: Campaign, b: PendingBattle, r: BattleResult
     }
     return out;
   };
-  settle(c, b, { ...r, attackerSurvivors: upTo(r.attackerSurvivors, b.army), defenderSurvivors: upTo(r.defenderSurvivors, to.garrison), fortsLeft: Math.min(MAX_FORTS, Math.max(0, Math.floor(r.fortsLeft))) }, null);
+  const applied: BattleResult = {
+    ...r,
+    attackerSurvivors: upTo(r.attackerSurvivors, b.army),
+    defenderSurvivors: upTo(r.defenderSurvivors, to.garrison),
+    fortsLeft: Math.min(MAX_FORTS, Math.max(0, Math.floor(r.fortsLeft))),
+  };
+  settle(c, b, applied, null);
+  return applied;
 }
 
 function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender' | null): void {
