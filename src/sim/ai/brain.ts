@@ -30,6 +30,7 @@ import {
   BUILDING_DEFS,
   CITY_MIN_SPACING,
   RESOURCE_MIN_AGE,
+  SUPPLY_RADIUS,
   TRACKS,
   TRANSPORT_CAPACITY,
   UNIT_DEFS,
@@ -76,6 +77,9 @@ export interface AiState {
   foe?: PlayerId;
   /** Tick the foe was chosen. */
   foeSince?: number;
+  /** Campaign battles, attacking: when the army began to gather, and whether it has set off for the city. */
+  rallySince?: number;
+  marching?: boolean;
 }
 
 export type Issue = (cmd: Command) => Validation;
@@ -1305,8 +1309,78 @@ function commandArmy(ctx: Ctx): void {
 
 // Ã¢â€â‚¬Ã¢â€â‚¬ Generals and spies Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
+/**
+ * The army in a campaign battle. Attacking: gather in front of the camp (until
+ * every starting unit is there, or BATTLE_RALLY_SECONDS), then drive at the
+ * city and never fall back; levies follow. Defending: stay within BATTLE_GUARD
+ * of the city, and fight whatever comes within BATTLE_REACT of it.
+ */
+function battleArmy(ctx: Ctx): void {
+  const world = ctx.world;
+  const b = world.battle;
+  const city = b ? world.entities.get(b.city) : undefined;
+  if (!b || !city || city.type !== 'building') return;
+  const c = buildingCenter(city);
+  const army = ctx.military.filter((u) => !ctx.used.has(u.id));
+  if (army.length === 0) return;
+  const ids = (us: readonly Unit[]) => us.map((u) => u.id);
+  const camp = world.entities.get(b.camp);
+  const a = camp && camp.type === 'building' ? buildingCenter(camp) : centroid(army);
+  const len = Math.hypot(c.x - a.x, c.y - a.y) || 1;
+  const ux = (c.x - a.x) / len;
+  const uy = (c.y - a.y) / len;
+
+  if (ctx.id === b.attacker) {
+    const st = ctx.state;
+    if (!st.marching) {
+      const rally = { x: a.x + ux * 6, y: a.y + uy * 6 };
+      if (st.rallySince === undefined) st.rallySince = world.tick;
+      const mine = b.veterans.filter((v) => v.owner === ctx.id).map((v) => world.entities.get(v.id));
+      const gathered = mine.every((u) => !u || u.type !== 'unit' || u.owner !== ctx.id || Math.hypot(u.x - rally.x, u.y - rally.y) <= 8);
+      if (!gathered && (world.tick - st.rallySince) * DT < BATTLE_RALLY_SECONDS) {
+        const far = army.filter((u) => u.order.type !== 'move' && Math.hypot(u.x - rally.x, u.y - rally.y) > 6);
+        if (far.length) ctx.try({ kind: 'move', units: ids(far), to: rally });
+        return;
+      }
+      st.marching = true;
+      const wagons = ctx.support.filter((u) => u.kind === 'supply' || u.kind === 'general');
+      ctx.try({ kind: 'attackMove', units: [...ids(army), ...ids(wagons)], to: c });
+      return;
+    }
+    const idle = army.filter((u) => u.order.type === 'idle' || u.order.type === 'move');
+    if (idle.length) ctx.try({ kind: 'attackMove', units: ids(idle), to: c });
+    // supply wagons keep up with the army, or attrition wears it away on enemy ground
+    // (to the soldier nearest the army's middle: the middle itself may be a building the army surrounds)
+    const heart = centroid(army);
+    let core = army[0]!;
+    for (const u of army) if (Math.hypot(u.x - heart.x, u.y - heart.y) < Math.hypot(core.x - heart.x, core.y - heart.y)) core = u;
+    const lagging = ctx.support.filter(
+      (u) => u.kind === 'supply' && Math.hypot(u.x - heart.x, u.y - heart.y) > SUPPLY_RADIUS / 2 && !(u.order.type === 'move' && Math.hypot(u.order.x - core.x, u.order.y - core.y) < 3),
+    );
+    if (lagging.length) ctx.try({ kind: 'move', units: ids(lagging), to: { x: core.x, y: core.y } });
+    return;
+  }
+
+  const near = ctx.enemyMilitary.filter((u) => Math.hypot(u.x - c.x, u.y - c.y) <= BATTLE_REACT);
+  if (near.length) {
+    const at = centroid(near);
+    const free = army.filter((u) => u.order.type !== 'attack' && !(u.order.type === 'attackMove' && Math.hypot(u.order.x - at.x, u.order.y - at.y) < 4));
+    if (free.length) ctx.try({ kind: 'attackMove', units: ids(free), to: at });
+    return;
+  }
+  const front = { x: c.x - ux * 3, y: c.y - uy * 3 };
+  const strays = army.filter((u) => Math.hypot(u.x - c.x, u.y - c.y) > BATTLE_GUARD && !(u.order.type === 'move' && Math.hypot(u.order.x - front.x, u.order.y - front.y) < 2));
+  if (strays.length) ctx.try({ kind: 'move', units: ids(strays), to: front });
+}
+
 /** Farther than this (tiles) from where it is bound, an army led by a general goes on a forced march. */
 const MARCH_FAR = 20;
+/** Campaign battles: how far from its city a defender's army stays (tiles). */
+export const BATTLE_GUARD = 12;
+/** Campaign battles: the longest an attacker waits for its army to gather (s). */
+export const BATTLE_RALLY_SECONDS = 120;
+/** Campaign battles: how close to the city an enemy must come for the defender to fight it (tiles). */
+export const BATTLE_REACT = 18;
 /** Metal a bribe must leave in the treasury. */
 const BRIBE_KEEP = 100;
 /** What putting a foe building out of action is worth to the AI (a training one counts in full, an idle one at a fifth). */
@@ -1497,16 +1571,18 @@ export function runAi(world: World, player: PlayerId, issue: Issue): boolean {
   manageWorkers(ctx);
   sendScouts(ctx);
   trainCitizens(ctx, AI_CORE_CITIZENS); // a working core before anything else
-  research(ctx); // then the next tech or age, which may reserve what it is saving for
+  if (!world.battle) research(ctx); // then the next tech or age, which may reserve what it is saving for
   trainCitizens(ctx);
   manageBoats(ctx);
   manageTrade(ctx);
   manageRare(ctx);
-  expand(ctx);
+  // a campaign battle: no new cities, no ages (they are the campaign's), and the army plays for the goal
+  if (!world.battle) expand(ctx);
   constructBuildings(ctx);
   trainAgents(ctx);
   trainArmy(ctx);
-  commandArmy(ctx);
+  if (world.battle) battleArmy(ctx);
+  else commandArmy(ctx);
   commandGenerals(ctx);
   commandSpies(ctx);
   commandFleet(ctx);

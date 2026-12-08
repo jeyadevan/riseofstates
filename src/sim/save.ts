@@ -20,6 +20,7 @@ import { fnv1a } from './hash';
 import { updateGoods } from './economy/rare';
 import { Session, type LoggedCommand } from './session';
 import type { EntityId, RareSite, TilePos } from './types';
+import type { BattleState } from './battle';
 import { deriveWater, exploreCells, makeCache, type Entity, type Player, type Victory, type World, type WorldSetup } from './world';
 
 export const SAVE_FORMAT = 'rise-of-states-save';
@@ -51,6 +52,8 @@ interface SavedWorld {
   players: Player[];
   victory: Victory;
   sandbox: boolean;
+  /** A campaign battle's state; absent in normal matches and in saves from before battles. */
+  battle?: BattleState;
   ai: unknown[];
   /** Absent in saves from before scouts explored. */
   explored?: Rle[];
@@ -140,6 +143,8 @@ export function serializeWorld(world: World): SavedWorld {
     players: world.players,
     victory: world.victory,
     sandbox: world.sandbox,
+    // written only in a battle, so a normal match's save and hash are as before
+    ...(world.battle ? { battle: world.battle } : {}),
     ai: world.ai,
     explored: world.explored.map((e) => rle(e)),
     sites: world.sites,
@@ -182,6 +187,7 @@ export function deserializeWorld(saved: SavedWorld): World {
     players: s.players.map((p) => ({ ...p, wonders: p.wonders ?? 0, goods: p.goods ?? 0 })),
     victory: s.victory,
     sandbox: s.sandbox,
+    battle: s.battle ?? null,
     ai: s.ai,
     explored: s.players.map((_, i) => {
       const grid = new Uint8Array(exploreCells(map).n);

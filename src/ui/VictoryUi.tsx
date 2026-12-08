@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { HudVictory } from '../game/snapshot';
+import type { HudBattle, HudVictory } from '../game/snapshot';
 
 function clock(seconds: number): string {
   const s = Math.ceil(seconds);
@@ -21,10 +21,43 @@ export function TerritoryCountdown({ v }: { v: HudVictory }) {
   );
 }
 
+/** A campaign battle's clock and goal, while it lasts. */
+export function BattleClock({ b }: { b: HudBattle | null }) {
+  if (!b || b.over) return null;
+  return (
+    <div className={`countdown${b.youAttack ? ' theirs' : ' ours'}`} role="status">
+      <span className="countdown-clock">{clock(b.timeLeft)}</span>
+      <span className="countdown-text">{b.goal}</span>
+    </div>
+  );
+}
+
+/** How a campaign battle ended, from the local player's side. */
+function battleEnd(v: HudVictory): string {
+  const p = v.place;
+  switch (v.reason) {
+    // the attacker takes the city, or the defender takes the attacker's camp
+    case 'taken':
+      if (v.youWon) return v.youAttack ? `You took ${p}.` : "You took the enemy's camp.";
+      return v.youAttack ? 'Your camp has fallen.' : `${p} has fallen.`;
+    case 'held':
+      return v.youWon ? `You held ${p} until the clock ran out.` : `Time ran out before ${p} fell.`;
+    case 'routed':
+      return v.youWon ? 'The attacking army is beaten.' : 'Your army is beaten.';
+    case 'retreat':
+      return v.youWon ? 'The enemy has retreated.' : 'You retreated. It counts as a loss.';
+    default:
+      return '';
+  }
+}
+
 export function GameOver({ v, onRestart }: { v: HudVictory; onRestart: () => void }) {
   const [watching, setWatching] = useState(false);
   if (v.winner < 0 && (!v.youOut || watching)) return null;
-  const how = v.youOut
+  const battle = v.place !== '';
+  const how = battle
+    ? battleEnd(v)
+    : v.youOut
     ? 'You have no cities and no citizens left. Your rivals fight on without you.'
     : v.reason === 'territorial'
       ? v.youWon
@@ -39,7 +72,7 @@ export function GameOver({ v, onRestart }: { v: HudVictory; onRestart: () => voi
         <h1 id="gameover-title">{v.youWon ? 'Victory' : 'Defeat'}</h1>
         <p>{how}</p>
         <button className="primary" onClick={onRestart} autoFocus>
-          New game
+          {battle ? 'Back to the start' : 'New game'}
         </button>
         {v.youOut && (
           <button className="cmd" onClick={() => setWatching(true)}>

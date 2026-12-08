@@ -17,7 +17,7 @@ import { AIR_ALT, POSE_ACT, POSE_STAND, UNIT_HEIGHT, unitSprite, type Pose } fro
 import { airborne, headingsOf, resetUnitBudget, ROTOR_PX, unitSprite3d } from '../studio';
 import { palette } from '../colors';
 import { ISO_HH, ISO_HW, groundEllipse, tileToIso } from '../iso';
-import { cityName } from '../names';
+import { placeName } from '../names';
 import { drawBanner, drawChimneySmoke, drawTrail } from './ambient';
 import { drawLivestock, farmVariant, livestockCount } from './livestock';
 import { AIR_UNITS, NAVAL_UNITS } from '../../sim/types';
@@ -350,7 +350,7 @@ export class WorldLayer {
     const top = p.y + n * ISO_HH - (b.kind === 'farm' ? 22 : 44 + n * 4);
     if (b.progress >= 1 && (frac < 0.6 || b.reduced)) smoke(ctx, b.id, p.x, p.y + n * ISO_HH - 18, n, now, frac < 0.3 || b.reduced);
     if (selected || frac < 0.999) this.bars.push({ ix: p.x, iy: top, w: 34 + n * 8, frac });
-    if (b.kind === 'city') this.labels.push({ ix: p.x, iy: p.y + n * 2 * ISO_HH + 10, text: cityName(b.id), owner: b.owner, large: b.tier === 1 });
+    if (b.kind === 'city') this.labels.push({ ix: p.x, iy: p.y + n * 2 * ISO_HH + 10, text: placeName(this.world, b.id), owner: b.owner, large: b.tier === 1 });
   }
 
   private drawUnit(ctx: CanvasRenderingContext2D, u: Unit, x: number, y: number, now: number, selected: boolean): void {

@@ -9,6 +9,10 @@ import { shoreWater } from '../sim/buildings/placement';
 import { applyCommand } from '../sim/commands';
 import { deriveWater, nearestPassableTile, placeBuilding, spawnUnit, type World } from '../sim/world';
 import { T_GRASS, T_OIL } from '../sim/map/tiles';
+import type { WorldSetup } from '../sim/world';
+import { battleSetup } from '../campaign/fought';
+import { newCampaign } from '../campaign/generate';
+import type { PendingBattle } from '../campaign/types';
 
 /** `town0` … `town7` show every building and unit of one age. */
 export type DemoName = 'attrition' | 'capture' | 'battle' | 'air' | 'nuke' | `town${number}` | `naval${number}` | `march${number}` | `fish${number}` | `ferry${number}` | `trade${number}` | 'wonders' | 'horde' | 'crossing';
@@ -433,4 +437,27 @@ export function applyDemo(world: World, name: string): { x: number; y: number } 
     return { x: home.tx + 2, y: home.ty + 1 };
   }
   return null;
+}
+
+/**
+ * Dev: a campaign battle (`?battle=<seed>`, with `&defend` for the other way
+ * round). The player's first border province (lowest id) attacks its
+ * lowest-id foreign neighbour with its whole garrison, or that neighbour's
+ * owner attacks it.
+ */
+export function devBattle(seed: number, defend: boolean): WorldSetup {
+  const c = newCampaign({ seed, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
+  for (const p of c.provinces) {
+    if (p.owner !== 0) continue;
+    const q = [...p.land, ...p.sea]
+      .sort((a, b) => a - b)
+      .map((j) => c.provinces[j]!)
+      .find((r) => r.owner !== 0);
+    if (!q) continue;
+    const b: PendingBattle = defend
+      ? { from: q.id, to: p.id, attacker: q.owner, defender: 0, army: { ...q.garrison }, kind: 'defence' }
+      : { from: p.id, to: q.id, attacker: 0, defender: q.owner, army: { ...p.garrison }, kind: 'conquest' };
+    return battleSetup(c, b);
+  }
+  throw new Error('No border to fight over');
 }

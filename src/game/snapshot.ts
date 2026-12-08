@@ -19,10 +19,10 @@ import { cityLimit } from '../sim/territory/borders';
 import { isAir, isNaval, unitName } from '../sim/units/kinds';
 import type { BuildingKind, Cost, EntityId, RareGood, ResourceKind, TrackKind, UnitKind } from '../sim/types';
 import { LAST_AGE, RARE_GOODS_LIST, RESOURCES } from '../sim/types';
-import { citiesOf, type Building, type Unit, type World } from '../sim/world';
+import { citiesOf, type Building, type Unit, type Victory, type World } from '../sim/world';
 import { restLeft } from '../sim/units/agents';
 import { farmKindOf } from '../sim/economy/farms';
-import { cityName } from '../render/names';
+import { placeName } from '../render/names';
 import { farmVariant, type FarmVariant } from '../render/layers/livestock';
 
 export interface HudResource {
@@ -149,6 +149,8 @@ export interface Snapshot {
   /** The economy ledger, while it is open. */
   economy: HudEconomy | null;
   victory: HudVictory;
+  /** A campaign battle's goal and clock (null in a normal match). */
+  battle: HudBattle | null;
   /** Match time in seconds. */
   clock: number;
   menuOpen: boolean;
@@ -241,7 +243,7 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
           : animals
             ? FARM_NAMES[animals]
             : buildingName(first.kind, first.kind === 'wonder' ? first.era : (world.players[first.owner]?.age ?? 0)),
-      place: first.kind === 'city' ? cityName(first.id) : null,
+      place: first.kind === 'city' ? placeName(world, first.id) : null,
       ...(first.kind === 'farm' ? { look: farmVariant(world, first) } : first.kind === 'tradingCamp' && first.good ? { look: first.good } : {}),
       note:
         first.kind === 'tradingCamp'
@@ -595,7 +597,7 @@ export function garrisonCount(world: World, city: EntityId): number {
 
 export interface HudVictory {
   winner: number;
-  reason: '' | 'conquest' | 'territorial';
+  reason: Victory['reason'];
   youWon: boolean;
   /** You have fallen while others still fight on (several rivals). */
   youOut: boolean;
@@ -605,6 +607,36 @@ export interface HudVictory {
   holderIsYou: boolean;
   holderPct: number;
   timeLeft: number;
+  /** A campaign battle's province ('' in a normal match). */
+  place: string;
+  /** In a campaign battle: you are the attacker. */
+  youAttack: boolean;
+}
+
+export interface HudBattle {
+  /** "Take Ostrava within 40:00" for the attacker, "Hold Ostrava for 40:00" for the defender. */
+  goal: string;
+  timeLeft: number;
+  youAttack: boolean;
+  over: boolean;
+}
+
+/** m:ss, as the battle's goal and clock read. */
+export function battleClock(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export function hudBattle(world: World, local: number): HudBattle | null {
+  const b = world.battle;
+  if (!b) return null;
+  const youAttack = b.attacker === local;
+  return {
+    goal: youAttack ? `Take ${b.place} within ${battleClock(b.limit)}` : `Hold ${b.place} for ${battleClock(b.limit)}`,
+    timeLeft: Math.max(0, b.limit - world.tick * DT),
+    youAttack,
+    over: world.victory.winner >= 0,
+  };
 }
 
 export function hudVictory(world: World, local: number): HudVictory {
@@ -622,5 +654,7 @@ export function hudVictory(world: World, local: number): HudVictory {
     holderIsYou: v.territorialHolder === local,
     holderPct: holder ? 100 * territoryFraction(world, holder.id) : 0,
     timeLeft: territorialTimeLeft(world),
+    place: world.battle?.place ?? '',
+    youAttack: world.battle?.attacker === local,
   };
 }

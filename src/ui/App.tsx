@@ -11,14 +11,19 @@ import { ResearchPanel } from './ResearchPanel';
 import { ResourceBar } from './ResourceBar';
 import { Scoreboard } from './Scoreboard';
 import { matchSetup, StartScreen } from './StartScreen';
-import { GameOver, TerritoryCountdown } from './VictoryUi';
+import { BattleClock, GameOver, TerritoryCountdown } from './VictoryUi';
+import { devBattle } from '../game/scenarios';
 
 type Screen = { kind: 'start' } | { kind: 'game'; start: WorldSetup | Session; demo: string | null; id: number };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>(() => {
     // Dev scenarios (?demo=…) skip the start screen; they script the rival, so it has no AI.
-    const demo = new URLSearchParams(window.location.search).get('demo');
+    const params = new URLSearchParams(window.location.search);
+    // ?battle=<seed> (and &defend): a campaign battle, to play one before the campaign screens exist
+    const battle = params.get('battle');
+    if (battle !== null) return { kind: 'game', start: devBattle(Number(battle) || 1, params.has('defend')), demo: null, id: 0 };
+    const demo = params.get('demo');
     if (!demo) return { kind: 'start' };
     const setup = matchSetup('traders', 'normal', 42);
     const rival = setup.players[1];
@@ -112,6 +117,7 @@ function Hud({
       {snap.economy && <EconomyPanel e={snap.economy} age={snap.player.age} onClose={() => game.toggleEconomy()} />}
       {snap.researchOpen && <ResearchPanel r={snap.research} game={game} />}
       <TerritoryCountdown v={snap.victory} />
+      <BattleClock b={snap.battle} />
       <div className="messages" aria-live="polite">
         {snap.messages.map((m) => (
           <div key={m.id} className={`msg msg-${m.tone}`}>

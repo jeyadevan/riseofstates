@@ -52,7 +52,9 @@ export type Command =
   /** The Merchant nearest rare site `site` (an index into `world.sites`) goes to set up camp there. */
   | { kind: 'deploy'; units: EntityId[]; site: number }
   | { kind: 'research'; track: TrackKind }
-  | { kind: 'advanceAge' };
+  | { kind: 'advanceAge' }
+  /** Campaign battles: leave the field; it counts as a loss. */
+  | { kind: 'retreat' };
 
 export interface PlayerCommand {
   player: PlayerId;
@@ -115,7 +117,7 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
   const p = world.players[player];
   if (!p) return fail('No such player');
   if (p.eliminated) return fail('Player eliminated');
-  if (world.victory.winner >= 0) return fail('The game is over');
+  if (world.victory.winner >= 0) return fail(world.battle ? 'The battle is over' : 'The game is over');
   switch (cmd.kind) {
     case 'move': {
       const us = ownUnits(world, player, cmd.units);
@@ -322,9 +324,12 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       return why ? fail(why) : OK;
     }
     case 'advanceAge': {
+      if (world.battle) return fail('Ages are researched on the campaign map');
       const why = ageBlocker(world, p);
       return why ? fail(why) : OK;
     }
+    case 'retreat':
+      return world.battle ? OK : fail('Retreat is only for campaign battles');
   }
 }
 
@@ -599,6 +604,13 @@ export function applyCommand(world: World, player: PlayerId, cmd: Command): Vali
       break;
     case 'advanceAge':
       advanceAge(world, p);
+      break;
+    case 'retreat':
+      if (world.battle) {
+        world.battle.retreated = player;
+        world.victory.winner = world.players.find((o) => o.id !== player)?.id ?? -1;
+        world.victory.reason = 'retreat';
+      }
       break;
   }
   return v;

@@ -3,7 +3,7 @@ import { applyBattleResult, autoResolve, defenceStrength, odds, unitStrength } f
 import { SIEGE_PER_FORT } from '../src/campaign/config';
 import { newCampaign } from '../src/campaign/generate';
 import { applyCampaignCommand } from '../src/campaign/rules';
-import type { Army, Campaign, PendingBattle, Province } from '../src/campaign/types';
+import type { Army, BattleResult, Campaign, PendingBattle, Province } from '../src/campaign/types';
 
 function campaign(seed = 1): Campaign {
   const c = newCampaign({ seed, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
@@ -28,6 +28,11 @@ function border(c: Campaign, a: number, b: number, capital = false): [Province, 
 function give(q: Province, to: number) {
   q.owner = to;
   q.fresh = {};
+}
+/** Applies a result to a battle made the waiting one first (applyBattleResult accepts only that). */
+function settleWaiting(c: Campaign, b: PendingBattle, r: BattleResult): void {
+  c.pending = b;
+  applyBattleResult(c, b, r);
 }
 const pending = (from: Province, to: Province, army: Army = { light: 5 }): PendingBattle => ({ from: from.id, to: to.id, attacker: from.owner, defender: to.owner, army, kind: 'conquest' });
 
@@ -174,7 +179,7 @@ describe('results', () => {
     const [a, q] = border(c, 0, 1);
     a.garrison = { light: 32 };
     a.fresh = {};
-    applyBattleResult(c, pending(a, q, { light: 50 }), { winner: 'attacker', attackerSurvivors: { light: 45, ranged: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
+    settleWaiting(c, pending(a, q, { light: 45, ranged: 5 }), { winner: 'attacker', attackerSurvivors: { light: 45, ranged: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
     expect(q.owner).toBe(0);
     expect(q.garrison).toEqual({ light: 40 });
     expect(q.fresh).toEqual({ light: 40 });
@@ -189,7 +194,8 @@ describe('results', () => {
     const [a, q] = border(c, 0, 1);
     a.garrison = { light: 2 };
     q.forts = 3;
-    applyBattleResult(c, pending(a, q, { light: 10 }), { winner: 'defender', attackerSurvivors: { light: 4 }, defenderSurvivors: { ranged: 3 }, fortsLeft: 1 });
+    q.garrison = { light: 6, ranged: 5 };
+    settleWaiting(c, pending(a, q, { light: 10 }), { winner: 'defender', attackerSurvivors: { light: 4 }, defenderSurvivors: { ranged: 3 }, fortsLeft: 1 });
     expect(a.garrison).toEqual({ light: 6 });
     expect(q).toMatchObject({ owner: 1, garrison: { ranged: 3 }, forts: 1 });
     expect(c.log.map((e) => e.kind)).toContain('held');
@@ -207,7 +213,8 @@ describe('results', () => {
     n1!.garrison = { light: 35 };
     n2!.garrison = { light: 30 };
     const a = c.provinces.find((p) => p.owner !== 1)!;
-    applyBattleResult(c, { from: a.id, to: q.id, attacker: a.owner, defender: 1, army: { light: 5 }, kind: 'conquest' }, { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: { light: 15 }, fortsLeft: 0, retreat: 'defender' });
+    q.garrison = { light: 20 };
+    settleWaiting(c, { from: a.id, to: q.id, attacker: a.owner, defender: 1, army: { light: 5 }, kind: 'conquest' }, { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: { light: 15 }, fortsLeft: 0, retreat: 'defender' });
     expect(q.owner).toBe(a.owner);
     expect(n2!.garrison).toEqual({ light: 40 });
     expect(n1!.garrison).toEqual({ light: 35 });
@@ -218,7 +225,7 @@ describe('results', () => {
     const [a, cap] = border(c, 0, 1, true);
     const theirs = c.provinces.filter((p) => p.owner === 1 && p !== cap);
     theirs[0]!.forts = 2;
-    applyBattleResult(c, pending(a, cap), { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
+    settleWaiting(c, pending(a, cap), { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
     expect(c.powers[1]!.alive).toBe(false);
     for (const p of theirs) {
       expect(p.owner).toBe(0);
@@ -236,12 +243,12 @@ describe('results', () => {
     for (const p of c.powers.slice(2)) p.alive = false;
     for (const q of c.provinces) if (q.owner >= 2) give(q, 1);
     const [a, cap] = border(c, 0, 1, true);
-    applyBattleResult(c, pending(a, cap), { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
+    settleWaiting(c, pending(a, cap), { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
     expect(c).toMatchObject({ winner: 0, outcome: 'won' });
 
     const d = campaign();
     const [x, home] = border(d, 1, 0, true);
-    applyBattleResult(d, pending(x, home), { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
+    settleWaiting(d, pending(x, home), { winner: 'attacker', attackerSurvivors: { light: 5 }, defenderSurvivors: {}, fortsLeft: 0 });
     expect(d.powers[0]!.alive).toBe(false);
     expect(d.outcome).toBe('lost');
   });

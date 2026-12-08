@@ -9,7 +9,7 @@ import { nextFloat } from '../sim/rng';
 import type { Age } from '../sim/types';
 import { tierScale } from '../sim/units/kinds';
 import { addArmy, armySize, capOf, clampFresh, subtractArmy, trimArmy } from './army';
-import { CAPITAL_BONUS, FORT_BONUS, LEGION_STRENGTH, LUCK, OVERPOWER, SHARPNESS, SIEGE_PER_FORT, WINNER_LOSS } from './config';
+import { CAPITAL_BONUS, FORT_BONUS, LEGION_STRENGTH, LUCK, MAX_FORTS, OVERPOWER, SHARPNESS, SIEGE_PER_FORT, WINNER_LOSS } from './config';
 import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle } from './types';
 
 /** One unit's fighting worth: hit points against damage dealt, at the age's tier. */
@@ -120,8 +120,23 @@ export function resolvePending(c: Campaign): void {
   applyBattleResult(c, b, autoResolve(c, b));
 }
 
+/**
+ * Applies a battle's result to the map: the battle must be the one waiting,
+ * and no side gets back more of a kind than it took into the battle, nor the
+ * province more forts than it can hold.
+ */
 export function applyBattleResult(c: Campaign, b: PendingBattle, r: BattleResult): void {
-  settle(c, b, r, null);
+  if (!c.pending || JSON.stringify(c.pending) !== JSON.stringify(b)) throw new Error('That battle is not the one waiting');
+  const to = c.provinces[b.to]!;
+  const upTo = (army: Army, most: Army): Army => {
+    const out: Army = {};
+    for (const k of CAMPAIGN_UNITS) {
+      const n = Math.min(Math.max(0, Math.floor(army[k] ?? 0)), most[k] ?? 0);
+      if (n > 0) out[k] = n;
+    }
+    return out;
+  };
+  settle(c, b, { ...r, attackerSurvivors: upTo(r.attackerSurvivors, b.army), defenderSurvivors: upTo(r.defenderSurvivors, to.garrison), fortsLeft: Math.min(MAX_FORTS, Math.max(0, Math.floor(r.fortsLeft))) }, null);
 }
 
 function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender' | null): void {

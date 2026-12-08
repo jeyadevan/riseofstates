@@ -44,6 +44,7 @@ import { Borders } from './territory/borders';
 import { tierScale } from './units/kinds';
 import { rollFarmKind } from './economy/farms';
 import { placeSites } from './map/sites';
+import { createBattle, landlocked, type BattleSetup, type BattleState } from './battle';
 
 // ── Entities ────────────────────────────────────────────────────────────────
 
@@ -228,6 +229,8 @@ export interface WorldSetup {
   empty?: boolean;
   /** Sandbox: no victory or elimination checks (system tests, demos). */
   sandbox?: boolean;
+  /** A campaign battle: two players, set up from the campaign (see sim/battle). */
+  battle?: BattleSetup;
 }
 
 // ── Events (transient, for the renderer / HUD) ─────────────────────────────
@@ -243,7 +246,8 @@ export type SimEvent =
 
 export interface Victory {
   winner: PlayerId;
-  reason: '' | 'conquest' | 'territorial';
+  /** Normal matches: conquest or territorial. Campaign battles: a city taken, the defender held, the attack routed, or a retreat. */
+  reason: '' | 'conquest' | 'territorial' | 'taken' | 'held' | 'routed' | 'retreat';
   territorialHolder: PlayerId;
   territorialTime: number;
 }
@@ -285,6 +289,8 @@ export interface World {
   victory: Victory;
   /** No victory or elimination checks. */
   sandbox: boolean;
+  /** A campaign battle's goal, clock and starting armies (null in a normal match). */
+  battle: BattleState | null;
   /** Per-AI-player plain-data state (owned by sim/ai). */
   ai: unknown[];
   /**
@@ -388,6 +394,7 @@ export function makeWorld(seed: number, map: TileMap, starts: TilePos[], players
     players,
     victory: { winner: -1, reason: '', territorialHolder: -1, territorialTime: 0 },
     sandbox: false,
+    battle: null,
     ai: players.map(() => null),
     explored: players.map(() => new Uint8Array(exploreCells(map).n)),
     buildingAt: new Int32Array(n),
@@ -542,6 +549,13 @@ function deriveShoals(world: World): void {
 }
 
 export function createWorld(setup: WorldSetup): World {
+  if (setup.battle) {
+    const gen = matchMap(setup.seed, 'continent', 2);
+    if (setup.battle.ground === 'inland') landlocked(gen);
+    const world = makeWorld(setup.seed, gen, gen.starts.map((s) => ({ ...s })), setup.players.slice(0, 2).map((p, i) => makePlayer(i, p)));
+    createBattle(world, gen, setup.battle);
+    return world;
+  }
   const gen = setup.map ?? matchMap(setup.seed, setup.mapKind, setup.players.length);
   const players = setup.players.map((p, i) => makePlayer(i, p));
   const world = makeWorld(setup.seed, gen, gen.starts.map((s) => ({ ...s })), players);
