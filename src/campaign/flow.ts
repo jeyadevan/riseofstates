@@ -6,7 +6,7 @@
 import type { World } from '../sim/world';
 import type { Age } from '../sim/types';
 import { applyBattleResult, autoResolve, odds, rescueSide } from './battle';
-import { humanPower } from './diplomacy';
+import { allied, humanPower } from './diplomacy';
 import { battleResult } from './fought';
 import { advance } from './play';
 import { applyCampaignCommand, type CampaignCommand } from './rules';
@@ -71,6 +71,15 @@ export function endPlayerTurn(c: Campaign): Stage {
 }
 
 /** The player's order: refused with the reason, or the stage it leads to. */
+/**
+ * Orders that change more than this turn's own plans, saved as soon as they
+ * are given: undoing one by quitting unsaved would gain something (a look's
+ * report kept with its price refunded, an attack fought again).
+ */
+export function savedAtOnce(cmd: CampaignCommand): boolean {
+  return ['endTurn', 'attack', 'spy', 'look', 'propose', 'breakAlliance', 'askHelp'].includes(cmd.kind);
+}
+
 export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage } | { refused: string } {
   const logged = c.log.length;
   const r = applyCampaignCommand(c, humanPower(c), cmd);
@@ -98,6 +107,8 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
   const logged = c.log.length;
   const human = humanPower(c);
   const applied = applyBattleResult(c, b, r);
+  // the province fought over, if it is still an enemy's: the player saw what is left in it
+  if (to.owner !== human && !allied(c, human, to.owner)) to.seen = { round: c.round, garrison: { ...to.garrison }, forts: to.forts };
   const youAttacked = b.attacker === human;
   const youWon = (applied.winner === 'attacker') === youAttacked;
   const place = to.name;

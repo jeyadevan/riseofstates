@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { armySize } from '../campaign/army';
-import { autoBattle, currentStage, foughtBattle, humanPower, playerOrder, proceed, type Stage } from '../campaign/flow';
+import { autoBattle, currentStage, foughtBattle, humanPower, playerOrder, proceed, savedAtOnce, type Stage } from '../campaign/flow';
 import { battleSetup } from '../campaign/fought';
 import type { CampaignCommand } from '../campaign/rules';
 import { saveCampaign } from '../campaign/save';
@@ -65,8 +65,7 @@ export function CampaignScreen({
       return;
     }
     setNotice(out.stage.kind === 'turn' ? out.stage.notice : null);
-    // orders that change more than this turn's own plans are saved at once
-    if (cmd.kind === 'endTurn' || cmd.kind === 'attack' || cmd.kind === 'spy' || cmd.kind === 'propose' || cmd.kind === 'breakAlliance' || cmd.kind === 'askHelp') reach(out.stage);
+    if (savedAtOnce(cmd)) reach(out.stage);
     else setStage(out.stage);
   };
 
@@ -146,6 +145,7 @@ export function CampaignScreen({
               order({ kind: 'askHelp', province: view.id, ally, help, escort });
             }}
             onSpy={() => order({ kind: 'spy', to: view.id })}
+            onLook={() => order({ kind: 'look', to: view.id })}
           />
         ) : (
           <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>

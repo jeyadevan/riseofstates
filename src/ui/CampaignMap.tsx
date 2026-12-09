@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Campaign } from '../campaign/types';
 import { humanPower } from '../campaign/diplomacy';
-import { mapBadges, provinceAt, type Mark } from '../campaign/view';
+import { mapBadges, mapLabels, provinceAt, type Mark } from '../campaign/view';
 import { drawCampaignMap } from '../render/campaignMap';
 import { fitLand, panBy, screenToCell, zoomAt, type MapView } from './campaignMapView';
 
@@ -47,7 +47,7 @@ export function CampaignMap({
       const dpr = window.devicePixelRatio || 1;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const p = props.current;
-      drawCampaignMap(ctx, p.c, v, size.current.w, size.current.h, { selected: p.selected, targets: p.targets, badges: mapBadges(p.c, humanPower(p.c)) });
+      drawCampaignMap(ctx, p.c, v, size.current.w, size.current.h, { selected: p.selected, targets: p.targets, badges: mapBadges(p.c, humanPower(p.c)), labels: mapLabels(p.c, humanPower(p.c)) });
     });
   };
 

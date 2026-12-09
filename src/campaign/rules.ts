@@ -23,6 +23,7 @@ import {
   MAX_ALLIES,
   MAX_FORTS,
   REFUSAL_TURNS,
+  LOOK_PRICE,
   SPY_MISSION_PRICE,
   TRADERS_INCOME,
   UNIT_PRICE,
@@ -46,6 +47,8 @@ export type CampaignCommand =
   | { kind: 'askHelp'; province: number; ally: number; help: Help; escort: Army }
   /** The player sends a spy to overthrow a neighbouring province (a spy mission, fought or auto-resolved). */
   | { kind: 'spy'; to: number }
+  /** The player spies on a neighbouring province: its garrison and forts now, as a report. Uses no attack. */
+  | { kind: 'look'; to: number }
   | { kind: 'endTurn' };
 
 export type CommandResult = { ok: true } | { ok: false; reason: string };
@@ -214,6 +217,17 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (me.treasury < SPY_MISSION_PRICE) return no(`You need ${SPY_MISSION_PRICE} in the treasury`);
       return OK;
     }
+    case 'look': {
+      const to = c.provinces[cmd.to];
+      if (me.ai !== null) return no('Only you send spies');
+      if (!to || to.owner === power) return no("You can only spy on another power's province");
+      if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
+      if (spyFrom(c, power, to.id) < 0) return no('Not a neighbouring province');
+      if (c.round < to.alertUntil) return no(`${to.name} is on alert for ${turns(to.alertUntil - c.round, 'more ')}`);
+      if (to.seen?.round === c.round) return no(`You have already spied on ${to.name} this turn`);
+      if (me.treasury < LOOK_PRICE) return no(`You need ${LOOK_PRICE} in the treasury`);
+      return OK;
+    }
     case 'endTurn':
       return OK;
   }
@@ -302,6 +316,12 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       me.attacked = true;
       c.pending = { from: spyFrom(c, power, to.id), to: to.id, attacker: power, defender: to.owner, army: {}, kind: 'spy' };
       c.log.push({ round: c.round, power, kind: 'attack', province: to.id, text: `You sent a spy into ${to.name}.` });
+      break;
+    }
+    case 'look': {
+      const to = c.provinces[cmd.to]!;
+      me.treasury -= LOOK_PRICE;
+      to.seen = { round: c.round, garrison: { ...to.garrison }, forts: to.forts };
       break;
     }
     case 'endTurn':
