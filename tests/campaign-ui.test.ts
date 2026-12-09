@@ -2,11 +2,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { odds } from '../src/campaign/battle';
-import { autoBattle, settleBattle } from '../src/campaign/flow';
+import { autoBattle, playerOrder, settleBattle } from '../src/campaign/flow';
 import { convoyArrives } from '../src/campaign/convoy';
 import { newCampaign } from '../src/campaign/generate';
 import { applyCampaignCommand, income } from '../src/campaign/rules';
-import { provinceView, topBar } from '../src/campaign/view';
+import { provinceView, strengthBand, topBar } from '../src/campaign/view';
 import { UNIT_DEFS } from '../src/sim/config';
 import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, ProvincePanel, TurnReport, unitCount } from '../src/ui/CampaignPanels';
 import { CampaignScreen } from '../src/ui/CampaignScreen';
@@ -31,13 +31,13 @@ describe('campaign screen panels', () => {
     cap.garrison = { light: 5 };
     cap.fresh = { light: 2 };
     let v = provinceView(c, 0, cap.id);
-    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none }));
+    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none }));
     for (const r of v.recruit) expect(out).toContain(String(r.cost));
     expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack.');
     expect(out).toContain('of 3'); // ready light infantry: 3 of 5
     c.powers[0]!.treasury = 0;
     v = provinceView(c, 0, cap.id);
-    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none }));
+    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none }));
     expect(out).toContain('Not enough Treasury');
     const recruitButtons = out.match(/<button[^>]*>Recruit<\/button>/g) ?? [];
     expect(recruitButtons.length).toBe(v.recruit.length);
@@ -138,7 +138,7 @@ function ambushed() {
 
 describe('alliances and rescues on screen', () => {
   const panel = (v: ReturnType<typeof provinceView>) =>
-    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none }));
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none }));
 
   it('the province panel offers an alliance, and help with ally, kind and escort', () => {
     const { c, p, enemy, ally } = allyCampaign();
@@ -189,19 +189,19 @@ describe('spy missions on the campaign screen', () => {
     throw new Error('no province');
   }
   const panel = (c: Campaign, id: number) =>
-    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none }));
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none }));
 
   it('an enemy province offers Send a spy with its price, or the reason it cannot', () => {
     const { c, to } = beside();
     expect(provinceView(c, 0, to.id).spy).toEqual({ price: 120, ok: true, reason: '' });
     expect(provinceView(c, 0, c.powers[0]!.capital).spy).toBeNull();
     const out = panel(c, to.id);
-    expect(out).toMatch(/<button[^>]*>Send a spy \(120\)<\/button>/);
+    expect(out).toMatch(/<button[^>]*>Send a spy to overthrow \(120\)<\/button>/);
     expect(out).not.toMatch(/<button[^>]*disabled[^>]*>Send a spy/);
     expect(out).toContain(`Your one attack this turn. A won mission makes ${to.name} yours.`);
     const { c: c2, to: capital } = beside(true);
     const refused = panel(c2, capital.id);
-    expect(refused).toMatch(/<button[^>]*disabled[^>]*>Send a spy \(120\)<\/button>/);
+    expect(refused).toMatch(/<button[^>]*disabled[^>]*>Send a spy to overthrow \(120\)<\/button>/);
     expect(refused).toContain('A capital cannot be overthrown');
   });
 
@@ -221,5 +221,85 @@ describe('spy missions on the campaign screen', () => {
     const out = html(createElement(BattleResultCard, { report, onContinue: none }));
     expect(out).toContain(report.headline);
     expect(out).toContain(`Turned soldiers now holding ${to.name}: 3 ${UNIT_DEFS.light.names[0]}`);
+  });
+});
+
+describe('hidden strength on screen', () => {
+  const fresh = () => {
+    const c = newCampaign({ seed: 9, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
+    c.powers[0]!.treasury = 200;
+    return c;
+  };
+  const near = (c: Campaign, q: Campaign['provinces'][number]) => [...q.land, ...q.sea].some((j) => c.provinces[j]!.owner === 0);
+  /** A rival's non-capital province beside one of the player's. */
+  function border(c: Campaign) {
+    for (const to of c.provinces) {
+      if (to.owner === 0 || to.level === 3) continue;
+      const j = [...to.land, ...to.sea].find((k) => c.provinces[k]!.level !== 3);
+      if (j === undefined) continue;
+      c.provinces[j]!.owner = 0;
+      return to;
+    }
+    throw new Error('no province');
+  }
+  const panel = (c: Campaign, id: number) =>
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none }));
+
+  it('a neighbouring enemy province shows the band, its forts and both spy buttons', () => {
+    const c = fresh();
+    const to = border(c);
+    to.garrison = { heavy: 7, cavalry: 2 };
+    to.forts = 2;
+    const out = panel(c, to.id);
+    expect(out).toContain(`${strengthBand(9)} (kinds unknown)`);
+    expect(out).toContain('2 forts');
+    expect(out).toMatch(/<button[^>]*>Spy on it \(40\)<\/button>/);
+    expect(out).not.toMatch(/<button[^>]*disabled[^>]*>Spy on it/);
+    expect(out).toContain('Shows its garrison now. Does not use your attack.');
+    expect(out).toContain('Send a spy to overthrow (120)');
+    for (const k of ['heavy', 'cavalry'] as const) expect(out).not.toContain(UNIT_DEFS[k].names[0]);
+    expect(out).not.toMatch(/\b9\b/); // the true total, 9, appears nowhere
+    to.garrison = {};
+    expect(panel(c, to.id)).toContain('No troops');
+  });
+
+  it('a far enemy province shows troops and forts unknown', () => {
+    const c = fresh();
+    const far = c.provinces.find((q) => q.owner !== 0 && !near(c, q))!;
+    const out = panel(c, far.id);
+    expect(out).toContain('Troops unknown: too far to see');
+    expect(out).toContain('Forts unknown');
+    expect(out).toMatch(/<button[^>]*disabled[^>]*>Spy on it \(40\)<\/button>/);
+    expect(out).toContain('Not a neighbouring province');
+  });
+
+  it('a report reads as seen on its turn', () => {
+    const c = fresh();
+    const to = border(c);
+    c.round = 5;
+    to.seen = { round: 2, garrison: { light: 3 }, forts: 0 };
+    let out = panel(c, to.id);
+    expect(out).toContain('As seen on turn 2 (3 turns ago)');
+    expect(out).toContain(UNIT_DEFS.light.names[0]);
+    expect(out).toContain('No forts then');
+    to.seen = { round: 4, garrison: {}, forts: 2 };
+    out = panel(c, to.id);
+    expect(out).toContain('As seen on turn 4 (1 turn ago)');
+    expect(out).toContain('No troops then');
+    expect(out).toContain('2 forts then');
+    to.seen = { round: 5, garrison: {}, forts: 0 };
+    expect(panel(c, to.id)).toContain('As seen on turn 5 (this turn)');
+  });
+
+  it('Spy on it is issued as an order and the panel then shows the report', () => {
+    const c = fresh();
+    const to = border(c);
+    to.garrison = { light: 4 };
+    expect(playerOrder(c, { kind: 'look', to: to.id })).toEqual({ stage: { kind: 'turn', notice: null } });
+    const out = panel(c, to.id);
+    expect(out).toContain(`As seen on turn ${c.round} (this turn)`);
+    expect(out).toContain(UNIT_DEFS.light.names[0]);
+    expect(out).toMatch(/<button[^>]*disabled[^>]*>Spy on it/);
+    expect(out).toContain(`You have already spied on ${to.name} this turn`);
   });
 });

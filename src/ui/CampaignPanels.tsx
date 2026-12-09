@@ -108,6 +108,7 @@ export function ProvincePanel({
   onBreak,
   onAskHelp,
   onSpy,
+  onLook,
 }: {
   view: ProvinceView;
   pick: Army;
@@ -120,6 +121,8 @@ export function ProvincePanel({
   onAskHelp: (ally: number, help: Help) => void;
   /** Sends a spy into this province (another power's). */
   onSpy: () => void;
+  /** Spies on this province (another power's): its garrison now, as a report. */
+  onLook: () => void;
 }) {
   const colour = powerColor(view.ownerId);
   return (
@@ -130,7 +133,7 @@ export function ProvincePanel({
         {view.relation === 'ally' && ', your ally'}
       </p>
       {view.good && <p className="province-line">Rare good: {view.good}</p>}
-      <p className="province-line">{view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}, at most 3</p>
+      <p className="province-line">{view.forts === null ? 'Forts unknown' : view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}{view.mine && ', at most 3'}</p>
       {view.stores > 0 && <p className="province-line">Stores: {plural(view.stores, 'supply wagon')}, for the next attack from here</p>}
       {view.diplomacy && (
         <div className="province-diplomacy">
@@ -143,7 +146,9 @@ export function ProvincePanel({
       )}
 
       <h3 className="province-head">Garrison</h3>
-      {view.garrison.length === 0 && <p className="province-line">No troops.</p>}
+      {view.sight === 'border' && <p className="province-line">{view.band === 'No troops' ? 'No troops' : `${view.band} (kinds unknown)`}</p>}
+      {view.sight === 'far' && <p className="province-line">Troops unknown: too far to see</p>}
+      {view.sight === 'full' && view.garrison.length === 0 && <p className="province-line">No troops.</p>}
       <ul className="garrison">
         {view.garrison.map((u) => (
           <li key={u.kind} className="garrison-row">
@@ -167,6 +172,7 @@ export function ProvincePanel({
           </li>
         ))}
       </ul>
+      {view.report && <ReportBlock report={view.report} />}
       {view.mine && view.garrison.length > 0 && <p className="province-hint">Choose units, then click a neighbour: one of yours to move there, a marked one to attack.</p>}
 
       {view.mine && (
@@ -180,10 +186,19 @@ export function ProvincePanel({
         </>
       )}
       {view.help && <HelpForm help={view.help} escort={armySize(pick)} onAskHelp={onAskHelp} />}
+      {view.look && (
+        <div className="province-spy">
+          <button type="button" className="cmd" disabled={!view.look.ok} onClick={onLook}>
+            Spy on it ({view.look.price})
+          </button>
+          {!view.look.ok && <span className="recruit-why">{view.look.reason}</span>}
+          <span className="province-hint">Shows its garrison now. Does not use your attack.</span>
+        </div>
+      )}
       {view.spy && (
         <div className="province-spy">
           <button type="button" className="cmd" disabled={!view.spy.ok} onClick={onSpy}>
-            Send a spy ({view.spy.price})
+            Send a spy to overthrow ({view.spy.price})
           </button>
           {!view.spy.ok && <span className="recruit-why">{view.spy.reason}</span>}
           <span className="province-hint">Your one attack this turn. A won mission makes {view.name} yours.</span>
@@ -243,6 +258,31 @@ function HelpForm({ help, escort, onAskHelp }: { help: NonNullable<ProvinceView[
         </>
       )}
     </section>
+  );
+}
+
+/** What the player last saw in an enemy province, dated. */
+function ReportBlock({ report }: { report: NonNullable<ProvinceView['report']> }) {
+  const ago = report.ago === 0 ? 'this turn' : report.ago === 1 ? '1 turn ago' : `${report.ago} turns ago`;
+  return (
+    <div className="province-report">
+      <p className="province-line report-date">
+        As seen on turn {report.round} ({ago})
+      </p>
+      {report.units.length === 0 ? (
+        <p className="province-line">No troops then</p>
+      ) : (
+        <ul className="garrison">
+          {report.units.map((u) => (
+            <li key={u.kind} className="garrison-row">
+              <span className="garrison-name">{u.name}</span>
+              <span className="garrison-count">{u.count}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="province-line">{report.forts === 0 ? 'No forts then' : `${plural(report.forts, 'fort')} then`}</p>
+    </div>
   );
 }
 

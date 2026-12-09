@@ -43,6 +43,15 @@ export interface Province {
   cy: number;
   /** A spy was caught here: no spy may be sent into it while the round is under this (0 for none). */
   alertUntil: number;
+  /** The player's newest report of what is in it (null for none); cleared when it changes hands. */
+  seen: Report | null;
+}
+
+/** What the player last saw in another power's province, and the round it was seen. */
+export interface Report {
+  round: number;
+  garrison: Army;
+  forts: number;
 }
 
 export interface Power {

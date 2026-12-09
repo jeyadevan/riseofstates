@@ -132,3 +132,10 @@ export const SPY_ODDS = { base: 0.75, perUnit: 0.025, perFort: 0.1, min: 0.1, ma
 export const SPY_KEEP_WON = 0.4;
 /** Spy missions, auto-resolved: a loss leaves this share of each kind of the garrison (rounded down). */
 export const SPY_KEEP_LOST = 0.8;
+
+// ── Hidden strength ─────────────────────────────────────────────────────────
+
+/** What spying on a neighbouring province costs. */
+export const LOOK_PRICE = 40;
+/** The edges of the troop bands a neighbouring enemy province shows: 0, 1 to 5, 6 to 10, ... 46 to 60. */
+export const STRENGTH_BANDS: readonly number[] = [0, 5, 10, 20, 30, 45, 60];

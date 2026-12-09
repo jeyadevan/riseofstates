@@ -4,7 +4,8 @@
  * to. DOM-free; every "why not" is the rules' own refusal.
  */
 import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
-import { SPY_MISSION_PRICE } from './config';
+import type { Age } from '../sim/types';
+import { LOOK_PRICE, SPY_MISSION_PRICE, STRENGTH_BANDS } from './config';
 import { onDuty } from './convoy';
 import { allied } from './diplomacy';
 import { ageCost, armySize, capOf, fortCost, income, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
@@ -47,8 +48,18 @@ export interface ProvinceView {
   level: 'Capital' | 'Rare site' | 'Province';
   /** "Spice", or "Spice (pays from the Classical Age)" while the owner's age has not opened it. */
   good: string | null;
-  forts: number;
+  /** null when the province is too far to see. */
+  forts: number | null;
+  /** Empty unless the player can see it (`sight` full). */
   garrison: UnitRow[];
+  /** full: yours or an ally's; border: an enemy's next to yours (band and forts); far: an enemy's further away. */
+  sight: 'full' | 'border' | 'far';
+  /** A border province's troops: "11 to 20 troops". */
+  band: string | null;
+  /** An enemy province: the player's newest report of it, `ago` turns old. */
+  report: { round: number; ago: number; units: UnitRow[]; forts: number } | null;
+  /** An enemy province: spying on it, its price, and the `reason` it cannot be done now ('' when it can). */
+  look: { price: number; ok: boolean; reason: string } | null;
   /** Your provinces only: the kinds your age allows. */
   recruit: RecruitRow[];
   /** null on another power's province. */
@@ -86,13 +97,65 @@ export function topBar(c: Campaign, power: number): TopBar {
 
 const LEVEL = { 1: 'Province', 2: 'Rare site', 3: 'Capital' } as const;
 
+/** The troop band a neighbouring enemy province shows: fixed edges, never centred on the count. */
+export function strengthBand(n: number): string {
+  const band = bandOf(n);
+  return band ? `${band[0]} to ${band[1]} troops` : 'No troops';
+}
+
+/** The band's first and last count; null for no troops. */
+function bandOf(n: number): [number, number] | null {
+  if (n <= 0) return null;
+  for (let i = 1; i < STRENGTH_BANDS.length; i++) {
+    const top = STRENGTH_BANDS[i]!;
+    if (n <= top || i === STRENGTH_BANDS.length - 1) return [STRENGTH_BANDS[i - 1]! + 1, top];
+  }
+  return null;
+}
+
+/**
+ * The map's label of each province as the player `power` sees it: the troop
+ * count of yours and your allies', the band of an enemy's beside you ("11–20"),
+ * and "?" further away, where the forts are unknown too (null).
+ */
+export function mapLabels(c: Campaign, power: number): Map<number, { troops: string; forts: number | null }> {
+  const out = new Map<number, { troops: string; forts: number | null }>();
+  for (const q of c.provinces) {
+    const sight = sightOf(c, power, q.id);
+    const n = armySize(q.garrison);
+    const band = bandOf(n);
+    if (sight === 'full') out.set(q.id, { troops: String(n), forts: q.forts });
+    else if (sight === 'border') out.set(q.id, { troops: band ? `${band[0]}–${band[1]}` : '0', forts: q.forts });
+    else out.set(q.id, { troops: '?', forts: null });
+  }
+  return out;
+}
+
+/** How much of province `id` the player `power` sees. */
+function sightOf(c: Campaign, power: number, id: number): ProvinceView['sight'] {
+  const q = c.provinces[id]!;
+  if (q.owner === power || allied(c, power, q.owner)) return 'full';
+  return [...q.land, ...q.sea].some((j) => c.provinces[j]!.owner === power) ? 'border' : 'far';
+}
+
+/** Rows of an army, named for `age` (none of them moving). */
+function rowsOf(army: Army, age: Age): UnitRow[] {
+  const out: UnitRow[] = [];
+  for (const k of CAMPAIGN_UNITS) {
+    const n = army[k] ?? 0;
+    if (n > 0) out.push({ kind: k, name: UNIT_DEFS[k].names[age], count: n, ready: n, duty: 0 });
+  }
+  return out;
+}
+
 export function provinceView(c: Campaign, power: number, id: number): ProvinceView {
   const q = c.provinces[id]!;
   const owner = c.powers[q.owner]!;
   const mine = q.owner === power;
+  const sight = sightOf(c, power, id);
   const garrison: UnitRow[] = [];
   const duty = mine ? onDuty(c, id) : {};
-  for (const k of CAMPAIGN_UNITS) {
+  for (const k of sight === 'full' ? CAMPAIGN_UNITS : []) {
     const n = q.garrison[k] ?? 0;
     const d = duty[k] ?? 0;
     if (n > 0) garrison.push({ kind: k, name: UNIT_DEFS[k].names[owner.age], count: n, ready: Math.max(0, n - (q.fresh[k] ?? 0) - d), duty: d });
@@ -140,6 +203,13 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const check = validateCampaignCommand(c, power, { kind: 'spy', to: id });
     spy = { price: SPY_MISSION_PRICE, ok: check.ok, reason: check.ok ? '' : check.reason };
   }
+  let look: ProvinceView['look'] = null;
+  let report: ProvinceView['report'] = null;
+  if (sight !== 'full') {
+    const check = validateCampaignCommand(c, power, { kind: 'look', to: id });
+    look = { price: LOOK_PRICE, ok: check.ok, reason: check.ok ? '' : check.reason };
+    if (q.seen) report = { round: q.seen.round, ago: c.round - q.seen.round, units: rowsOf(q.seen.garrison, owner.age), forts: q.seen.forts };
+  }
   return {
     id,
     name: q.name,
@@ -148,8 +218,12 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     mine,
     level: LEVEL[q.level],
     good,
-    forts: q.forts,
+    forts: sight === 'far' ? null : q.forts,
     garrison,
+    sight,
+    band: sight === 'border' ? strengthBand(armySize(q.garrison)) : null,
+    report,
+    look,
     recruit,
     fortify,
     relation,
@@ -175,9 +249,13 @@ export function neighbourMarks(c: Campaign, power: number, from: number): Map<nu
 }
 
 /** What the map marks besides owners: every province of your allies, and the province a convoy is bound for. */
-export function mapBadges(c: Campaign, power: number): { province: number; kind: 'ally' | 'convoy' }[] {
-  const out: { province: number; kind: 'ally' | 'convoy' }[] = [];
-  for (const q of c.provinces) if (q.owner !== power && allied(c, power, q.owner)) out.push({ province: q.id, kind: 'ally' });
+export function mapBadges(c: Campaign, power: number): { province: number; kind: 'ally' | 'convoy' | 'seen' }[] {
+  const out: { province: number; kind: 'ally' | 'convoy' | 'seen' }[] = [];
+  for (const q of c.provinces) {
+    if (q.owner === power) continue;
+    if (allied(c, power, q.owner)) out.push({ province: q.id, kind: 'ally' });
+    else if (q.seen) out.push({ province: q.id, kind: 'seen' });
+  }
   if (c.convoy && c.provinces[c.convoy.province]?.owner === power) out.push({ province: c.convoy.province, kind: 'convoy' });
   return out;
 }

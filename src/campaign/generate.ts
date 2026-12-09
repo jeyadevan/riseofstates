@@ -407,6 +407,7 @@ export function newCampaign(setup: CampaignSetup): Campaign {
       cy: cy[p] as number,
       stores: 0,
       alertUntil: 0,
+      seen: null,
     };
   });
   const powerList: Power[] = capitals.map((capital, k) => ({

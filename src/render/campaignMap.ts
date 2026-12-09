@@ -121,13 +121,37 @@ function wagon(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   }
 }
 
+/** A province the player has a report of: a small open eye. */
+function eye(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x - 6, y);
+  ctx.quadraticCurveTo(x, y - 6, x + 6, y);
+  ctx.quadraticCurveTo(x, y + 6, x - 6, y);
+  ctx.closePath();
+  ctx.fillStyle = PARCHMENT;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, 2, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill();
+}
+
 export function drawCampaignMap(
   ctx: CanvasRenderingContext2D,
   c: Campaign,
   v: MapView,
   w: number,
   h: number,
-  marks: { selected: number; targets: Map<number, Mark>; badges?: { province: number; kind: 'ally' | 'convoy' }[] },
+  marks: {
+    selected: number;
+    targets: Map<number, Mark>;
+    badges?: { province: number; kind: 'ally' | 'convoy' | 'seen' }[];
+    /** What each province's label shows (the player's sight); without it, every garrison and fort as it is. */
+    labels?: Map<number, { troops: string; forts: number | null }>;
+  },
 ): void {
   const { land, edges } = layersOf(c);
   const z = v.zoom;
@@ -195,6 +219,7 @@ export function drawCampaignMap(
   // labels: name, garrison, forts, capital star, rare good, a convoy on its way
   const named = z >= 5;
   const convoy = (marks.badges ?? []).find((b) => b.kind === 'convoy')?.province ?? -1;
+  const seen = new Set((marks.badges ?? []).filter((b) => b.kind === 'seen').map((b) => b.province));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const p of c.provinces) {
@@ -202,8 +227,9 @@ export function drawCampaignMap(
     const y = sy(p.cy + 0.5);
     if (x < -60 || y < -40 || x > w + 60 || y > h + 40) continue;
     const capital = c.powers[p.owner]?.capital === p.id;
-    const n = armySize(p.garrison);
-    const text = String(n);
+    const label = marks.labels?.get(p.id);
+    const text = label ? label.troops : String(armySize(p.garrison));
+    const forts = label ? (label.forts ?? 0) : p.forts;
     ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
     const bw = Math.max(22, ctx.measureText(text).width + 12);
     const bh = 17;
@@ -232,16 +258,17 @@ export function drawCampaignMap(
       ctx.stroke();
     }
     if (p.id === convoy) wagon(ctx, x + bw / 2 + 13, y);
-    for (let f = 0; f < p.forts; f++) {
+    if (seen.has(p.id)) eye(ctx, x + bw / 2 + 10, y);
+    for (let f = 0; f < forts; f++) {
       ctx.fillStyle = BRASS;
       ctx.strokeStyle = INK;
-      const fx = x - ((p.forts - 1) * 8) / 2 + f * 8 - 3;
+      const fx = x - ((forts - 1) * 8) / 2 + f * 8 - 3;
       ctx.fillRect(fx, y + bh / 2 + 3, 6, 6);
       ctx.strokeRect(fx, y + bh / 2 + 3, 6, 6);
     }
     if (named) {
       ctx.font = '13px "Palatino Linotype", Palatino, Georgia, serif';
-      const ny = y + bh / 2 + (p.forts > 0 ? 20 : 12);
+      const ny = y + bh / 2 + (forts > 0 ? 20 : 12);
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(16,21,29,0.8)';
       ctx.strokeText(p.name, x, ny);

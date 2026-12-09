@@ -265,6 +265,7 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
   if (r.winner === 'attacker') {
     if (r.retreat === 'defender') withdraw(c, b.defender, to.id, r.defenderSurvivors);
     to.owner = b.attacker;
+    to.seen = null;
     to.stores = 0;
     to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
     to.fresh = { ...to.garrison };
@@ -305,6 +306,7 @@ function settleSpy(c: Campaign, b: PendingBattle, r: BattleResult): void {
   const def = c.powers[b.defender]!.name;
   if (r.winner === 'attacker') {
     to.owner = b.attacker;
+    to.seen = null;
     to.stores = 0;
     to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
     to.fresh = { ...to.garrison };
@@ -389,6 +391,7 @@ function eliminate(c: Campaign, loser: number, captor: number): void {
   for (const q of c.provinces) {
     if (q.owner !== loser) continue;
     q.owner = captor;
+    q.seen = null;
     q.garrison = {};
     q.fresh = {};
   }
