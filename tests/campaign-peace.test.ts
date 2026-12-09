@@ -2,12 +2,12 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { aiTurn } from '../src/campaign/ai';
-import { launchAttack } from '../src/campaign/battle';
+import { launchAttack, resolvePending } from '../src/campaign/battle';
 import { checkFinalWar } from '../src/campaign/diplomacy';
 import { convoyArrives } from '../src/campaign/convoy';
 import { newCampaign } from '../src/campaign/generate';
-import { playUntil } from '../src/campaign/play';
-import { playerOrder, savedAtOnce } from '../src/campaign/flow';
+import { advance, playUntil } from '../src/campaign/play';
+import { endPlayerTurn, playerOrder, savedAtOnce } from '../src/campaign/flow';
 import { neighbourMarks, provinceView } from '../src/campaign/view';
 import { ProvincePanel, TurnReport } from '../src/ui/CampaignPanels';
 import { applyCampaignCommand, income, startTurn, tributeFor, validateCampaignCommand, type CampaignCommand } from '../src/campaign/rules';
@@ -510,5 +510,71 @@ describe('review fixes', () => {
     const report = html(createElement(TurnReport, { c: s.c, events: s.c.log, onClose: none, onAnswer: none }));
     expect(report).toMatch(/<button[^>]*disabled=""[^>]*>Accept<\/button>/);
     expect(report).toContain(reason);
+  });
+});
+
+/** Ends the player's turn and plays on, auto-resolving any battle, until it is the player's turn again. */
+function nextPlayerTurn(c: Campaign) {
+  applyCampaignCommand(c, 0, { kind: 'endTurn' });
+  for (let i = 0; i < 100 && c.outcome === 'playing'; i++) {
+    advance(c);
+    if (c.pending) resolvePending(c);
+    else if (c.turn === 0) return;
+  }
+}
+
+describe('peace through the turn order', () => {
+  it('after an answer the report line says Peace made. or Declined.', () => {
+    const s = peaceSetup();
+    s.c.turn = s.a.id;
+    applyCampaignCommand(s.c, s.a.id, { kind: 'offerPeace' });
+    const events = [...s.c.log];
+    s.c.turn = 0;
+    applyCampaignCommand(s.c, 0, { kind: 'answerOffer', power: s.a.id, accept: true });
+    let out = html(createElement(TurnReport, { c: s.c, events, onClose: none, onAnswer: none }));
+    expect(out).toContain('Peace made.');
+    expect(out).not.toContain('>Accept<');
+
+    const t = peaceSetup();
+    t.c.turn = t.a.id;
+    applyCampaignCommand(t.c, t.a.id, { kind: 'offerPeace' });
+    const later = [...t.c.log];
+    t.c.turn = 0;
+    applyCampaignCommand(t.c, 0, { kind: 'answerOffer', power: t.a.id, accept: false });
+    out = html(createElement(TurnReport, { c: t.c, events: later, onClose: none, onAnswer: none }));
+    expect(out).toContain('Declined.');
+    // a power that fell meanwhile: no answer to show
+    t.a.alive = false;
+    out = html(createElement(TurnReport, { c: t.c, events: later, onClose: none, onAnswer: none }));
+    expect(out).not.toContain('Declined.');
+  });
+
+  it('a whole break cycle through the turn order', () => {
+    const s = peaceSetup();
+    for (const r of s.c.provinces) if (r.owner === 0) r.garrison = { light: 5 };
+    s.q.garrison = { light: 80 };
+    for (const w of s.c.powers) w.treasury = 0;
+    s.c.round = 10;
+    s.c.treaties = [{ power: s.a.id, payer: -1, since: 4, breaker: -1 }];
+    const stage = endPlayerTurn(s.c);
+    expect(s.c.log.some((e) => e.text === `${s.name} will end the peace at the start of its next turn.`)).toBe(true);
+    if (stage.kind === 'report') expect(stage.events.some((e) => e.text.startsWith(`${s.name} will end the peace`))).toBe(true);
+    while (s.c.pending) {
+      resolvePending(s.c);
+      advance(s.c);
+    }
+    expect(s.c.turn).toBe(0);
+    expect(s.c.treaties).toEqual([{ power: s.a.id, payer: -1, since: 4, breaker: s.a.id }]);
+    nextPlayerTurn(s.c);
+    expect(s.c.treaties).toEqual([]);
+    expect(s.c.log.some((e) => e.text === `The peace between you and ${s.name} is over.`)).toBe(true);
+  });
+
+  it('the final war ends treaties at the start of a turn', () => {
+    const s = peaceSetup();
+    for (const w of s.c.powers) if (w.alive && w.id !== 0) s.c.treaties.push({ power: w.id, payer: -1, since: 1, breaker: -1 });
+    nextPlayerTurn(s.c);
+    expect(s.c.treaties).toEqual([]);
+    expect(s.c.log.some((e) => e.kind === 'finalWar' && e.text === 'The last alliances and treaties end. The final war begins.')).toBe(true);
   });
 });
