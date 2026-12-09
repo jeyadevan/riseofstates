@@ -88,7 +88,7 @@ function commandCells(sel: HudSelection, game: GameController): Cell[] {
     if (sel.builds.length === 0)
       for (const a of sel.abilities) {
         const ab = ABILITIES[a.key as Ability];
-        const cell = actionCell(a, commandIcon(a.key as Ability), () => ab.run(game), ab.note);
+        const cell = actionCell(a, commandIcon(a.key as Ability), () => ab.run(game), a.note ?? ab.note);
         delete cell.help.cost; // orders, not purchases (a bribe's price depends on whom)
         cells.push(cell);
       }

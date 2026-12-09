@@ -8,12 +8,15 @@
  * Generals fight beside their army and come back only if they survive; an
  * attack carrying stores brings them as supply wagons, with richer stockpiles.
  * A rescue is the player's escort and the ally's convoy against the ambush.
+ * A spy mission (the generic set-up, with an empty army) is the player's
+ * hideout and spy against the province; the soldiers it turned are its
+ * survivors.
  */
 import { BATTLE_LIMIT, type BattleArmy, type BattleSide } from '../sim/battle';
 import { borderRadius } from '../sim/territory/borders';
 import { buildingCenter, type World, type WorldSetup } from '../sim/world';
 import { MAX_FORTS, RESCUE_SHARE } from './config';
-import { type Army, type BattleResult, type Campaign, type PendingBattle } from './types';
+import { RECRUITABLE, type Army, type BattleResult, type Campaign, type CampaignUnit, type PendingBattle } from './types';
 
 /** A campaign army without its generals. */
 function soldiersOf(army: Army): BattleArmy {
@@ -129,9 +132,20 @@ export function battleResult(c: Campaign, b: PendingBattle, world: World): Battl
       if (Math.hypot(f.x - c.x, f.y - c.y) <= reach) forts++;
     }
   }
+  // a spy mission: every soldier the attacker holds was turned, so all of them count
+  const turned = (): Army => {
+    const out: Army = {};
+    for (const id of world.ids) {
+      const u = world.entities.get(id);
+      if (!u || u.type !== 'unit' || u.owner !== battle.attacker || u.hp <= 0 || !(RECRUITABLE as readonly string[]).includes(u.kind)) continue;
+      const k = u.kind as CampaignUnit;
+      out[k] = (out[k] ?? 0) + 1;
+    }
+    return out;
+  };
   const r: BattleResult = {
     winner: world.victory.winner === battle.attacker ? 'attacker' : 'defender',
-    attackerSurvivors: survivors(battle.attacker),
+    attackerSurvivors: battle.goal === 'spy' ? turned() : survivors(battle.attacker),
     defenderSurvivors: survivors(battle.defender),
     fortsLeft: Math.min(MAX_FORTS, forts),
   };

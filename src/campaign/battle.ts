@@ -9,7 +9,24 @@ import { nextFloat } from '../sim/rng';
 import type { Age } from '../sim/types';
 import { tierScale } from '../sim/units/kinds';
 import { addArmy, armySize, capOf, clampFresh, subtractArmy, trimArmy } from './army';
-import { CAPITAL_BONUS, FORT_BONUS, GENERAL_BONUS, LEGION_STRENGTH, LUCK, MAX_FORTS, MAX_STORES, OVERPOWER, SHARPNESS, SIEGE_PER_FORT, STORES_BONUS, WINNER_LOSS } from './config';
+import {
+  ALERT_TURNS,
+  CAPITAL_BONUS,
+  FORT_BONUS,
+  GENERAL_BONUS,
+  LEGION_STRENGTH,
+  LUCK,
+  MAX_FORTS,
+  MAX_STORES,
+  OVERPOWER,
+  SHARPNESS,
+  SIEGE_PER_FORT,
+  SPY_KEEP_LOST,
+  SPY_KEEP_WON,
+  SPY_ODDS,
+  STORES_BONUS,
+  WINNER_LOSS,
+} from './config';
 import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle } from './types';
 
 /** One unit's fighting worth: hit points against damage dealt, at the age's tier. */
@@ -58,6 +75,11 @@ function guardStrength(c: Campaign, b: PendingBattle): number {
 
 /** The attacker's chance to win an auto-resolve. */
 export function odds(c: Campaign, b: PendingBattle): number {
+  if (b.kind === 'spy') {
+    const to = c.provinces[b.to]!;
+    const o = SPY_ODDS.base - SPY_ODDS.perUnit * armySize(to.garrison) - SPY_ODDS.perFort * to.forts;
+    return Math.min(SPY_ODDS.max, Math.max(SPY_ODDS.min, o));
+  }
   const a = attackStrength(c, b);
   const d = guardStrength(c, b);
   if (d <= 0) return 1;
@@ -105,6 +127,20 @@ export function launchAttack(c: Campaign, power: number, cmd: { from: number; to
 export function autoResolve(c: Campaign, b: PendingBattle): BattleResult {
   const to = c.provinces[b.to]!;
   const attackerWins = nextFloat(c.rng) < odds(c, b);
+  if (b.kind === 'spy') {
+    // an overthrow turns part of the garrison and costs a fort; a caught spy costs the garrison a little
+    const share = (keep: number, round: (x: number) => number): Army => {
+      const out: Army = {};
+      for (const k of CAMPAIGN_UNITS) {
+        const n = round(keep * (to.garrison[k] ?? 0));
+        if (n > 0) out[k] = n;
+      }
+      return out;
+    };
+    return attackerWins
+      ? { winner: 'attacker', attackerSurvivors: share(SPY_KEEP_WON, Math.ceil), defenderSurvivors: {}, fortsLeft: Math.max(0, to.forts - 1) }
+      : { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: share(SPY_KEEP_LOST, Math.floor), fortsLeft: to.forts };
+  }
   const luck = () => 1 + LUCK * (2 * nextFloat(c.rng) - 1);
   const a = attackStrength(c, b) * luck();
   const d = guardStrength(c, b) * luck();
@@ -179,6 +215,25 @@ export function applyBattleResult(c: Campaign, b: PendingBattle, r: BattleResult
     }
     return out;
   };
+  if (b.kind === 'spy') {
+    // the turned soldiers were never the attacker's army: whole counts, then the province's cap
+    const whole = (army: Army): Army => {
+      const out: Army = {};
+      for (const k of CAMPAIGN_UNITS) {
+        const n = Math.max(0, Math.floor(army[k] ?? 0));
+        if (n > 0) out[k] = n;
+      }
+      return out;
+    };
+    const spied: BattleResult = {
+      ...r,
+      attackerSurvivors: whole(r.attackerSurvivors),
+      defenderSurvivors: whole(r.defenderSurvivors),
+      fortsLeft: Math.min(MAX_FORTS, Math.max(0, Math.floor(r.fortsLeft))),
+    };
+    settleSpy(c, b, spied);
+    return spied;
+  }
   if (b.kind === 'rescue') {
     const cargo = b.rescue!;
     const rescued: BattleResult = {
@@ -235,6 +290,32 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
     clampFresh(to);
     to.forts = r.fortsLeft;
     log(c, b.defender, 'held', to.id, `${def.name} held ${to.name} against ${att.name}`);
+  }
+}
+
+/**
+ * After a spy mission: an overthrow hands the province to the attacker with
+ * the soldiers it turned (as many as the province holds; the rest are lost);
+ * a caught spy leaves it to its owner, on alert. The province the spy set out
+ * from is never touched.
+ */
+function settleSpy(c: Campaign, b: PendingBattle, r: BattleResult): void {
+  c.pending = null;
+  const to = c.provinces[b.to]!;
+  const def = c.powers[b.defender]!.name;
+  if (r.winner === 'attacker') {
+    to.owner = b.attacker;
+    to.stores = 0;
+    to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
+    to.fresh = { ...to.garrison };
+    to.forts = r.fortsLeft;
+    log(c, b.attacker, 'overthrow', to.id, `Your spy overthrew ${def}'s rule in ${to.name}.`);
+  } else {
+    to.garrison = trimArmy(r.defenderSurvivors, capOf(to));
+    clampFresh(to);
+    to.forts = r.fortsLeft;
+    to.alertUntil = c.round + ALERT_TURNS;
+    log(c, b.defender, 'caught', to.id, `${def} caught your spy in ${to.name}.`);
   }
 }
 

@@ -5,7 +5,7 @@
  * attacker's forward camp and army; the same modest stockpiles for both; and
  * a goal with a clock (see `updateBattle`). Normal matches never have one.
  */
-import { BUILDING_DEFS, DT, RARE_GOODS, TRACKS, UNIT_DEFS } from './config';
+import { BUILDING_DEFS, DT, RARE_GOODS, SPY_MISSION_SPIES, TRACKS, UNIT_DEFS } from './config';
 import { checkPlacement } from './buildings/placement';
 import { promoteToLarge } from './buildings/cities';
 import type { GeneratedMap } from './map/generate';
@@ -15,7 +15,7 @@ import { trainTier } from './units/kinds';
 import { MILITARY_ROLES, type Age, type BuildingKind, type EntityId, type MilitaryRole, type PlayerId, type RareGood, type ResourceKind } from './types';
 import { buildingCenter, landRegionAt, placeBuilding, removeEntity, spawnUnit, type Building, type World } from './world';
 
-export type BattleGoal = 'conquest' | 'defence' | 'rescue';
+export type BattleGoal = 'conquest' | 'defence' | 'rescue' | 'spy';
 export type BattleArmy = Partial<Record<MilitaryRole, number>>;
 
 export interface BattleSide {
@@ -93,9 +93,34 @@ export interface BattleState {
   retreated: PlayerId;
   /** A rescue's convoy: what is on the road and what has arrived. */
   rescue?: RescueState;
+  /** A spy mission: what the attacker's spy has done, and its bombs still to go off. */
+  spy?: SpyState;
 }
 
-export const BATTLE_LIMIT: Record<BattleGoal, number> = { conquest: 2400, defence: 1800, rescue: 1200 };
+export interface SpyState {
+  /** Soldiers turned by bribes. */
+  turned: number;
+  /** Bombs that went off. */
+  bombs: number;
+  /** Bombs planted, each going off when the tick reaches `at`, in the order planted. */
+  charges: { building: EntityId; owner: PlayerId; at: number }[];
+}
+
+/** Whether `player` has a spy on the field. */
+export function spyAlive(world: World, player: PlayerId): boolean {
+  for (const id of world.ids) {
+    const u = world.entities.get(id);
+    if (u && u.type === 'unit' && u.owner === player && u.kind === 'spy' && u.hp > 0) return true;
+  }
+  return false;
+}
+
+/** Whether `player` is the attacker in a spy mission: the side the spy-mission rules are for. */
+export function inSpyMission(world: World, player: PlayerId): boolean {
+  return world.battle?.goal === 'spy' && world.battle.attacker === player;
+}
+
+export const BATTLE_LIMIT: Record<BattleGoal, number> = { conquest: 2400, defence: 1800, rescue: 1200, spy: 1200 };
 /** How far from the city the convoy starts (tiles). */
 export const RESCUE_ROUTE = 80;
 /** A convoy unit this close to the city's centre has arrived (tiles). */
@@ -219,7 +244,9 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
     p.age = side.age;
     for (const t of TRACKS) p.research[t] = side.age;
     // a rescue has no stockpiles: nothing to train or build with, so it stays short
-    const stock = b.goal === 'rescue' ? { food: 0, timber: 0, metal: 0, knowledge: 0, oil: 0 } : battleStock(side.age);
+    // a spy mission's attacker has nothing either: its spy works for free
+    const bare = b.goal === 'rescue' || (b.goal === 'spy' && i === att);
+    const stock = bare ? { food: 0, timber: 0, metal: 0, knowledge: 0, oil: 0 } : battleStock(side.age);
     if (side.supplied) for (const r of Object.keys(stock) as ResourceKind[]) stock[r] = Math.floor(stock[r] * 1.5);
     p.stored = stock;
   });
@@ -227,7 +254,9 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
   const sa = gen.starts[att]!;
   const sd = gen.starts[def]!;
   const city = placeBuilding(world, def, 'city', sd.tx - 1, sd.ty - 1, true);
-  const camp = placeBuilding(world, att, 'city', sa.tx - 1, sa.ty - 1, true);
+  // the attacker's camp; in a spy mission, its hideout: a fort that trains spies
+  const spy = b.goal === 'spy';
+  const camp = placeBuilding(world, att, spy ? 'fort' : 'city', sa.tx - 1, sa.ty - 1, true);
   if (b.level === 3) promoteToLarge(world, city);
   world.events.length = 0;
   Borders.recompute(world);
@@ -280,7 +309,7 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
 
   const extraPop: [number, number] = [0, 0];
   extraPop[def] += setToWork(world, def, city, eco.citizens, work);
-  extraPop[att] += setToWork(world, att, camp, CAMP_CITIZENS, []);
+  if (!spy) extraPop[att] += setToWork(world, att, camp, CAMP_CITIZENS, []);
   // the garrison round its city; the attacking army in front of its camp, facing the city
   const held = b.sides[def];
   const coming = b.sides[att];
@@ -290,8 +319,15 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
   ];
   for (const v of placed) extraPop[v.owner]++;
   const veterans = veteransOf(placed).sort((p, q) => p.id - q.id);
+  // a spy mission's spies, in front of its hideout
+  if (spy)
+    for (const t of standingTiles(world, ac.x - dx * 3, ac.y - dy * 3, SPY_MISSION_SPIES)) {
+      spawnUnit(world, att, 'spy', t.x, t.y);
+      extraPop[att]++;
+    }
 
   world.battle = { goal: b.goal, attacker: att, defender: def, place: b.place, limit: b.limit, city: city.id, camp: camp.id, veterans, extraPop, retreated: -1 };
+  if (spy) world.battle.spy = { turned: 0, bombs: 0, charges: [] };
   Borders.recompute(world);
 }
 
@@ -307,6 +343,7 @@ export function updateBattle(world: World): void {
   const v = world.victory;
   if (!b || v.winner >= 0) return;
   if (b.rescue) return updateRescue(world, b, b.rescue);
+  if (b.goal === 'spy') return updateSpy(world, b);
   const end = (winner: PlayerId, reason: 'taken' | 'held' | 'routed') => {
     v.winner = winner;
     v.reason = reason;
@@ -325,6 +362,24 @@ export function updateBattle(world: World): void {
   }
   if (!soldiers) return end(b.defender, 'routed');
   // checked before the tick count moves on: this tick ends at (tick + 1) × DT
+  if (outOfTime(world, b)) end(b.defender, 'held');
+}
+
+/**
+ * A spy mission's end: the city taken by the attacker wins it; the hideout
+ * lost while no spy is alive (none left to act, none to be trained) loses it;
+ * so does the clock running out. Having no soldiers ends nothing.
+ */
+function updateSpy(world: World, b: BattleState): void {
+  const v = world.victory;
+  const end = (winner: PlayerId, reason: 'taken' | 'exposed' | 'held') => {
+    v.winner = winner;
+    v.reason = reason;
+  };
+  const city = world.entities.get(b.city);
+  if (city && city.owner === b.attacker) return end(b.attacker, 'taken');
+  const hideout = world.entities.get(b.camp);
+  if ((!hideout || hideout.hp <= 0 || hideout.owner !== b.attacker) && !spyAlive(world, b.attacker)) return end(b.defender, 'exposed');
   if (outOfTime(world, b)) end(b.defender, 'held');
 }
 

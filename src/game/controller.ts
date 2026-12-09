@@ -10,6 +10,7 @@ import { saveGame } from '../sim/save';
 import { Session } from '../sim/session';
 import type { BuildingKind, EntityId, TrackKind, UnitKind } from '../sim/types';
 import { BUILD_MENU } from '../sim/buildings/kinds';
+import { inSpyMission } from '../sim/battle';
 import { buildingCenter, siteAt, type Entity, type World, type WorldSetup } from '../sim/world';
 import { deploySite, siteSeen } from '../render/layers/sites';
 import { Camera, START_ZOOM } from '../render/camera';
@@ -367,7 +368,9 @@ export class GameController {
     if (!t || t.owner === this.localPlayer) return false;
     const kind = mode ?? (t.type === 'building' ? 'sabotage' : 'bribe');
     if ((kind === 'sabotage') !== (t.type === 'building')) {
-      this.message(kind === 'sabotage' ? 'Sabotage: choose an enemy building' : 'Bribe: choose an enemy soldier', 'warn');
+      const mission = inSpyMission(this.world, this.localPlayer);
+      const what = kind === 'sabotage' ? (mission ? 'Plant a bomb' : 'Sabotage') : mission ? 'Turn soldier' : 'Bribe';
+      this.message(`${what}: choose an enemy ${kind === 'sabotage' ? 'building' : 'soldier'}`, 'warn');
       return false;
     }
     return this.order({ kind, units: spies, target: t.id }, 'attack', t.type === 'building' ? buildingCenter(t) : t, t);

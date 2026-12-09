@@ -104,11 +104,18 @@ describe('city capture', () => {
     expect(city.hp).toBe(city.maxHp);
   });
 
-  it('a reduced city left alone recovers', () => {
+  it('a reduced city left alone stays reduced: only citizens repairing it bring it back', () => {
     const { s, city } = siege();
     reduce(s, city);
     s.run(20 * 120);
-    expect(city.reduced).toBe(false);
-    expect(city.hp).toBeGreaterThan(0);
+    expect(city.reduced).toBe(true);
+    expect(city.hp).toBe(0);
+  });
+
+  it('a damaged city does not heal on its own', () => {
+    const { s, city } = siege();
+    city.hp = city.maxHp / 2;
+    s.run(20 * 60);
+    expect(city.hp).toBe(city.maxHp / 2);
   });
 });

@@ -1,8 +1,9 @@
 /**
  * World-space overlays: supply radius around wagons and generals, a marker on
- * units bleeding to attrition, and the occupation ring on contested cities.
+ * units bleeding to attrition, the occupation ring on contested cities, and
+ * the countdown on a spy's bombs.
  */
-import { CAPTURE_RADIUS, CAPTURE_SECONDS, SUPPLY_RADIUS } from '../../sim/config';
+import { BOMB_FUSE, CAPTURE_RADIUS, CAPTURE_SECONDS, DT, SUPPLY_RADIUS } from '../../sim/config';
 import { suffersAttrition, isSupplyProvider } from '../../sim/territory/attrition';
 import { buildingCenter, type World } from '../../sim/world';
 import { palette } from '../colors';
@@ -100,5 +101,49 @@ export function drawCaptureRings(ctx: CanvasRenderingContext2D, world: World, ti
     ctx.beginPath();
     ctx.arc(x * tile, y * tile, tile * 2.4, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
     ctx.stroke();
+  }
+}
+
+/**
+ * A spy mission's bombs: over each building with a charge set, a dark disc
+ * with a burning fuse ring that shortens as it runs down, and the whole
+ * seconds left. Iso space; drawn over the fog, for both sides.
+ */
+export function drawCharges(ctx: CanvasRenderingContext2D, world: World, zoom: number, now: number): void {
+  const charges = world.battle?.spy?.charges;
+  if (!charges || charges.length === 0) return;
+  const k = 1 / Math.max(0.6, Math.min(1.6, zoom));
+  const r = 11 * k;
+  for (const c of charges) {
+    const b = world.entities.get(c.building);
+    if (!b || b.type !== 'building' || b.hp <= 0) continue;
+    const left = Math.max(0, (c.at - world.tick) * DT);
+    const frac = Math.min(1, left / BOMB_FUSE);
+    const centre = buildingCenter(b);
+    const s = tileToIso(centre.x, centre.y);
+    const x = s.x;
+    const y = s.y - 34 - b.size * 6;
+    // the disc
+    ctx.fillStyle = 'rgba(20,14,8,0.82)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    // the fuse: a ring burning down from the top, its spark flickering at the end
+    ctx.strokeStyle = 'rgba(214,84,60,0.95)';
+    ctx.lineWidth = 2.5 * k;
+    ctx.beginPath();
+    ctx.arc(x, y, r - 1.5 * k, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+    ctx.stroke();
+    const end = -Math.PI / 2 + frac * Math.PI * 2;
+    const flicker = 0.7 + 0.3 * Math.sin(now / 60);
+    ctx.fillStyle = `rgba(255,214,120,${flicker})`;
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(end) * (r - 1.5 * k), y + Math.sin(end) * (r - 1.5 * k), 2.2 * k, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#efe4c8';
+    ctx.font = `600 ${Math.round(11 * k)}px "Palatino Linotype", Palatino, Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(Math.ceil(left)), x, y + 0.5 * k);
   }
 }

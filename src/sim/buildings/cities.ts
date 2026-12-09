@@ -9,7 +9,6 @@ import {
   CAPTURE_RADIUS,
   CAPTURE_SECONDS,
   CAPTURED_HP_FRACTION,
-  CITY_REGEN_PER_SEC,
   DT,
   REDUCED_RECOVER_FRACTION,
   UNIT_DEFS,
@@ -148,19 +147,14 @@ export function updateCapture(world: World): void {
         attacker = owner;
       }
     }
-    if (!city.reduced) {
-      if (!hostileNear && city.hp < city.maxHp) city.hp = Math.min(city.maxHp, city.hp + CITY_REGEN_PER_SEC * DT);
-      continue;
-    }
+    // a city never heals on its own: only citizens repairing it restore it
+    if (!city.reduced) continue;
     const defenders = around.get(city.owner) ?? 0;
     if (defenders > 0 || contested || attacker < 0) {
       city.captureBy = -1;
       city.captureTime = 0;
-      if (!hostileNear) {
-        // Left alone, a reduced city slowly rebuilds and eventually stands again.
-        city.hp = Math.min(city.maxHp, city.hp + CITY_REGEN_PER_SEC * DT);
-        if (city.hp >= city.maxHp * REDUCED_RECOVER_FRACTION) city.reduced = false;
-      }
+      // repaired far enough, with the enemy gone, a reduced city stands again
+      if (!hostileNear && city.hp >= city.maxHp * REDUCED_RECOVER_FRACTION) city.reduced = false;
       continue;
     }
     if (city.captureBy !== attacker) {

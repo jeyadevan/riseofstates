@@ -10,7 +10,7 @@ import { humanPower } from './diplomacy';
 import { battleResult } from './fought';
 import { advance } from './play';
 import { applyCampaignCommand, type CampaignCommand } from './rules';
-import { addArmy } from './army';
+import { addArmy, armySize } from './army';
 import type { Army, BattleResult, Campaign, CampaignEvent, Help, PendingBattle } from './types';
 
 export { humanPower };
@@ -37,6 +37,8 @@ export interface BattleReport {
   changes: string[];
   /** Rescues only: the wagons sent and arrived, and the province's stores after it. */
   rescue?: { help: Help; wagons: number; arrived: number; stores: number };
+  /** Won spy missions with any soldiers turned: those the province kept (as many as it holds). */
+  spy?: { turned: Army };
 }
 
 /** The turn report's lines: the final war first, the rest in order. */
@@ -77,7 +79,7 @@ export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage }
   // diplomacy and help: the answer, or what set out, as a notice
   if (cmd.kind === 'propose' || cmd.kind === 'breakAlliance' || cmd.kind === 'askHelp')
     return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
-  if (cmd.kind !== 'attack') return { stage: { kind: 'turn', notice: null } };
+  if (cmd.kind !== 'attack' && cmd.kind !== 'spy') return { stage: { kind: 'turn', notice: null } };
   const stage = proceed(c);
   // an overpowering attack: the province surrendered with no battle
   if (stage.kind === 'turn') return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
@@ -99,13 +101,18 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
   const youAttacked = b.attacker === human;
   const youWon = (applied.winner === 'attacker') === youAttacked;
   const place = to.name;
-  const headline = youAttacked
-    ? youWon
-      ? `You took ${place} from ${def.name}.`
-      : `${def.name} held ${place}.`
-    : youWon
-      ? `You held ${place} against ${att.name}.`
-      : `${att.name} took ${place}.`;
+  const headline =
+    b.kind === 'spy'
+      ? youWon
+        ? `Your spy overthrew ${def.name}'s rule in ${place}.`
+        : `${def.name} caught your spy in ${place}.`
+      : youAttacked
+        ? youWon
+          ? `You took ${place} from ${def.name}.`
+          : `${def.name} held ${place}.`
+        : youWon
+          ? `You held ${place} against ${att.name}.`
+          : `${att.name} took ${place}.`;
   return {
     province: place,
     attacker: att.name,
@@ -119,6 +126,8 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
       { power: def.id, age: def.age, before: held, after: applied.defenderSurvivors },
     ],
     changes: c.log.slice(logged).map((e) => e.text),
+    // what the province kept of them: the rest found no room
+    ...(b.kind === 'spy' && youWon && armySize(to.garrison) > 0 ? { spy: { turned: { ...to.garrison } } } : {}),
   };
 }
 

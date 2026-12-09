@@ -41,6 +41,8 @@ export interface Province {
   /** Centre, in raster cells. */
   cx: number;
   cy: number;
+  /** A spy was caught here: no spy may be sent into it while the round is under this (0 for none). */
+  alertUntil: number;
 }
 
 export interface Power {
@@ -109,9 +111,10 @@ export interface PendingBattle {
   /**
    * Conquest when the player attacks (or two AI powers fight); defence when
    * the player is attacked; rescue when an enemy ambushes an ally's convoy to
-   * the player (the ambusher is the attacker).
+   * the player (the ambusher is the attacker); spy when the player sends a spy
+   * to overthrow a province (the army is empty).
    */
-  kind: 'conquest' | 'defence' | 'rescue';
+  kind: 'conquest' | 'defence' | 'rescue' | 'spy';
   /** Rescues only: the convoy. */
   rescue?: RescueCargo;
   /** Supply wagons the attack carries from its province's stores (only when some). */
@@ -131,7 +134,7 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught';
   province: number;
   text: string;
 }

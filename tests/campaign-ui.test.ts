@@ -10,6 +10,7 @@ import { provinceView, topBar } from '../src/campaign/view';
 import { UNIT_DEFS } from '../src/sim/config';
 import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, ProvincePanel, TurnReport, unitCount } from '../src/ui/CampaignPanels';
 import { CampaignScreen } from '../src/ui/CampaignScreen';
+import type { Campaign } from '../src/campaign/types';
 import { allyCampaign, pendingCampaign } from './helpers';
 
 /** Rendered markup with React's escaped apostrophes put back. */
@@ -30,13 +31,13 @@ describe('campaign screen panels', () => {
     cap.garrison = { light: 5 };
     cap.fresh = { light: 2 };
     let v = provinceView(c, 0, cap.id);
-    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none }));
+    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none }));
     for (const r of v.recruit) expect(out).toContain(String(r.cost));
     expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack.');
     expect(out).toContain('of 3'); // ready light infantry: 3 of 5
     c.powers[0]!.treasury = 0;
     v = provinceView(c, 0, cap.id);
-    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none }));
+    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none }));
     expect(out).toContain('Not enough Treasury');
     const recruitButtons = out.match(/<button[^>]*>Recruit<\/button>/g) ?? [];
     expect(recruitButtons.length).toBe(v.recruit.length);
@@ -137,7 +138,7 @@ function ambushed() {
 
 describe('alliances and rescues on screen', () => {
   const panel = (v: ReturnType<typeof provinceView>) =>
-    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none }));
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none }));
 
   it('the province panel offers an alliance, and help with ally, kind and escort', () => {
     const { c, p, enemy, ally } = allyCampaign();
@@ -170,5 +171,55 @@ describe('alliances and rescues on screen', () => {
     if (stage.kind !== 'result') throw new Error('no result');
     const out = html(createElement(BattleResultCard, { report: stage.report, onContinue: none }));
     expect(out).toContain(`Stores in ${c.provinces[p]!.name}: `);
+  });
+});
+
+describe('spy missions on the campaign screen', () => {
+  /** A campaign whose player has 200 in the treasury, with a rival's province (its capital when `capital`) beside one of the player's. */
+  function beside(capital = false) {
+    const c = newCampaign({ seed: 9, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
+    c.powers[0]!.treasury = 200;
+    for (const to of c.provinces) {
+      if (to.owner === 0 || (to.level === 3) !== capital) continue;
+      const j = [...to.land, ...to.sea].find((k) => c.provinces[k]!.level !== 3);
+      if (j === undefined) continue;
+      c.provinces[j]!.owner = 0;
+      return { c, to };
+    }
+    throw new Error('no province');
+  }
+  const panel = (c: Campaign, id: number) =>
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none }));
+
+  it('an enemy province offers Send a spy with its price, or the reason it cannot', () => {
+    const { c, to } = beside();
+    expect(provinceView(c, 0, to.id).spy).toEqual({ price: 120, ok: true, reason: '' });
+    expect(provinceView(c, 0, c.powers[0]!.capital).spy).toBeNull();
+    const out = panel(c, to.id);
+    expect(out).toMatch(/<button[^>]*>Send a spy \(120\)<\/button>/);
+    expect(out).not.toMatch(/<button[^>]*disabled[^>]*>Send a spy/);
+    expect(out).toContain(`Your one attack this turn. A won mission makes ${to.name} yours.`);
+    const { c: c2, to: capital } = beside(true);
+    const refused = panel(c2, capital.id);
+    expect(refused).toMatch(/<button[^>]*disabled[^>]*>Send a spy \(120\)<\/button>/);
+    expect(refused).toContain('A capital cannot be overthrown');
+  });
+
+  it('the spy prompt states the mission and offers Fight and Auto-resolve', () => {
+    const { c, to } = beside();
+    expect(applyCampaignCommand(c, 0, { kind: 'spy', to: to.id })).toEqual({ ok: true });
+    const b = c.pending!;
+    const out = html(createElement(BattlePrompt, { c, battle: b, odds: odds(c, b), onFight: none, onAuto: none }));
+    for (const t of [`Spy mission in ${to.name}`, `Sabotage ${to.name} and capture it within 20:00.`, 'Five spies and a hideout', 'Turned soldiers become yours', '>Fight<', 'Auto-resolve', `${Math.round(100 * odds(c, b))}%`])
+      expect(out).toContain(t);
+  });
+
+  it("a won spy mission's result card lists the turned soldiers now holding the province", () => {
+    const { c, to } = beside();
+    applyCampaignCommand(c, 0, { kind: 'spy', to: to.id });
+    const report = settleBattle(c, { winner: 'attacker', attackerSurvivors: { light: 3, ranged: 1 }, defenderSurvivors: {}, fortsLeft: 0 }, true);
+    const out = html(createElement(BattleResultCard, { report, onContinue: none }));
+    expect(out).toContain(report.headline);
+    expect(out).toContain(`Turned soldiers now holding ${to.name}: 3 ${UNIT_DEFS.light.names[0]}`);
   });
 });

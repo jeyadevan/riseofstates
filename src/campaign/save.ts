@@ -7,12 +7,13 @@
  * Version 2 adds `battle`: a battle in progress, as the match save text of
  * its world, for the battle the campaign has waiting. Version 3 adds the
  * alliances, the convoy on the road, province stores and the powers'
- * proposal and help counters. Older saves load, with none of those.
+ * proposal and help counters. Version 4 adds the provinces' alert after a
+ * caught spy. Older saves load, with none of those.
  */
 import type { Campaign } from './types';
 
 const FORMAT = 'rise-of-states-campaign';
-const VERSION = 3;
+const VERSION = 4;
 
 interface CampaignFile {
   format: typeof FORMAT;
@@ -37,7 +38,7 @@ export function loadCampaignFile(text: string): { campaign: Campaign; battle: st
   if (file === null || typeof file !== 'object' || file.format !== FORMAT || typeof file.version !== 'number' || !file.campaign || typeof file.campaign !== 'object')
     throw new Error('Not a campaign save');
   if (file.version > VERSION) throw new Error('This campaign was saved by a newer version');
-  if (file.version < 3) upgradeCampaign(file.campaign);
+  if (file.version < 4) upgradeCampaign(file.campaign);
   const battle = file.battle ?? null;
   // a battle belongs to the attack the campaign has waiting
   if (battle !== null && (typeof battle !== 'string' || !file.campaign.pending)) throw new Error('This campaign save is damaged');
@@ -48,9 +49,12 @@ export function loadCampaign(text: string): Campaign {
   return loadCampaignFile(text).campaign;
 }
 
-/** Gives a campaign saved before version 3 the fields that version added, at their starting values. */
+/** Gives a campaign saved before version 4 the fields versions 3 and 4 added, at their starting values. */
 function upgradeCampaign(c: Campaign): void {
-  for (const p of c.provinces ?? []) p.stores ??= 0;
+  for (const p of c.provinces ?? []) {
+    p.stores ??= 0;
+    p.alertUntil ??= 0;
+  }
   for (const p of c.powers ?? []) {
     p.refusedUntil ??= 0;
     p.helpFrom ??= 0;

@@ -107,6 +107,7 @@ export function ProvincePanel({
   onPropose,
   onBreak,
   onAskHelp,
+  onSpy,
 }: {
   view: ProvinceView;
   pick: Army;
@@ -117,6 +118,8 @@ export function ProvincePanel({
   onBreak: () => void;
   /** Asks the chosen ally for help; the escort is the units chosen in the garrison (`pick`). */
   onAskHelp: (ally: number, help: Help) => void;
+  /** Sends a spy into this province (another power's). */
+  onSpy: () => void;
 }) {
   const colour = powerColor(view.ownerId);
   return (
@@ -177,6 +180,15 @@ export function ProvincePanel({
         </>
       )}
       {view.help && <HelpForm help={view.help} escort={armySize(pick)} onAskHelp={onAskHelp} />}
+      {view.spy && (
+        <div className="province-spy">
+          <button type="button" className="cmd" disabled={!view.spy.ok} onClick={onSpy}>
+            Send a spy ({view.spy.price})
+          </button>
+          {!view.spy.ok && <span className="recruit-why">{view.spy.reason}</span>}
+          <span className="province-hint">Your one attack this turn. A won mission makes {view.name} yours.</span>
+        </div>
+      )}
       {view.fortify && (
         <div className="province-fortify">
           <button type="button" className="cmd" disabled={view.fortify.why !== null} onClick={onFortify}>
@@ -252,6 +264,43 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
   const to = c.provinces[battle.to]!;
   const youAttack = att.ai === null;
   const yours = youAttack ? odds : 1 - odds;
+  if (battle.kind === 'spy') {
+    return (
+      <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
+        <div className="menu-card campaign-card">
+          <h1 id="prompt-title">Spy mission in {to.name}</h1>
+          <p className="menu-sub">Sabotage {to.name} and capture it within 20:00.</p>
+          <div className="prompt-sides">
+            <section>
+              <h2>
+                <span className="power-dot" style={{ background: powerColor(att.id).fill }} /> {att.name}
+              </h2>
+              <p className="province-line">Five spies and a hideout</p>
+              <p className="province-line">Turned soldiers become yours</p>
+            </section>
+            <section>
+              <h2>
+                <span className="power-dot" style={{ background: powerColor(def.id).fill }} /> {def.name}
+              </h2>
+              <p className="province-line">
+                Defending, {AGE_NAMES[def.age]} Age, {to.forts === 0 ? 'no forts' : plural(to.forts, 'fort')}
+              </p>
+              <ArmyList army={to.garrison} age={def.age} />
+            </section>
+          </div>
+          <p className="prompt-odds">Your chance by auto-resolve: {Math.round(100 * yours)}%</p>
+          <div className="prompt-actions">
+            <button className="primary" onClick={onFight} autoFocus>
+              Fight
+            </button>
+            <button className="cmd" onClick={onAuto}>
+              Auto-resolve
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (battle.kind === 'rescue') {
     const cargo = battle.rescue!;
     const goal =
@@ -372,6 +421,15 @@ export function BattleResultCard({ report, onContinue }: { report: BattleReport;
             );
           })}
         </div>
+        {report.spy && (
+          <p className="province-line">
+            Turned soldiers now holding {report.province}:{' '}
+            {CAMPAIGN_UNITS.filter((k) => (report.spy!.turned[k] ?? 0) > 0)
+              .map((k) => unitCount(report.spy!.turned[k] ?? 0, UNIT_DEFS[k].names[report.sides[0]!.age]))
+              .join(', ')}
+            .
+          </p>
+        )}
         {report.rescue?.help === 'supplies' && (
           <p className="province-line">
             Stores in {report.province}: {plural(report.rescue.stores, 'supply wagon')}.

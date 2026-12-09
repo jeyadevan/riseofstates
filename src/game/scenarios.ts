@@ -447,7 +447,7 @@ export function applyDemo(world: World, name: string): { x: number; y: number } 
  * lowest-id foreign neighbour with its whole garrison, or that neighbour's
  * owner attacks it.
  */
-export function devBattle(seed: number, defend: boolean, rescue?: 'supplies' | 'troops'): WorldSetup {
+export function devBattle(seed: number, defend: boolean, rescue?: 'supplies' | 'troops', spy?: boolean): WorldSetup {
   const c = newCampaign({ seed, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
   for (const p of c.provinces) {
     if (p.owner !== 0) continue;
@@ -470,6 +470,8 @@ export function devBattle(seed: number, defend: boolean, rescue?: 'supplies' | '
       };
       return battleSetup(c, { from: q.id, to: p.id, attacker: q.owner, defender: 0, army, kind: 'rescue', rescue: cargo });
     }
+    // a spy mission into q, its garrison against a hideout and a spy
+    if (spy) return battleSetup(c, { from: p.id, to: q.id, attacker: 0, defender: q.owner, army: {}, kind: 'spy' });
     const b: PendingBattle = defend
       ? { from: q.id, to: p.id, attacker: q.owner, defender: 0, army: { ...q.garrison }, kind: 'defence' }
       : { from: p.id, to: q.id, attacker: 0, defender: q.owner, army: { ...p.garrison }, kind: 'conquest' };

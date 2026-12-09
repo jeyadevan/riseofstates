@@ -18,7 +18,8 @@ import { isAir, isNaval, layerOf } from './units/kinds';
 import { cargoCount, coastNear, meetingPoint, planFerries, roomAboard, waterBodyAt } from './units/transport';
 import { missileCount, missileRange } from './units/missiles';
 import { advanceAge, ageBlocker } from './tech/ages';
-import { bribeBlocker, bribeCost, forcedMarch, nextUnexplored, restLeft, sabotageBlocker } from './units/agents';
+import { bribeBlocker, bribePrice, forcedMarch, nextUnexplored, restLeft, sabotageBlocker } from './units/agents';
+import { inSpyMission } from './battle';
 import { applyResearch, researchBlocker } from './tech/tracks';
 
 export type Command =
@@ -168,6 +169,13 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       if (!b || b.owner !== player) return fail('Not your building');
       if (b.progress < 1) return fail('Still under construction');
       if (b.reduced) return fail('City is reduced');
+      // a spy mission: the hideout trains spies, free, in any age and as many as there is room for
+      if (inSpyMission(world, player)) {
+        if (b.id !== world.battle!.camp || cmd.unit !== 'spy') return fail('The hideout trains only spies');
+        if (b.queue.length >= TRAIN_QUEUE_MAX) return fail('Queue is full');
+        if (p.pop + queuedCount(world, player) >= popLimit(world, player)) return fail('Population limit reached');
+        return OK;
+      }
       const def = UNIT_DEFS[cmd.unit];
       if (!def || !trains(b.kind, cmd.unit)) return fail(`${BUILDING_DEFS[b.kind].name} cannot train that`);
       if (p.age < def.minAge) return fail(`Requires the ${AGE_NAMES[def.minAge]} Age`);
@@ -314,7 +322,7 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       const why = bribeBlocker(world, player, t);
       if (why) return fail(why);
       if (t && t.type === 'unit') {
-        const cost = bribeCost(t);
+        const cost = bribePrice(world, player, t);
         if (!canAfford(p, cost)) return fail(missing(p, cost));
       }
       return OK;
@@ -432,7 +440,7 @@ export function applyCommand(world: World, player: PlayerId, cmd: Command): Vali
     case 'train': {
       const b = getBuilding(world, cmd.building);
       if (!b) break;
-      const cost = unitCost(p, cmd.unit);
+      const cost = inSpyMission(world, player) ? {} : unitCost(p, cmd.unit);
       pay(p, cost);
       // what each queued unit cost, so a cancel refunds what was paid
       b.queuePaid ??= b.queue.map((k) => UNIT_DEFS[k].cost);

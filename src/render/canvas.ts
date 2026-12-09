@@ -18,7 +18,7 @@ import { HP_GOOD, HP_LOW, HP_MID, palette, SELECT_COLOR } from './colors';
 import { tileToIso } from './iso';
 import { BordersLayer } from './layers/borders';
 import { EffectsLayer } from './layers/effects';
-import { drawAttritionMarks, drawCaptureRings, drawSupplyRadius, type ViewBounds } from './layers/overlays';
+import { drawAttritionMarks, drawCaptureRings, drawCharges, drawSupplyRadius, type ViewBounds } from './layers/overlays';
 import { drawDestinations, drawGroundPings, drawShoalMarks, drawTargetMarks, type OrderPing } from './layers/orders';
 import { RoadsLayer } from './layers/roads';
 import { TerrainLayer } from './layers/terrain';
@@ -151,6 +151,7 @@ export class Renderer {
     }
     drawTargetMarks(ctx, world, view.pings, view.selection, view.localPlayer, alpha, cam.zoom, now, (e) => this.fog.shows(e));
     drawGroundPings(ctx, view.pings, cam.zoom, now);
+    drawCharges(ctx, world, cam.zoom, now);
     if (view.hoverSite >= 0) drawSiteLabel(ctx, world, this.fog, view.localPlayer, view.hoverSite, cam.zoom);
     for (const id of view.selection) {
       const b = world.entities.get(id);

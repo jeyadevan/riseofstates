@@ -66,7 +66,7 @@ export function CampaignScreen({
     }
     setNotice(out.stage.kind === 'turn' ? out.stage.notice : null);
     // orders that change more than this turn's own plans are saved at once
-    if (cmd.kind === 'endTurn' || cmd.kind === 'attack' || cmd.kind === 'propose' || cmd.kind === 'breakAlliance' || cmd.kind === 'askHelp') reach(out.stage);
+    if (cmd.kind === 'endTurn' || cmd.kind === 'attack' || cmd.kind === 'spy' || cmd.kind === 'propose' || cmd.kind === 'breakAlliance' || cmd.kind === 'askHelp') reach(out.stage);
     else setStage(out.stage);
   };
 
@@ -145,6 +145,7 @@ export function CampaignScreen({
               setPick({});
               order({ kind: 'askHelp', province: view.id, ally, help, escort });
             }}
+            onSpy={() => order({ kind: 'spy', to: view.id })}
           />
         ) : (
           <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>
