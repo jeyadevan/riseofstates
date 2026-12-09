@@ -101,7 +101,7 @@ On an enemy province's panel, beside the attack controls:
   - `SPY_MISSION_PRICE = 120` from the treasury (builder's call: about four basic soldiers);
   - the player's one attack for the turn. A turn with a spy mission has no attack, and the reverse.
 - **No army leaves the player's provinces.** The spy is not taken from any garrison.
-- **When refused,** the panel says why: "You have already attacked this turn", "A capital cannot be overthrown", "Ostrava is on alert for 2 more turns", "You need 120 in the treasury".
+- **When refused,** the panel says why: "You have already attacked this turn", "A capital cannot be overthrown", "Ostrava is on alert for 3 more turns", "You need 120 in the treasury".
 - Sending a spy makes a pending battle at once. The prompt opens as it does for an attack.
 
 ### The prompt
@@ -148,7 +148,7 @@ On an enemy province's panel, beside the attack controls:
 - The province stays the defender's.
 - Its garrison is the defender's soldiers still standing, and still theirs, at the end. Soldiers that were turned or killed are gone.
 - Its forts are those still standing.
-- **Alert:** `ALERT_TURNS = 3`. The province can't be targeted by a spy mission again for three of the player's turns.
+- **Alert:** `ALERT_TURNS = 3`. The province can't be targeted by a spy mission again for the three player turns after the one the spy was caught in (the user's call, 2026-12-09); the next turn reads "on alert for 3 more turns".
 - **The log reads:** "Naisavia caught your spy in Ostrava."
 
 ## The spy mission battle

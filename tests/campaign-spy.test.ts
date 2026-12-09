@@ -145,7 +145,29 @@ describe('the spy mission resolved', () => {
     expect(c.log.at(-1)).toMatchObject({ kind: 'overthrow', power: 0, province: to.id, text: `Your spy overthrew ${def}'s rule in ${to.name}.` });
   });
 
-  it('a caught spy leaves the province on alert for 3 turns', () => {
+  it('a caught spy leaves the province on alert for the next 3 turns', () => {
+    const c = campaign();
+    const { from, to } = target(c);
+    const b = spyBattle(c, from, to);
+    c.pending = b;
+    applyBattleResult(c, b, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: { light: 3 }, fortsLeft: 0 });
+    const caught = c.round;
+    const me = c.powers[0]!;
+    for (const [later, left] of [
+      [1, '3 more turns'],
+      [2, '2 more turns'],
+      [3, '1 more turn'],
+    ] as const) {
+      c.round = caught + later;
+      me.attacked = false;
+      me.treasury = 200;
+      expect(refused(c, to.id)).toBe(`${to.name} is on alert for ${left}`);
+    }
+    c.round = caught + 4;
+    expect(refused(c, to.id)).toBeNull();
+  });
+
+  it('a caught spy leaves the province to its owner, the garrison as it fought', () => {
     const c = campaign();
     const { from, to } = target(c);
     const def = c.powers[to.owner]!.name;
@@ -160,7 +182,6 @@ describe('the spy mission resolved', () => {
     expect(to.garrison).toEqual({ light: 7 });
     expect(to.fresh).toEqual({ light: 7 });
     expect(to.forts).toBe(3);
-    expect(to.alertUntil).toBe(c.round + 3);
     expect(JSON.stringify(from)).toBe(before);
     expect(c.log.at(-1)).toMatchObject({ kind: 'caught', power: owner, province: to.id, text: `${def} caught your spy in ${to.name}.` });
   });
@@ -243,6 +264,6 @@ describe('a fought spy mission', () => {
     expect(report.headline).toBe(`${def} caught your spy in ${to.name}.`);
     expect(report.youWon).toBe(false);
     expect(report.spy).toBeUndefined();
-    expect(to.alertUntil).toBe(c.round + 3);
+    expect(to.alertUntil).toBe(c.round + 4); // this turn, then 3 more
   });
 });

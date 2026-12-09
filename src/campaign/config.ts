@@ -124,7 +124,7 @@ export const GENERAL_BONUS = 1.1;
 
 /** Spy missions: what sending a spy costs. */
 export const SPY_MISSION_PRICE = 120;
-/** Spy missions: the turns a province that caught a spy stays on alert (no spy may be sent into it). */
+/** Spy missions: the turns after the one it caught a spy in that a province stays on alert (no spy may be sent into it). */
 export const ALERT_TURNS = 3;
 /** Spy missions: the auto-resolve odds, less for each soldier and fort, within min..max. */
 export const SPY_ODDS = { base: 0.75, perUnit: 0.025, perFort: 0.1, min: 0.1, max: 0.75 };
