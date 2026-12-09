@@ -32,6 +32,7 @@ import {
   BOMB_FUSE,
   SPY_COOLDOWN,
   SPY_MISSION_COOLDOWN,
+  SPY_RAID_COOLDOWN,
   SPY_MISSION_REACH,
   SPY_MISSION_SIGHT,
   SPY_DETECT_RANGE,
@@ -299,7 +300,9 @@ export function stepSpy(world: World, u: Unit, o: Extract<UnitOrder, { type: 'sa
     world.events.push({ kind: 'notice', player: was, text: 'One of your soldiers was bribed by an enemy spy' });
     if (mission) turnedAway(world, t, was, mission);
   }
-  u.readyAt = world.tick + Math.round((mission ? SPY_MISSION_COOLDOWN : SPY_COOLDOWN) / DT);
+  // a spy the AI sends rests longer than the player's, so the player has time to hunt it
+  const rest = mission ? (p.ai ? SPY_RAID_COOLDOWN : SPY_MISSION_COOLDOWN) : SPY_COOLDOWN;
+  u.readyAt = world.tick + Math.round(rest / DT);
   // in a spy mission acting gives nothing away: only a soldier close by sees the spy
   if (!mission) u.revealedUntil = world.tick + Math.round(SPY_REVEAL_SECONDS / DT);
   toIdle(world, u);

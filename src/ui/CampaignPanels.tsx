@@ -4,7 +4,7 @@ import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE } from '../c
 import type { BattleReport } from '../campaign/flow';
 import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
 import { armySize } from '../campaign/army';
-import { humanPower } from '../campaign/diplomacy';
+import { humanPower, treatyWith } from '../campaign/diplomacy';
 import { validateCampaignCommand } from '../campaign/rules';
 import type { ProvinceView, TopBar } from '../campaign/view';
 import { powerColor } from '../render/colors';
@@ -592,7 +592,13 @@ export function TurnReport({
           {events.map((e, i) => (
             <li key={i}>
               <span className="power-dot" style={{ background: powerColor(e.power).fill }} /> {e.text}
-              {e.kind === 'peaceOffer' && c.peaceOffers.includes(e.power) && <OfferAnswer c={c} power={e.power} onAnswer={onAnswer} />}
+              {e.kind === 'peaceOffer' &&
+                (c.peaceOffers.includes(e.power) ? (
+                  <OfferAnswer c={c} power={e.power} onAnswer={onAnswer} />
+                ) : (
+                  // answered: what came of it (nothing to say of a power that has fallen since)
+                  c.powers[e.power]?.alive && <span className="report-answer">{treatyWith(c, e.power) ? 'Peace made.' : 'Declined.'}</span>
+                ))}
             </li>
           ))}
         </ul>

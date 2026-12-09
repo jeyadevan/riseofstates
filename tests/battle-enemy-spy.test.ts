@@ -73,10 +73,15 @@ describe('the battle AI plays the spy side', () => {
     expect(spy.hp <= 0 || Math.hypot(spy.x - guard.x, spy.y - guard.y) > before).toBe(true);
   });
 
-  it('a careless defender loses the city within 20:00', () => {
+  it('a careless defender keeps its defences for 8 minutes, then loses the city within 20:00', () => {
     const s = new Session(enemySpies());
     const w = s.world;
-    for (let i = 0; i < 1200 * TICK_RATE && w.victory.winner < 0; i++) s.step();
+    let reduced = -1;
+    for (let i = 0; i < 1200 * TICK_RATE && w.victory.winner < 0; i++) {
+      s.step();
+      if (reduced < 0 && getBuilding(w, w.battle!.city)?.reduced) reduced = i / TICK_RATE;
+    }
+    expect(reduced).toBeGreaterThanOrEqual(480);
     expect(w.victory).toMatchObject({ winner: 1, reason: 'taken' });
   });
 });
