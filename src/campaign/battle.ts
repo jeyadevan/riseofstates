@@ -392,6 +392,8 @@ function eliminate(c: Campaign, loser: number, captor: number): void {
   const out = c.powers[loser]!;
   out.alive = false;
   c.allies = c.allies.filter((a) => a !== loser);
+  c.treaties = c.treaties.filter((t) => t.power !== loser);
+  c.peaceOffers = c.peaceOffers.filter((a) => a !== loser);
   for (const q of c.provinces) {
     if (q.owner !== loser) continue;
     q.owner = captor;

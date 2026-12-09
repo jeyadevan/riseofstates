@@ -111,7 +111,7 @@ describe('alliances and help in the view', () => {
     expect(v.diplomacy).toEqual({ action: 'propose', power: enemy, why: null });
     c.proposedRound = c.round;
     v = provinceView(c, 0, theirs);
-    expect(v.diplomacy!.why).toBe('You have already proposed an alliance this turn');
+    expect(v.diplomacy!.why).toBe('You have already made a proposal this turn');
     const allied = provinceView(c, 0, c.provinces.find((q) => q.owner === ally)!.id);
     expect(allied.relation).toBe('ally');
     expect(allied.diplomacy).toEqual({ action: 'break', power: ally, why: null });

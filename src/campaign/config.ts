@@ -103,6 +103,18 @@ export const MAX_ALLIES = 2;
 export const REFUSAL_TURNS = 3;
 /** After the player breaks an alliance, no power accepts one for this many turns. */
 export const DISTRUST_TURNS = 10;
+/** Share of its income a power at peace pays in tribute each turn. */
+export const TRIBUTE_SHARE = 0.2;
+/** A power pays tribute (and offers peace with it) only to a player this many times as strong. */
+export const TRIBUTE_RATIO = 2;
+/** An AI power this many times as strong as the player breaks a peace with it. */
+export const BREAK_RATIO = 2;
+/** An AI power this many times as strong as the player makes no peace with it. */
+export const ACCEPT_RATIO = 1.5;
+/** An AI power keeps a peace at least this many rounds before it breaks it. */
+export const MIN_PEACE_TURNS = 5;
+/** A refused peace term (or a declined offer of peace) is not asked again for this many turns. */
+export const PEACE_REFUSAL_TURNS = 3;
 /** An ally helps at most once in this many turns. */
 export const HELP_TURNS = 3;
 /** Supply wagons in a supply convoy. */

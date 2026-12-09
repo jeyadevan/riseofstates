@@ -423,6 +423,8 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     refusedUntil: 0,
     helpFrom: 0,
     spyFrom: 0,
+    peaceFrom: [0, 0, 0],
+    offerFrom: 0,
   }));
 
   return {
@@ -442,5 +444,7 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     distrustUntil: 0,
     proposedRound: -1,
     convoy: null,
+    treaties: [],
+    peaceOffers: [],
   };
 }

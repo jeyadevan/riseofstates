@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { rescueSide } from '../campaign/battle';
 import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
-import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PendingBattle } from '../campaign/types';
+import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
 import { armySize } from '../campaign/army';
+import { humanPower } from '../campaign/diplomacy';
+import { validateCampaignCommand } from '../campaign/rules';
 import type { ProvinceView, TopBar } from '../campaign/view';
 import { powerColor } from '../render/colors';
 import { AGE_NAMES, SPY_MISSION_SIGHT, UNIT_DEFS } from '../sim/config';
@@ -109,6 +111,9 @@ export function ProvincePanel({
   onAskHelp,
   onSpy,
   onLook,
+  onPeace,
+  onBreakPeace,
+  onAnswer,
 }: {
   view: ProvinceView;
   pick: Army;
@@ -123,6 +128,11 @@ export function ProvincePanel({
   onSpy: () => void;
   /** Spies on this province (another power's): its garrison now, as a report. */
   onLook: () => void;
+  /** Proposes peace to this province's owner on `term`. */
+  onPeace: (term: PeaceTerm) => void;
+  onBreakPeace: () => void;
+  /** Accepts or declines the owner's standing offer of peace. */
+  onAnswer: (accept: boolean) => void;
 }) {
   const colour = powerColor(view.ownerId);
   return (
@@ -131,6 +141,7 @@ export function ProvincePanel({
       <p className="province-owner">
         <span className="power-dot" style={{ background: colour.fill }} /> {view.owner}, {view.level === 'Province' ? 'a province' : view.level === 'Capital' ? 'the capital' : 'a rare site'}
         {view.relation === 'ally' && ', your ally'}
+        {view.relation === 'peace' && ', at peace with you'}
       </p>
       {view.good && <p className="province-line">Rare good: {view.good}</p>}
       <p className="province-line">{view.forts === null ? 'Forts unknown' : view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}{view.mine && ', at most 3'}</p>
@@ -141,7 +152,49 @@ export function ProvincePanel({
             {view.diplomacy.action === 'propose' ? 'Propose an alliance' : 'Break the alliance'}
           </button>
           {view.diplomacy.why && <span className="recruit-why">{view.diplomacy.why}</span>}
-          {view.diplomacy.action === 'break' && <span className="province-hint">If you break it, no power will ally with you for {DISTRUST_TURNS} turns.</span>}
+          {view.diplomacy.action === 'break' && <span className="province-hint">If you break it, no power will make peace or ally with you for {DISTRUST_TURNS} turns.</span>}
+        </div>
+      )}
+      {view.offer && (
+        <div className="province-diplomacy">
+          <p className="province-line">{view.offer.text}</p>
+          <button type="button" className="cmd" disabled={view.offer.why !== null} onClick={() => onAnswer(true)}>
+            Accept
+          </button>
+          <button type="button" className="cmd" onClick={() => onAnswer(false)}>
+            Decline
+          </button>
+          {view.offer.why && <span className="recruit-why">{view.offer.why}</span>}
+        </div>
+      )}
+      {view.peace?.state === 'war' && (
+        <div className="province-diplomacy">
+          {view.peace.terms.map((t) => (
+            <button key={t.term} type="button" className="cmd" disabled={t.why !== null} onClick={() => onPeace(t.term)}>
+              {t.label}
+            </button>
+          ))}
+          {[...new Set(view.peace.terms.map((t) => t.why).filter((w) => w !== null))].map((w) => (
+            <span key={w} className="recruit-why">
+              {w}
+            </span>
+          ))}
+        </div>
+      )}
+      {view.peace?.state === 'peace' && (
+        <div className="province-diplomacy">
+          <p className="province-line">{view.peace.line}</p>
+          {view.peace.ending ? (
+            <p className="province-line">{view.peace.ending}</p>
+          ) : (
+            <>
+              <button type="button" className="cmd" disabled={view.peace.why !== null} onClick={onBreakPeace}>
+                Break the peace
+              </button>
+              {view.peace.why && <span className="recruit-why">{view.peace.why}</span>}
+              <span className="province-hint">If you break it, no power will make peace or ally with you for {DISTRUST_TURNS} turns.</span>
+            </>
+          )}
         </div>
       )}
 
@@ -502,7 +555,34 @@ export function BattleResultCard({ report, onContinue }: { report: BattleReport;
   );
 }
 
-export function TurnReport({ c, events, onClose }: { c: Campaign; events: CampaignEvent[]; onClose: () => void }) {
+/** Accept and Decline under an offer of peace in the turn report; Accept is disabled, with the reason, when it would be refused. */
+function OfferAnswer({ c, power, onAnswer }: { c: Campaign; power: number; onAnswer: (power: number, accept: boolean) => void }) {
+  const check = validateCampaignCommand(c, humanPower(c), { kind: 'answerOffer', power, accept: true });
+  return (
+    <span className="report-answer">
+      <button type="button" className="cmd" disabled={!check.ok} onClick={() => onAnswer(power, true)}>
+        Accept
+      </button>
+      <button type="button" className="cmd" onClick={() => onAnswer(power, false)}>
+        Decline
+      </button>
+      {!check.ok && <span className="recruit-why">{check.reason}</span>}
+    </span>
+  );
+}
+
+export function TurnReport({
+  c,
+  events,
+  onClose,
+  onAnswer,
+}: {
+  c: Campaign;
+  events: CampaignEvent[];
+  onClose: () => void;
+  /** Accepts or declines a standing offer of peace. */
+  onAnswer: (power: number, accept: boolean) => void;
+}) {
   return (
     <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-title">
       <div className="menu-card campaign-card">
@@ -512,6 +592,7 @@ export function TurnReport({ c, events, onClose }: { c: Campaign; events: Campai
           {events.map((e, i) => (
             <li key={i}>
               <span className="power-dot" style={{ background: powerColor(e.power).fill }} /> {e.text}
+              {e.kind === 'peaceOffer' && c.peaceOffers.includes(e.power) && <OfferAnswer c={c} power={e.power} onAnswer={onAnswer} />}
             </li>
           ))}
         </ul>
