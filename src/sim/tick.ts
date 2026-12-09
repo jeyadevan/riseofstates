@@ -12,8 +12,8 @@ import { updateBehaviors } from './units/behavior';
 import { integrateMovement } from './units/movement';
 import { carryCargo } from './units/transport';
 import { resolveDeaths, updateCombat } from './units/combat';
-import { updateAttrition } from './territory/attrition';
-import { updateAgents } from './units/agents';
+import { updateAttrition, updateHealing } from './territory/attrition';
+import { updateAgents, updateCharges } from './units/agents';
 import { updateVictory } from './victory';
 import type { World } from './world';
 
@@ -47,12 +47,14 @@ export function tick(world: World, commands: readonly PlayerCommand[]): void {
 
   rebuildSpatial(world);
   updateAgents(world);
+  updateCharges(world);
   updateBehaviors(world);
   updateCamps(world);
   integrateMovement(world);
   carryCargo(world);
   updateCombat(world);
   updateAttrition(world);
+  updateHealing(world);
   resolveDeaths(world);
   updateCapture(world);
   updateConstruction(world);

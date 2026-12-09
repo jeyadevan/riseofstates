@@ -2,7 +2,7 @@
  * The HUD snapshot: a plain, throttled (10 Hz) copy of what React needs.
  * React never reads the sim directly in a render pass.
  */
-import { AGE_NAMES, AGE_TECHS_REQUIRED, CAMP_INCOME_BASE, CAMP_INCOME_PER_AGE, CAPTURE_SECONDS, BUILDING_DEFS, DT, RARE_GOODS, buildingName, FARM_NAMES, FARM_YIELD, TRACKS, TRANSPORT_CAPACITY, UNIT_DEFS, WONDERS } from '../sim/config';
+import { AGE_NAMES, AGE_TECHS_REQUIRED, BOMB_DAMAGE, BOMB_FUSE, SPY_MISSION_REACH, SPY_MISSION_SIGHT, CAMP_INCOME_BASE, CAMP_INCOME_PER_AGE, CAPTURE_SECONDS, BUILDING_DEFS, DT, RARE_GOODS, buildingName, FARM_NAMES, FARM_YIELD, TRACKS, TRANSPORT_CAPACITY, UNIT_DEFS, WONDERS } from '../sim/config';
 import { ageAdvanceCost, ageBlocker, agesBehind, techCount } from '../sim/tech/ages';
 import { maxLevelForAge, researchBlocker, researchCost, TRACK_INFO } from '../sim/tech/tracks';
 import type { Command } from '../sim/commands';
@@ -20,6 +20,7 @@ import { isAir, isNaval, unitName } from '../sim/units/kinds';
 import type { BuildingKind, Cost, EntityId, RareGood, ResourceKind, TrackKind, UnitKind } from '../sim/types';
 import { LAST_AGE, RARE_GOODS_LIST, RESOURCES } from '../sim/types';
 import { citiesOf, type Building, type Unit, type Victory, type World } from '../sim/world';
+import { inSpyMission } from '../sim/battle';
 import { restLeft } from '../sim/units/agents';
 import { farmKindOf } from '../sim/economy/farms';
 import { placeName } from '../render/names';
@@ -57,6 +58,8 @@ export interface HudAction {
   cost: Cost;
   ok: boolean;
   reason: string;
+  /** A special order's own help, where it differs from the usual (a spy mission's bomb and free turn). */
+  note?: string;
 }
 
 export type HudSelection =
@@ -264,14 +267,14 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
       queue: first.queue.map((k) => ({ kind: k, name: unitName(k, 0) })),
       trainFrac: head ? Math.min(1, first.trainElapsed / UNIT_DEFS[head].trainTime) : 0,
       trains: own
-        ? def.trains.map((k, i) => {
+        ? (hideout(world, player, first) ? (['spy'] as const) : def.trains).map((k, i) => {
             const p = world.players[player];
             const tier = p && UNIT_DEFS[k].military ? Math.min(p.age, p.research.military) : 0;
             return {
               key: k,
               label: unitName(k, tier),
               hotkey: TRAIN_HOTKEYS[i] ?? '',
-              cost: p ? unitCost(p, k) : UNIT_DEFS[k].cost,
+              cost: hideout(world, player, first) ? {} : p ? unitCost(p, k) : UNIT_DEFS[k].cost,
               ...check(world, player, { kind: 'train', building: first.id, unit: k }),
             };
           })
@@ -301,7 +304,7 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
           name: unitName(single.kind, single.tier),
           hp: single.hp,
           maxHp: single.maxHp,
-          order: describeOrder(single.order.type, single.working, repairing(world, single.order)),
+          order: describeOrder(single.order.type, single.working, repairing(world, single.order), inSpyMission(world, single.owner)),
           owner: single.owner,
           note: agentNote(world, single, player),
         }
@@ -369,9 +372,17 @@ function abilities(world: World, player: number, units: readonly Unit[]): HudAct
   if (generals.length)
     out.push({ key: 'forcedMarch', label: 'Forced march', hotkey: 'F', cost: {}, ...check(world, player, { kind: 'forcedMarch', units: generals }) });
   // a resting spy may still set out: it waits by its target until it is ready
+  // in a spy mission sabotage plants a bomb and a bribe turns a soldier, both free
   if (ids('spy').length) {
-    out.push({ key: 'sabotage', label: 'Sabotage', hotkey: 'S', cost: {}, ok: true, reason: '' });
-    out.push({ key: 'bribe', label: 'Bribe', hotkey: 'B', cost: {}, ok: true, reason: '' });
+    const mission = inSpyMission(world, player);
+    if (mission) {
+      const note = `Then click an enemy building: ${BOMB_FUSE} s later the bomb destroys it, or takes ${Math.round(100 * BOMB_DAMAGE)}% from a city or fort. Free.`;
+      out.push({ key: 'sabotage', label: 'Plant a bomb', hotkey: 'S', cost: {}, ok: true, reason: '', note });
+      out.push({ key: 'bribe', label: 'Turn soldier', hotkey: 'B', cost: {}, ok: true, reason: '', note: `Then click an enemy soldier up to ${SPY_MISSION_REACH} tiles away: it joins you, free. Enemy soldiers within ${SPY_MISSION_SIGHT} tiles see your spy.` });
+    } else {
+      out.push({ key: 'sabotage', label: 'Sabotage', hotkey: 'S', cost: {}, ok: true, reason: '' });
+      out.push({ key: 'bribe', label: 'Bribe', hotkey: 'B', cost: {}, ok: true, reason: '' });
+    }
   }
   return out;
 }
@@ -383,7 +394,12 @@ function repairing(world: World, o: { type: string; site?: EntityId }): boolean 
   return !!b && b.type === 'building' && b.progress >= 1;
 }
 
-function describeOrder(type: string, working: boolean, repair = false): string {
+/** A spy mission's hideout: it trains only spies, free. */
+function hideout(world: World, player: number, b: Building): boolean {
+  return inSpyMission(world, player) && b.id === world.battle!.camp;
+}
+
+function describeOrder(type: string, working: boolean, repair = false, mission = false): string {
   if (repair) return working ? 'Repairing' : 'Walking to repair';
   switch (type) {
     case 'gather':
@@ -411,9 +427,9 @@ function describeOrder(type: string, working: boolean, repair = false): string {
     case 'explore':
       return 'Exploring';
     case 'sabotage':
-      return 'Going to sabotage a building';
+      return mission ? 'Going to plant a bomb' : 'Going to sabotage a building';
     case 'bribe':
-      return 'Going to bribe a soldier';
+      return mission ? 'Going to turn a soldier' : 'Going to bribe a soldier';
     case 'deploy':
       return 'Going to set up camp';
     default:
@@ -613,12 +629,16 @@ export interface HudVictory {
   youAttack: boolean;
   /** A rescue battle's convoy (null in any other match). */
   rescue: 'supplies' | 'troops' | null;
+  /** A spy mission. */
+  spy: boolean;
+  /** A campaign battle's defender ('' in a normal match). */
+  defenderName: string;
 }
 
 export interface HudBattle {
-  /** "Take Ostrava within 40:00" for the attacker, "Hold Ostrava for 40:00" for the defender; a rescue's convoy to bring in. */
+  /** "Take Ostrava within 40:00" for the attacker, "Hold Ostrava for 40:00" for the defender; a rescue's convoy to bring in; a spy mission's city to capture. */
   goal: string;
-  /** A rescue: how far the convoy has got ("2 of 4 wagons in"); null in other battles. */
+  /** A rescue: how far the convoy has got ("2 of 4 wagons in"); a spy mission: soldiers turned and bombs set off; null in other battles. */
   progress: string | null;
   timeLeft: number;
   youAttack: boolean;
@@ -639,6 +659,14 @@ export function hudBattle(world: World, local: number): HudBattle | null {
   const r = b.rescue;
   let goal = youAttack ? `Take ${b.place} within ${clock}` : `Hold ${b.place} for ${clock}`;
   let progress: string | null = null;
+  if (b.spy) {
+    const city = world.entities.get(b.city);
+    goal = `Capture ${b.place} within ${clock}`;
+    progress =
+      city && city.type === 'building' && city.reduced
+        ? `${b.place}'s defences are down: hold the city`
+        : `${b.spy.turned} soldiers turned, ${b.spy.bombs} bombs set off`;
+  }
   if (r) {
     if (youAttack) goal = `Stop the convoy to ${b.place} within ${clock}`;
     else goal = r.cargo === 'supplies' ? `Bring ${r.need} of ${r.wagons} wagons to ${b.place} within ${clock}` : `Bring the general to ${b.place} within ${clock}`;
@@ -676,5 +704,7 @@ export function hudVictory(world: World, local: number): HudVictory {
     place: world.battle?.place ?? '',
     youAttack: world.battle?.attacker === local,
     rescue: world.battle?.rescue?.cargo ?? null,
+    spy: world.battle?.goal === 'spy',
+    defenderName: world.battle ? (world.players[world.battle.defender]?.name ?? '') : '',
   };
 }

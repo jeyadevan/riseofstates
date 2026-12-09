@@ -38,6 +38,12 @@ export function BattleClock({ b }: { b: HudBattle | null }) {
 /** How a campaign battle ended, from the local player's side. */
 function battleEnd(v: HudVictory): string {
   const p = v.place;
+  // a spy mission, read from the spy's side
+  if (v.spy) {
+    if (v.reason === 'taken') return v.youWon ? `You overthrew ${v.defenderName}'s rule in ${p}.` : `${p} was overthrown.`;
+    if (v.reason === 'exposed') return v.youWon ? 'The spy is caught and the hideout destroyed.' : 'Your hideout is lost and no spy is left.';
+    if (v.reason === 'held') return v.youWon ? `${p} still stands. The spy ran out of time.` : `${p} still stands. Time ran out.`;
+  }
   switch (v.reason) {
     // the attacker takes the city, or the defender takes the attacker's camp
     case 'taken':

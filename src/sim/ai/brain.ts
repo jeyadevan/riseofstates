@@ -43,7 +43,7 @@ import { T_FOREST, T_HILLS, T_OIL } from '../map/tiles';
 import { ageAdvanceCost, ageBlocker, techCount } from '../tech/ages';
 import { maxLevelForAge, researchBlocker, researchCost } from '../tech/tracks';
 import { borderRadius, cityLimit } from '../territory/borders';
-import { bribeBlocker, bribeCost, dangerZones, disabled, inDanger, restLeft } from '../units/agents';
+import { bribeBlocker, bribePrice, dangerZones, disabled, exploredAt, inDanger, restLeft } from '../units/agents';
 import { isAir, isNaval, roleOf } from '../units/kinds';
 import { missileCount } from '../units/missiles';
 import { boatsPerShoal, freeShoal } from '../economy/fishing';
@@ -82,6 +82,9 @@ export interface AiState {
   marching?: boolean;
   /** Rescue battles, ambushing: the tick the ambush sprang. */
   sprungAt?: number;
+  /** Spy missions, defending: the tick the hideout was first seen, and the soldiers sent against it. */
+  hideoutSeen?: number;
+  strike?: EntityId[];
 }
 
 export type Issue = (cmd: Command) => Validation;
@@ -1323,7 +1326,7 @@ function battleArmy(ctx: Ctx): void {
   const city = b ? world.entities.get(b.city) : undefined;
   if (!b || !city || city.type !== 'building') return;
   const c = buildingCenter(city);
-  const army = ctx.military.filter((u) => !ctx.used.has(u.id));
+  let army = ctx.military.filter((u) => !ctx.used.has(u.id));
   if (army.length === 0) return;
   const ids = (us: readonly Unit[]) => us.map((u) => u.id);
   const camp = world.entities.get(b.camp);
@@ -1363,6 +1366,8 @@ function battleArmy(ctx: Ctx): void {
     return;
   }
 
+  if (b.goal === 'spy') army = strikeHideout(ctx, army);
+  if (army.length === 0) return;
   const near = ctx.enemyMilitary.filter((u) => Math.hypot(u.x - c.x, u.y - c.y) <= BATTLE_REACT);
   if (near.length) {
     const at = centroid(near);
@@ -1373,6 +1378,38 @@ function battleArmy(ctx: Ctx): void {
   const front = { x: c.x - ux * 3, y: c.y - uy * 3 };
   const strays = army.filter((u) => Math.hypot(u.x - c.x, u.y - c.y) > BATTLE_GUARD && !(u.order.type === 'move' && Math.hypot(u.order.x - front.x, u.order.y - front.y) < 2));
   if (strays.length) ctx.try({ kind: 'move', units: ids(strays), to: front });
+}
+
+/**
+ * A spy mission, defending: once the hideout has been seen, a third of the
+ * free soldiers (nearest it first) go to destroy it, one strike at a time: a
+ * new one only when every soldier of the last is dead or turned. Returns the
+ * soldiers left for the city's defence.
+ */
+function strikeHideout(ctx: Ctx, army: Unit[]): Unit[] {
+  const world = ctx.world;
+  const b = world.battle!;
+  const st = ctx.state;
+  const hideout = world.entities.get(b.camp);
+  if (!hideout || hideout.type !== 'building' || hideout.hp <= 0 || !hostile(ctx.id, hideout.owner)) return army;
+  const h = buildingCenter(hideout);
+  if (st.hideoutSeen === undefined) {
+    if (!exploredAt(world, ctx.id, h.x, h.y)) return army;
+    st.hideoutSeen = world.tick;
+  }
+  const alive = (st.strike ?? []).filter((id) => {
+    const u = world.entities.get(id);
+    return u && u.type === 'unit' && u.owner === ctx.id && u.hp > 0;
+  });
+  if (alive.length === 0) {
+    const d = (u: Unit) => Math.hypot(u.x - h.x, u.y - h.y);
+    const picked = [...army].sort((p, q) => d(p) - d(q) || p.id - q.id).slice(0, Math.ceil(army.length / 3));
+    st.strike = picked.map((u) => u.id);
+    ctx.try({ kind: 'attack', units: st.strike, target: hideout.id });
+    alive.push(...st.strike);
+  }
+  const busy = new Set(alive);
+  return army.filter((u) => !busy.has(u.id));
 }
 
 /**
@@ -1549,7 +1586,7 @@ function spyMission(ctx: Ctx, spy: Unit, taken: ReadonlySet<EntityId>): { kind: 
   for (const u of ctx.enemyMilitary) {
     if (taken.has(u.id) || bribeBlocker(world, ctx.id, u) || landRegionAt(world, u.x, u.y) !== region || inDanger(danger, u.x, u.y)) continue;
     const d = dist(u.x, u.y);
-    const cost = bribeCost(u);
+    const cost = bribePrice(world, ctx.id, u);
     if (d > 40 || (cost.metal ?? 0) > ctx.budget.metal - BRIBE_KEEP) continue;
     const score = unitValue(u) / (1 + d / 12);
     if (score > bribeScore) {
@@ -1633,12 +1670,14 @@ export function runAi(world: World, player: PlayerId, issue: Issue): boolean {
   // a campaign battle: no new cities, no ages (they are the campaign's), and the army plays for the goal
   if (!world.battle) expand(ctx);
   constructBuildings(ctx);
-  trainAgents(ctx);
+  // a spy mission's defender keeps no agents: the mission is the player's alone
+  const spyDefence = world.battle?.goal === 'spy' && player === world.battle.defender;
+  if (!spyDefence) trainAgents(ctx);
   trainArmy(ctx);
   if (world.battle) battleArmy(ctx);
   else commandArmy(ctx);
   commandGenerals(ctx);
-  commandSpies(ctx);
+  if (!spyDefence) commandSpies(ctx);
   commandFleet(ctx);
   launchMissiles(ctx);
   return true;

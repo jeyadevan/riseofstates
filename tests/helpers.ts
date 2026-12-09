@@ -74,6 +74,22 @@ export function battleSetup(over: Partial<BattleSetup> = {}): WorldSetup {
   };
 }
 
+/** A spy mission (the player's spy is player 0, the defended province player 1), with any part overridden. */
+export function spySetup(over: Partial<BattleSetup> = {}): WorldSetup {
+  return battleSetup({
+    goal: 'spy',
+    attacker: 0,
+    limit: 1200,
+    ground: 'inland',
+    forts: 1,
+    sides: [
+      { age: 2, army: {} },
+      { age: 2, army: { light: 6, ranged: 4 } },
+    ],
+    ...over,
+  });
+}
+
 /** A rescue battle (the convoy's side is player 0, the ambush player 1), with any part overridden. */
 export function rescueSetup(over: Partial<BattleSetup> = {}): WorldSetup {
   return battleSetup({

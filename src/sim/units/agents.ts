@@ -28,7 +28,12 @@ import {
   MARCH_COOLDOWN,
   MARCH_SECONDS,
   SABOTAGE_SECONDS,
+  BOMB_DAMAGE,
+  BOMB_FUSE,
   SPY_COOLDOWN,
+  SPY_MISSION_COOLDOWN,
+  SPY_MISSION_REACH,
+  SPY_MISSION_SIGHT,
   SPY_DETECT_RANGE,
   SPY_REACH,
   SPY_REVEAL_SECONDS,
@@ -37,6 +42,7 @@ import {
 import type { Cost, EntityId, PlayerId } from '../types';
 import { RESOURCES } from '../types';
 import { distToBuilding, exploreCells, hostile, landRegionAt, type Building, type Entity, type Unit, type UnitOrder, type World } from '../world';
+import { inSpyMission } from '../battle';
 import { isAir, isNaval } from './kinds';
 import { navigate, resetNav, unitRadius } from './movement';
 
@@ -67,7 +73,12 @@ export function visibleTo(e: Entity, viewer: PlayerId): boolean {
   return ((e.seenBy ?? 0) & (1 << viewer)) !== 0;
 }
 
-/** Each spy's `seenBy`: its own side, and every rival with a city, fort, scout or spy close by (or all, just after it acted). */
+/**
+ * Each spy's `seenBy`: its own side, and every rival with a city, fort, scout
+ * or spy close by (or all, just after it acted). In a spy mission the
+ * player's spies are seen only by an enemy soldier, scout or spy within
+ * SPY_MISSION_SIGHT: a city or fort never sees them.
+ */
 function updateDetection(world: World): void {
   const spies: Unit[] = [];
   for (const id of world.ids) {
@@ -85,15 +96,25 @@ function updateDetection(world: World): void {
     } else if ((e.kind === 'scout' || e.kind === 'spy') && !e.garrisonedIn) watch.push(e.x, e.y, SPY_DETECT_RANGE, e.owner);
   }
   const all = (1 << world.players.length) - 1;
+  // a spy mission's watchers: the units that can see the player's spies
+  const mission = world.battle?.goal === 'spy' ? world.battle.attacker : -1;
+  const eyes: number[] = [];
+  if (mission >= 0)
+    for (const id of world.ids) {
+      const e = world.entities.get(id);
+      if (!e || e.type !== 'unit' || e.garrisonedIn || e.hp <= 0 || e.owner === mission) continue;
+      if (UNIT_DEFS[e.kind].military || e.kind === 'scout' || e.kind === 'spy') eyes.push(e.x, e.y, SPY_MISSION_SIGHT, e.owner);
+    }
   for (const s of spies) {
     let seen = 1 << s.owner;
+    const watchers = s.owner === mission ? eyes : watch;
     if ((s.revealedUntil ?? -1) > world.tick) seen = all;
     else
-      for (let k = 0; k < watch.length; k += 4) {
-        const o = watch[k + 3] as number;
+      for (let k = 0; k < watchers.length; k += 4) {
+        const o = watchers[k + 3] as number;
         if (o === s.owner || seen & (1 << o)) continue;
-        const r = watch[k + 2] as number;
-        if (((watch[k] as number) - s.x) ** 2 + ((watch[k + 1] as number) - s.y) ** 2 <= r * r) seen |= 1 << o;
+        const r = watchers[k + 2] as number;
+        if (((watchers[k] as number) - s.x) ** 2 + ((watchers[k + 1] as number) - s.y) ** 2 <= r * r) seen |= 1 << o;
       }
     s.seenBy = seen;
   }
@@ -125,6 +146,15 @@ function reveal(world: World, grid: Uint8Array, x: number, y: number, r: number)
       const my = (cy + 0.5) * EXPLORE_CELL;
       if ((mx - x) ** 2 + (my - y) ** 2 <= reach * reach) grid[cy * w + cx] = 1;
     }
+}
+
+/** Whether `player` has seen the explore cell holding (x, y). */
+export function exploredAt(world: World, player: PlayerId, x: number, y: number): boolean {
+  const { w, h } = exploreCells(world.map);
+  const cx = Math.floor(x / EXPLORE_CELL);
+  const cy = Math.floor(y / EXPLORE_CELL);
+  if (cx < 0 || cy < 0 || cx >= w || cy >= h) return false;
+  return world.explored[player]?.[cy * w + cx] === 1;
 }
 
 /** The share of all cells a player has seen (0..1). */
@@ -199,6 +229,11 @@ export function bribeCost(u: Unit): Cost {
   return { metal: Math.round(total * BRIBE_COST_FACTOR * (1 + 0.25 * u.tier)) };
 }
 
+/** What `owner` pays to bribe `u`: nothing in a spy mission, otherwise its price in metal. */
+export function bribePrice(world: World, owner: PlayerId, u: Unit): Cost {
+  return inSpyMission(world, owner) ? {} : bribeCost(u);
+}
+
 function toIdle(world: World, u: Unit): void {
   u.order = { type: 'idle' };
   u.vx = 0;
@@ -217,7 +252,9 @@ export function stepSpy(world: World, u: Unit, o: Extract<UnitOrder, { type: 'sa
     return;
   }
   const gap = t.type === 'building' ? distToBuilding(t, u.x, u.y) - unitRadius(u) : Math.hypot(t.x - u.x, t.y - u.y) - unitRadius(u) - unitRadius(t);
-  if (gap > SPY_REACH) {
+  // in a spy mission a soldier is turned from afar; a bomb is still planted at the wall
+  const far = inSpyMission(world, u.owner) && t.type === 'unit';
+  if (gap > (far ? SPY_MISSION_REACH : SPY_REACH)) {
     const gx = t.type === 'building' ? Math.min(t.tx + t.size + 0.6, Math.max(t.tx - 0.6, u.x)) : t.x;
     const gy = t.type === 'building' ? Math.min(t.ty + t.size + 0.6, Math.max(t.ty - 0.6, u.y)) : t.y;
     if (!navigate(world, u, gx, gy, false)) toIdle(world, u);
@@ -228,9 +265,12 @@ export function stepSpy(world: World, u: Unit, o: Extract<UnitOrder, { type: 'sa
   if ((u.readyAt ?? 0) > world.tick) return; // resting: it waits, close by
   const p = world.players[u.owner];
   if (!p) return;
-  if (t.type === 'building') sabotage(world, u, t);
-  else {
-    const cost = bribeCost(t);
+  const mission = inSpyMission(world, u.owner) ? world.battle!.spy : undefined;
+  if (t.type === 'building') {
+    if (mission) plantBomb(world, u, t, mission.charges);
+    else sabotage(world, u, t);
+  } else {
+    const cost = bribePrice(world, u.owner, t);
     if ((cost.metal ?? 0) > p.stored.metal + 1e-9) {
       world.events.push({ kind: 'notice', player: u.owner, text: `A bribe needs ${cost.metal} metal` });
       toIdle(world, u);
@@ -244,9 +284,11 @@ export function stepSpy(world: World, u: Unit, o: Extract<UnitOrder, { type: 'sa
     toIdle(world, t);
     world.events.push({ kind: 'notice', player: u.owner, text: 'Your spy bought an enemy soldier' });
     world.events.push({ kind: 'notice', player: was, text: 'One of your soldiers was bribed by an enemy spy' });
+    if (mission) mission.turned++;
   }
-  u.readyAt = world.tick + Math.round(SPY_COOLDOWN / DT);
-  u.revealedUntil = world.tick + Math.round(SPY_REVEAL_SECONDS / DT);
+  u.readyAt = world.tick + Math.round((mission ? SPY_MISSION_COOLDOWN : SPY_COOLDOWN) / DT);
+  // in a spy mission acting gives nothing away: only a soldier close by sees the spy
+  if (!mission) u.revealedUntil = world.tick + Math.round(SPY_REVEAL_SECONDS / DT);
   toIdle(world, u);
 }
 
@@ -255,6 +297,42 @@ function sabotage(world: World, u: Unit, b: Building): void {
   const name = BUILDING_DEFS[b.kind].name;
   world.events.push({ kind: 'notice', player: u.owner, text: `Your spy sabotaged an enemy ${name}` });
   world.events.push({ kind: 'notice', player: b.owner, text: `A ${name} was sabotaged by an enemy spy` });
+}
+
+/** A spy mission's sabotage: a bomb that goes off BOMB_FUSE seconds from now. */
+function plantBomb(world: World, u: Unit, b: Building, charges: { building: EntityId; owner: PlayerId; at: number }[]): void {
+  charges.push({ building: b.id, owner: u.owner, at: world.tick + Math.round(BOMB_FUSE / DT) });
+  const name = BUILDING_DEFS[b.kind].name;
+  world.events.push({ kind: 'notice', player: u.owner, text: `Your spy planted a bomb at an enemy ${name}` });
+  world.events.push({ kind: 'notice', player: b.owner, text: `An enemy spy planted a bomb at your ${name}` });
+}
+
+/**
+ * Spy missions: the bombs whose fuse has run out go off, in the order they
+ * were planted. A city or fort loses BOMB_DAMAGE of its full hit points (at
+ * 0 a city is reduced and a fort falls, as in any battle); any other
+ * building is destroyed. A bomb whose building is gone, or no longer the
+ * planter's enemy, does nothing.
+ */
+export function updateCharges(world: World): void {
+  const spy = world.battle?.spy;
+  if (!spy || spy.charges.length === 0) return;
+  const left: typeof spy.charges = [];
+  for (const c of spy.charges) {
+    if (world.tick < c.at) {
+      left.push(c);
+      continue;
+    }
+    const b = world.entities.get(c.building);
+    if (!b || b.type !== 'building' || b.hp <= 0 || !hostile(c.owner, b.owner)) continue;
+    if (b.kind === 'city' || b.kind === 'fort') b.hp = Math.max(0, b.hp - BOMB_DAMAGE * b.maxHp);
+    else b.hp = 0;
+    spy.bombs++;
+    const name = BUILDING_DEFS[b.kind].name;
+    world.events.push({ kind: 'notice', player: c.owner, text: `Your bomb went off at an enemy ${name}` });
+    world.events.push({ kind: 'notice', player: b.owner, text: `A bomb went off at your ${name}` });
+  }
+  spy.charges = left;
 }
 
 /** Is a building out of action (sabotaged)? */

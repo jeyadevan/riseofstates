@@ -247,7 +247,7 @@ export type SimEvent =
 export interface Victory {
   winner: PlayerId;
   /** Normal matches: conquest or territorial. Campaign battles: a city taken, the defender held, the attack routed, or a retreat; a rescue: the convoy rescued, ambushed or late. */
-  reason: '' | 'conquest' | 'territorial' | 'taken' | 'held' | 'routed' | 'retreat' | 'rescued' | 'ambushed' | 'late';
+  reason: '' | 'conquest' | 'territorial' | 'taken' | 'held' | 'routed' | 'retreat' | 'rescued' | 'ambushed' | 'late' | 'exposed';
   territorialHolder: PlayerId;
   territorialTime: number;
 }

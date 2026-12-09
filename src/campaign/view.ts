@@ -4,6 +4,7 @@
  * to. DOM-free; every "why not" is the rules' own refusal.
  */
 import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
+import { SPY_MISSION_PRICE } from './config';
 import { onDuty } from './convoy';
 import { allied } from './diplomacy';
 import { ageCost, armySize, capOf, fortCost, income, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
@@ -63,6 +64,8 @@ export interface ProvinceView {
    * convoy on its way here.
    */
   help: { allies: { id: number; name: string; why: string | null }[]; why: string | null; convoy: string | null } | null;
+  /** Another power's province: sending a spy, its price, and the `reason` it cannot be done now ('' when it can). */
+  spy: { price: number; ok: boolean; reason: string } | null;
 }
 
 export type Mark = 'move' | 'attack';
@@ -132,6 +135,11 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const convoy = c.convoy && c.convoy.province === id ? `${c.powers[c.convoy.ally]!.name}'s convoy arrives next turn.` : null;
     help = { allies, why, convoy };
   }
+  let spy: ProvinceView['spy'] = null;
+  if (!mine) {
+    const check = validateCampaignCommand(c, power, { kind: 'spy', to: id });
+    spy = { price: SPY_MISSION_PRICE, ok: check.ok, reason: check.ok ? '' : check.reason };
+  }
   return {
     id,
     name: q.name,
@@ -148,6 +156,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     stores: q.stores,
     diplomacy,
     help,
+    spy,
   };
 }
 

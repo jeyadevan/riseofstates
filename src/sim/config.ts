@@ -68,7 +68,6 @@ export const LARGE_CITY_GARRISON = 15; // spec
 export const LARGE_CITY_KINDS = 5; // spec: distinct building kinds in radius
 export const LARGE_CITY_MIN_AGE: Age = 2; // spec: Medieval unlocks the Large City upgrade
 export const CITY_TIER_CHECK_TICKS = 20; // how often tiers are re-evaluated
-export const CITY_REGEN_PER_SEC = 4; // HP/s when no hostile army is near
 // ── Generals, spies and scouts ──────────────────────────────────────────────
 /** A general's reach (tiles): its leadership, and its forced march. */
 export const GENERAL_RADIUS = 8;
@@ -90,12 +89,24 @@ export const SABOTAGE_SECONDS = 30;
 export const SPY_COOLDOWN = 60;
 /** A bribe costs this many times the soldier's price, all paid in metal. */
 export const BRIBE_COST_FACTOR = 1;
+/** Spy missions: a planted bomb goes off this long after it is planted (s). */
+export const BOMB_FUSE = 8;
+/** Spy missions: a bomb takes this share of a city's or fort's full hit points; any other building it destroys. */
+export const BOMB_DAMAGE = 0.4;
+/** Spy missions: the attacker's spy rests this long after each act (s). */
+export const SPY_MISSION_COOLDOWN = 30;
+/** Spy missions: how far (tiles) the player's spy turns a soldier from. */
+export const SPY_MISSION_REACH = 6;
+/** Spy missions: how near (tiles) an enemy soldier must be to see the player's spy (cities and forts never do). */
+export const SPY_MISSION_SIGHT = 4;
+/** Spy missions: the spies the player starts with, in front of the hideout. */
+export const SPY_MISSION_SPIES = 5;
 /** Side of the cells the explored map is kept in (tiles). */
 export const EXPLORE_CELL = 4;
 
 /** A citizen repairs a damaged building this many times slower than it built it (repair is free). */
 export const REPAIR_SLOWDOWN = 2;
-export const REDUCED_RECOVER_FRACTION = 0.25; // a reduced city recovers at this HP fraction
+export const REDUCED_RECOVER_FRACTION = 0.25; // a reduced city, repaired to this HP fraction with no enemy near, stands again
 
 // ── City capture ───────────────────────────────────────────────────────────
 export const CAPTURE_MIN_UNITS = 3; // spec
@@ -186,6 +197,8 @@ export const LEASH_FACTOR = 1.6; // idle units give up a chase beyond sight × t
 export const ATTRITION_DPS = 2; // spec: HP per second
 export const ATTRITION_FLOOR = 0.2; // spec: never below 20% HP
 export const SUPPLY_RADIUS = 8; // spec: tiles
+/** A supply wagon heals its side's hurt land units within SUPPLY_RADIUS by this share of their full HP a second (wagons do not stack). */
+export const WAGON_HEAL_RATE = 0.02;
 
 // ── Victory ────────────────────────────────────────────────────────────────
 export const TERRITORY_WIN_FRACTION = 0.7; // spec

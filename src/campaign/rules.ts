@@ -23,6 +23,7 @@ import {
   MAX_ALLIES,
   MAX_FORTS,
   REFUSAL_TURNS,
+  SPY_MISSION_PRICE,
   TRADERS_INCOME,
   UNIT_PRICE,
   UNIT_PRICE_PER_AGE,
@@ -43,6 +44,8 @@ export type CampaignCommand =
   | { kind: 'breakAlliance'; power: number }
   /** The player asks an ally for help for a border province; `escort` guards the convoy (none is allowed). */
   | { kind: 'askHelp'; province: number; ally: number; help: Help; escort: Army }
+  /** The player sends a spy to overthrow a neighbouring province (a spy mission, fought or auto-resolved). */
+  | { kind: 'spy'; to: number }
   | { kind: 'endTurn' };
 
 export type CommandResult = { ok: true } | { ok: false; reason: string };
@@ -95,6 +98,11 @@ export function startTurn(c: Campaign, power: number): void {
 }
 
 const isNeighbour = (a: Province, b: number) => a.land.includes(b) || a.sea.includes(b);
+
+/** The lowest-id province of `power` beside `to`, which a spy sets out from; -1 for none. */
+function spyFrom(c: Campaign, power: number, to: number): number {
+  return c.provinces.find((p) => p.owner === power && isNeighbour(p, to))?.id ?? -1;
+}
 
 /**
  * Checks an army leaving `from` (or, for an escort, `allowEmpty`, set aside
@@ -194,6 +202,18 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (cmd.help === 'troops' && !troopOffer(c, them.id, q.id)) return no(`${them.name} cannot spare troops`);
       return OK;
     }
+    case 'spy': {
+      const to = c.provinces[cmd.to];
+      if (me.ai !== null) return no('Only you send spies');
+      if (!to || to.owner === power) return no("You can only send a spy into another power's province");
+      if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
+      if (spyFrom(c, power, to.id) < 0) return no('Not a neighbouring province');
+      if (me.attacked) return no('You have already attacked this turn');
+      if (to.level === 3) return no('A capital cannot be overthrown');
+      if (c.round < to.alertUntil) return no(`${to.name} is on alert for ${turns(to.alertUntil - c.round, 'more ')}`);
+      if (me.treasury < SPY_MISSION_PRICE) return no(`You need ${SPY_MISSION_PRICE} in the treasury`);
+      return OK;
+    }
     case 'endTurn':
       return OK;
   }
@@ -274,6 +294,14 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       them.helpFrom = c.round + HELP_TURNS;
       const what = cmd.help === 'supplies' ? `${CONVOY_WAGONS} supply wagons` : `a general and ${armySize(troops) - 1} soldiers`;
       c.log.push({ round: c.round, power: them.id, kind: 'convoy', province: q.id, text: `${them.name} sent ${what} towards ${q.name}.` });
+      break;
+    }
+    case 'spy': {
+      const to = c.provinces[cmd.to]!;
+      me.treasury -= SPY_MISSION_PRICE;
+      me.attacked = true;
+      c.pending = { from: spyFrom(c, power, to.id), to: to.id, attacker: power, defender: to.owner, army: {}, kind: 'spy' };
+      c.log.push({ round: c.round, power, kind: 'attack', province: to.id, text: `You sent a spy into ${to.name}.` });
       break;
     }
     case 'endTurn':
