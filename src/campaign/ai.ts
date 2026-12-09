@@ -22,13 +22,16 @@ import {
   AI_RESERVE,
   AI_RICH_DARING,
   AI_SPY_ODDS,
+  BREAK_RATIO,
   HOARD_DARING,
   HOARD_FROM,
   HOARD_FULL,
   MAX_FORTS,
+  MIN_PEACE_TURNS,
   SPY_MISSION_PRICE,
+  TRIBUTE_RATIO,
 } from './config';
-import { allied, humanPower } from './diplomacy';
+import { allied, atPeace, humanPower, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
 import { ageCost, applyCampaignCommand, fortCost, income, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
 
@@ -81,6 +84,9 @@ export function aiTurn(c: Campaign, power: number): void {
   const me = c.powers[power]!;
   const mine = () => c.provinces.filter((p) => p.owner === power);
 
+  // 0. peace with the player: break one once much stronger, offer one (paying tribute) when losing badly
+  peaceMoves(c, power);
+
   // 1. the next age once the Treasury covers it; until then part of its price is set aside
   const age = ageCost(c, power);
   if (age !== null && age <= me.treasury) issue(c, power, { kind: 'research' });
@@ -91,7 +97,9 @@ export function aiTurn(c: Campaign, power: number): void {
     budget -= cost;
   };
   // spies, if the player has a province worth them next door: their price is set aside before anything is spent
-  const spyAt = me.ai ? spyTarget(c, power, AI_SPY_ODDS[me.ai]) : -1;
+  // a power that has just offered the player peace makes no move against it this turn
+  const offering = c.peaceOffers.includes(power);
+  const spyAt = me.ai && !offering ? spyTarget(c, power, AI_SPY_ODDS[me.ai]) : -1;
   if (spyAt >= 0) spend(SPY_MISSION_PRICE);
 
   // 2. forts: the capital to two, then the most threatened border to one
@@ -153,7 +161,8 @@ export function aiTurn(c: Campaign, power: number): void {
       if (armySize(army) === 0) continue;
       for (const j of links(p)) {
         const q = c.provinces[j]!;
-        if (q.owner === power || allied(c, power, q.owner)) continue;
+        if (q.owner === power || allied(c, power, q.owner) || atPeace(c, power, q.owner)) continue;
+        if (offering && q.owner === humanPower(c)) continue;
         const o = odds(c, { from: p.id, to: q.id, attacker: power, defender: q.owner, army, kind: 'conquest' });
         const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
         if (o < AI_ATTACK_ODDS[me.ai] - (rich ? AI_RICH_DARING : 0) - stalled) continue;
@@ -170,6 +179,20 @@ export function aiTurn(c: Campaign, power: number): void {
 
   // 6. done, unless the attack waits for the player
   if (!c.pending && c.outcome === 'playing' && c.turn === power) issue(c, power, { kind: 'endTurn' });
+}
+
+/** An AI power's peace moves towards the player, issued only when the rules allow them. */
+function peaceMoves(c: Campaign, power: number): void {
+  const human = humanPower(c);
+  if (human < 0 || c.powers[power]!.ai === null || !neighbourPowers(c, power).includes(human)) return;
+  const own = powerStrength(c, power);
+  const theirs = powerStrength(c, human);
+  const t = treatyWith(c, power);
+  let cmd: CampaignCommand | null = null;
+  if (t) {
+    if (t.breaker < 0 && c.round - t.since >= MIN_PEACE_TURNS && own >= BREAK_RATIO * theirs) cmd = { kind: 'breakPeace', power: human };
+  } else if (theirs > 0 && own * TRIBUTE_RATIO <= theirs) cmd = { kind: 'offerPeace' };
+  if (cmd && validateCampaignCommand(c, power, cmd).ok) issue(c, power, cmd);
 }
 
 /** The player's province beside `power`, with soldiers enough to take it with, with the best spy odds of at least `least` (then the lowest id), that it may send spies into now; -1 for none. */

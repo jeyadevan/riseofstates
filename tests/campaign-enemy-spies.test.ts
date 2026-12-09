@@ -40,13 +40,13 @@ const refusal = (c: Campaign, power: number, to: number) => {
 };
 
 describe('AI powers send spies', () => {
-  it('a new campaign has spyFrom 0 on every power, the last key; a v5 save loads with it', () => {
+  it('a new campaign has spyFrom 0 on every power, after helpFrom; a v5 save loads with it', () => {
     for (const w of campaign().powers) {
       expect(w.spyFrom).toBe(0);
-      expect(Object.keys(w).at(-1)).toBe('spyFrom');
+      expect(Object.keys(w).indexOf('spyFrom')).toBe(Object.keys(w).indexOf('helpFrom') + 1);
     }
     const file = JSON.parse(saveCampaign(campaign())) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(6);
+    expect(file.version).toBe(7);
     for (const w of file.campaign.powers) delete (w as Partial<Power>).spyFrom;
     file.version = 5;
     expect(loadCampaign(JSON.stringify(file)).powers.every((w) => w.spyFrom === 0)).toBe(true);
@@ -84,6 +84,8 @@ describe('AI powers send spies', () => {
     const c = campaign();
     const { p, a } = enemyBeside(c);
     a.treasury = 100000;
+    // so weak a power would offer peace instead (and then send no spies)
+    a.offerFrom = 99;
     for (const q of c.provinces) if (q.owner === a.id) q.garrison = {};
     p.garrison = { light: 3 };
     p.fresh = {};
@@ -109,6 +111,8 @@ describe('AI powers send spies', () => {
     const c = campaign();
     const { p, a } = enemyBeside(c);
     a.treasury = 100000;
+    // so weak a power would offer peace instead (and then send no spies)
+    a.offerFrom = 99;
     for (const q of c.provinces) if (q.owner === a.id) q.garrison = {};
     for (const q of c.provinces)
       if (q.owner === 0 && links(q).some((j) => c.provinces[j]!.owner === a.id)) {
@@ -127,6 +131,8 @@ describe('AI powers send spies', () => {
     const c = campaign();
     const { p, a } = enemyBeside(c);
     a.treasury = 100000;
+    // so weak a power would offer peace instead (and then send no spies)
+    a.offerFrom = 99;
     for (const q of c.provinces) if (q.owner === a.id) q.garrison = {};
     for (const q of c.provinces)
       if (q.owner === 0 && links(q).some((j) => c.provinces[j]!.owner === a.id)) {

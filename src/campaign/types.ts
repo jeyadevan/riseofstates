@@ -72,6 +72,25 @@ export interface Power {
   helpFrom: number;
   /** An AI power: the round from which it may send spies into the player's provinces again. */
   spyFrom: number;
+  /** Per peace term (`PEACE_TERMS` order), the round from which the player may propose it to this power again. */
+  peaceFrom: [number, number, number];
+  /** An AI power: the round from which it may offer the player peace again. */
+  offerFrom: number;
+}
+
+/** The terms of a peace the player proposes, hardest on the other power first: it pays tribute, no tribute, the player pays. */
+export type PeaceTerm = 'demand' | 'peace' | 'offer';
+export const PEACE_TERMS: readonly PeaceTerm[] = ['demand', 'peace', 'offer'];
+
+/** A peace between the player and an AI power. */
+export interface Treaty {
+  power: number;
+  /** The power paying tribute each turn: the AI power, the player, or -1 for none. */
+  payer: number;
+  /** The round it was made. */
+  since: number;
+  /** -1, or the power that broke it: the peace ends at the start of that power's next turn. */
+  breaker: number;
 }
 
 export interface CampaignSetup {
@@ -145,7 +164,7 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer';
   province: number;
   text: string;
 }
@@ -175,4 +194,8 @@ export interface Campaign {
   proposedRound: number;
   /** An ally's convoy on the road; at most one. */
   convoy: Convoy | null;
+  /** The player's treaties of peace, one per power at most. */
+  treaties: Treaty[];
+  /** AI powers whose offer of peace to the player stands, ascending. */
+  peaceOffers: number[];
 }

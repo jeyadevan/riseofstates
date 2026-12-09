@@ -15,7 +15,7 @@
 import type { Campaign } from './types';
 
 const FORMAT = 'rise-of-states-campaign';
-const VERSION = 6;
+const VERSION = 7;
 
 interface CampaignFile {
   format: typeof FORMAT;
@@ -40,7 +40,7 @@ export function loadCampaignFile(text: string): { campaign: Campaign; battle: st
   if (file === null || typeof file !== 'object' || file.format !== FORMAT || typeof file.version !== 'number' || !file.campaign || typeof file.campaign !== 'object')
     throw new Error('Not a campaign save');
   if (file.version > VERSION) throw new Error('This campaign was saved by a newer version');
-  if (file.version < 6) upgradeCampaign(file.campaign);
+  if (file.version < 7) upgradeCampaign(file.campaign);
   const battle = file.battle ?? null;
   // a battle belongs to the attack the campaign has waiting
   if (battle !== null && (typeof battle !== 'string' || !file.campaign.pending)) throw new Error('This campaign save is damaged');
@@ -51,7 +51,7 @@ export function loadCampaign(text: string): Campaign {
   return loadCampaignFile(text).campaign;
 }
 
-/** Gives a campaign saved before version 6 the fields versions 3 to 6 added, at their starting values. */
+/** Gives a campaign saved before version 7 the fields versions 3 to 7 added, at their starting values. */
 function upgradeCampaign(c: Campaign): void {
   for (const p of c.provinces ?? []) {
     p.stores ??= 0;
@@ -62,9 +62,13 @@ function upgradeCampaign(c: Campaign): void {
     p.refusedUntil ??= 0;
     p.helpFrom ??= 0;
     p.spyFrom ??= 0;
+    p.peaceFrom ??= [0, 0, 0];
+    p.offerFrom ??= 0;
   }
   c.allies ??= [];
   c.distrustUntil ??= 0;
   c.proposedRound ??= -1;
   c.convoy ??= null;
+  c.treaties ??= [];
+  c.peaceOffers ??= [];
 }

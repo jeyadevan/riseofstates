@@ -4,7 +4,7 @@
  * ally only against a neighbour stronger than itself.
  */
 import { armyStrength } from './battle';
-import type { Campaign } from './types';
+import type { Campaign, Treaty } from './types';
 
 export type Answer = { ok: true } | { ok: false; reason: string };
 
@@ -18,6 +18,18 @@ export function allied(c: Campaign, a: number, b: number): boolean {
   const me = humanPower(c);
   if (me < 0) return false;
   return (a === me && c.allies.includes(b)) || (b === me && c.allies.includes(a));
+}
+
+/** The player's treaty of peace with `power`, if any (one being broken too). */
+export function treatyWith(c: Campaign, power: number): Treaty | undefined {
+  return c.treaties.find((t) => t.power === power);
+}
+
+/** Whether `a` and `b` are at peace: one of them is the player, with a treaty with the other (one being broken too). */
+export function atPeace(c: Campaign, a: number, b: number): boolean {
+  const me = humanPower(c);
+  if (me < 0) return false;
+  return (a === me && treatyWith(c, b) !== undefined) || (b === me && treatyWith(c, a) !== undefined);
 }
 
 /** Every unit a power holds, by its auto-resolve strength. */
@@ -54,14 +66,17 @@ export function allianceAnswer(c: Campaign, power: number): Answer {
 }
 
 /**
- * The final war: when every living power is the player or an ally (and at
- * least two live), every alliance ends, so one conqueror is left to win.
+ * The final war: when every living power is the player, an ally, or at a
+ * peace with the player that is not being broken (and at least two live),
+ * every alliance and treaty ends, so one conqueror is left to win.
  */
 export function checkFinalWar(c: Campaign): void {
-  if (c.allies.length === 0) return;
+  if (c.allies.length === 0 && c.treaties.length === 0) return;
   const me = humanPower(c);
   const alive = c.powers.filter((p) => p.alive);
-  if (alive.length < 2 || !alive.every((p) => p.id === me || c.allies.includes(p.id))) return;
+  const friend = (id: number) => id === me || c.allies.includes(id) || c.treaties.some((t) => t.power === id && t.breaker < 0);
+  if (alive.length < 2 || !alive.every((p) => friend(p.id))) return;
   c.allies = [];
-  c.log.push({ round: c.round, power: me, kind: 'finalWar', province: c.powers[me]!.capital, text: 'The last alliances end. The final war begins.' });
+  c.treaties = [];
+  c.log.push({ round: c.round, power: me, kind: 'finalWar', province: c.powers[me]!.capital, text: 'The last alliances and treaties end. The final war begins.' });
 }

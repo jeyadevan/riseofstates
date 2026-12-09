@@ -23,15 +23,18 @@ import {
   LEGION_UNIT,
   MAX_ALLIES,
   MAX_FORTS,
+  PEACE_REFUSAL_TURNS,
   REFUSAL_TURNS,
   LOOK_PRICE,
   SPY_MISSION_PRICE,
   TRADERS_INCOME,
+  TRIBUTE_SHARE,
   UNIT_PRICE,
   UNIT_PRICE_PER_AGE,
 } from './config';
-import { allianceAnswer, allied, checkFinalWar, humanPower } from './diplomacy';
-import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Help, type Province } from './types';
+import { allianceAnswer, allied, atPeace, checkFinalWar, humanPower, neighbourPowers, treatyWith } from './diplomacy';
+import { peaceAnswer, wouldEndWar } from './peace';
+import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Help, type PeaceTerm, type Province } from './types';
 
 export { armySize, capOf } from './army';
 
@@ -44,6 +47,14 @@ export type CampaignCommand =
   /** The player proposes an alliance to another power, which answers at once. */
   | { kind: 'propose'; power: number }
   | { kind: 'breakAlliance'; power: number }
+  /** The player proposes peace to a power at war with it, on one of three terms; it answers at once. */
+  | { kind: 'makePeace'; power: number; term: PeaceTerm }
+  /** Ends a peace at the start of the breaker's next turn. */
+  | { kind: 'breakPeace'; power: number }
+  /** The player accepts or declines an AI power's standing offer of peace with tribute. */
+  | { kind: 'answerOffer'; power: number; accept: boolean }
+  /** An AI power offers the player peace, paying tribute; the offer stands until the end of the player's next turn. */
+  | { kind: 'offerPeace' }
   /** The player asks an ally for help for a border province; `escort` guards the convoy (none is allowed). */
   | { kind: 'askHelp'; province: number; ally: number; help: Help; escort: Army }
   /** The player sends a spy to overthrow a neighbouring province (a spy mission, fought or auto-resolved). */
@@ -72,6 +83,11 @@ export function income(c: Campaign, power: number): number {
   return Math.round(sum * (1 + INCOME_PER_AGE * p.age) * nation * difficulty);
 }
 
+/** The tribute `payer` pays each turn while a peace holds: a share of its income now. */
+export function tributeFor(c: Campaign, payer: number): number {
+  return Math.round(TRIBUTE_SHARE * income(c, payer));
+}
+
 export function unitCost(c: Campaign, power: number, unit: CampaignUnit): number {
   const p = c.powers[power];
   if (!p) return 0;
@@ -96,7 +112,23 @@ export function startTurn(c: Campaign, power: number): void {
   const p = c.powers[power];
   if (!p) return;
   checkFinalWar(c);
+  // a peace this power broke ends now
+  const me = humanPower(c);
+  for (const t of c.treaties.filter((t) => t.breaker === power)) {
+    c.treaties = c.treaties.filter((u) => u !== t);
+    c.log.push({ round: c.round, power: t.power, kind: 'peace', province: c.powers[t.power]!.capital, text: `The peace between you and ${c.powers[t.power]!.name} is over.` });
+  }
   p.treasury += income(c, power);
+  // tribute comes out of the income just banked, so it can always be paid
+  for (const t of c.treaties) {
+    if (t.payer !== power || t.breaker >= 0) continue;
+    const to = c.powers[t.payer === me ? t.power : me]!;
+    const n = tributeFor(c, power);
+    p.treasury -= n;
+    to.treasury += n;
+    const text = power === me ? `You paid ${to.name} ${n} in tribute.` : `${p.name} paid you ${n} in tribute.`;
+    c.log.push({ round: c.round, power: t.power, kind: 'peace', province: c.powers[t.power]!.capital, text });
+  }
   p.attacked = false;
   for (const q of c.provinces) if (q.owner === power) q.fresh = {};
 }
@@ -177,6 +209,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (!isNeighbour(from, to.id)) return no('Not a neighbouring province');
       if (to.owner === power) return no("You can only attack another power's province");
       if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
+      if (atPeace(c, power, to.owner)) return no(`You are at peace with ${c.powers[to.owner]!.name}`);
       return OK;
     }
     case 'propose': {
@@ -184,14 +217,55 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (me.ai !== null || !them || !them.alive || them.ai === null) return no('Not a power you can ally with');
       if (c.allies.includes(them.id)) return no(`${them.name} is already your ally`);
       if (c.allies.length >= MAX_ALLIES) return no(`You already have ${MAX_ALLIES} allies`);
-      if (c.proposedRound === c.round) return no('You have already proposed an alliance this turn');
-      if (c.round < c.distrustUntil) return no(`No power will ally with you for ${turns(c.distrustUntil - c.round, 'more ')}: you broke an alliance`);
+      if (c.proposedRound === c.round) return no('You have already made a proposal this turn');
+      if (c.round < c.distrustUntil) return no(`No power will ally with you for ${turns(c.distrustUntil - c.round, 'more ')}: you broke your word`);
       if (c.round < them.refusedUntil) return no(`${them.name} refused you lately: ask again in ${turns(them.refusedUntil - c.round)}`);
       return OK;
     }
     case 'breakAlliance':
       if (!allied(c, power, cmd.power)) return no('Not your ally');
       return OK;
+    case 'breakPeace': {
+      const t = c.treaties.find((u) => (me.ai === null ? u.power === cmd.power : u.power === power && cmd.power === humanPower(c)));
+      if (!t) return no('Not at peace with them');
+      if (t.breaker >= 0) return no('The peace is already ending');
+      return OK;
+    }
+    case 'offerPeace': {
+      const human = humanPower(c);
+      if (me.ai === null || human < 0) return no('Only an AI power offers peace');
+      const name = c.powers[human]!.name;
+      if (allied(c, power, human) || treatyWith(c, power)) return no(`Already at peace with ${name}`);
+      if (!neighbourPowers(c, power).includes(human)) return no(`Not a neighbour of ${name}`);
+      if (c.peaceOffers.includes(power)) return no('Its offer already stands');
+      if (c.round < me.offerFrom) return no('Its offer was declined lately');
+      if (c.round < c.distrustUntil) return no(`No power will make peace with ${name} for ${turns(c.distrustUntil - c.round, 'more ')}`);
+      if (wouldEndWar(c, power)) return no(`Peace with ${name} would end the war`);
+      return OK;
+    }
+    case 'answerOffer': {
+      const them = c.powers[cmd.power];
+      if (me.ai !== null || !them) return no('Not a power you can make peace with');
+      if (!c.peaceOffers.includes(them.id)) return no(`${them.name} has no offer standing`);
+      if (allied(c, power, them.id)) return no(`${them.name} is already your ally`);
+      if (treatyWith(c, them.id)) return no(`You are already at peace with ${them.name}`);
+      if (cmd.accept && c.round < c.distrustUntil) return no(`No power will make peace with you for ${turns(c.distrustUntil - c.round, 'more ')}: you broke your word`);
+      if (cmd.accept && wouldEndWar(c, them.id)) return no(`Peace with ${them.name} would end the war; only one conqueror can win.`);
+      return OK;
+    }
+    case 'makePeace': {
+      const them = c.powers[cmd.power];
+      if (me.ai !== null || !them || !them.alive || them.ai === null) return no('Not a power you can make peace with');
+      if (allied(c, power, them.id)) return no(`${them.name} is already your ally`);
+      if (treatyWith(c, them.id)) return no(`You are already at peace with ${them.name}`);
+      const step = PEACE_TERMS.indexOf(cmd.term);
+      if (step < 0) return no('Choose the terms');
+      if (c.proposedRound === c.round) return no('You have already made a proposal this turn');
+      if (c.round < c.distrustUntil) return no(`No power will make peace with you for ${turns(c.distrustUntil - c.round, 'more ')}: you broke your word`);
+      if (c.round < them.peaceFrom[step]!) return no(`${them.name} refused that lately: ask again in ${turns(them.peaceFrom[step]! - c.round)}`);
+      if (wouldEndWar(c, them.id)) return no(`Peace with ${them.name} would end the war; only one conqueror can win.`);
+      return OK;
+    }
     case 'askHelp': {
       const q = c.provinces[cmd.province];
       if (!q || q.owner !== power) return no('Not your province');
@@ -214,6 +288,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (me.ai !== null && c.round < me.spyFrom) return no(`Its spies are not ready for ${turns(me.spyFrom - c.round, 'more ')}`);
       if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
       if (spyFrom(c, power, to.id) < 0) return no('Not a neighbouring province');
+      if (atPeace(c, power, to.owner)) return no(`You are at peace with ${c.powers[to.owner]!.name}`);
       if (me.attacked) return no('You have already attacked this turn');
       if (to.level === 3) return no('A capital cannot be overthrown');
       if (c.round < to.alertUntil) return no(`${to.name} is on alert for ${turns(to.alertUntil - c.round, 'more ')}`);
@@ -277,11 +352,65 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       const answer = allianceAnswer(c, them.id);
       if (answer.ok) {
         c.allies = [...c.allies, them.id].sort((a, b) => a - b);
+        // the alliance replaces a peace, and its tribute, and any offer of one
+        c.treaties = c.treaties.filter((t) => t.power !== them.id);
+        c.peaceOffers = c.peaceOffers.filter((a) => a !== them.id);
         c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `${them.name} agreed to an alliance with you.` });
       } else {
         them.refusedUntil = c.round + REFUSAL_TURNS;
         c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `${them.name} refused an alliance. ${answer.reason}` });
       }
+      break;
+    }
+    case 'makePeace': {
+      const them = c.powers[cmd.power]!;
+      c.proposedRound = c.round;
+      const answer = peaceAnswer(c, them.id, cmd.term);
+      if (answer.ok) {
+        const payer = cmd.term === 'demand' ? them.id : cmd.term === 'offer' ? power : -1;
+        c.treaties.push({ power: them.id, payer, since: c.round, breaker: -1 });
+        // the power's own offer is answered by this peace
+        c.peaceOffers = c.peaceOffers.filter((a) => a !== them.id);
+        const n = payer < 0 ? 0 : tributeFor(c, payer);
+        const text =
+          payer < 0
+            ? `${them.name} agreed to peace with you.`
+            : payer === them.id
+              ? `${them.name} agreed to peace, and pays you ${n} a turn.`
+              : `${them.name} agreed to peace, for ${n} a turn from you.`;
+        c.log.push({ round: c.round, power: them.id, kind: 'peace', province: them.capital, text });
+      } else {
+        // this term and every harder one wait; softer ones stay open
+        const step = PEACE_TERMS.indexOf(cmd.term);
+        for (let j = 0; j <= step; j++) them.peaceFrom[j] = c.round + PEACE_REFUSAL_TURNS;
+        c.log.push({ round: c.round, power: them.id, kind: 'peace', province: them.capital, text: `${them.name} refused peace. ${answer.reason}` });
+      }
+      break;
+    }
+    case 'offerPeace': {
+      c.peaceOffers = [...c.peaceOffers, power].sort((a, b) => a - b);
+      const text = `${me.name} offers peace, and ${tributeFor(c, power)} a turn in tribute.`;
+      c.log.push({ round: c.round, power, kind: 'peaceOffer', province: me.capital, text });
+      break;
+    }
+    case 'answerOffer': {
+      const them = c.powers[cmd.power]!;
+      c.peaceOffers = c.peaceOffers.filter((a) => a !== them.id);
+      if (cmd.accept) {
+        c.treaties.push({ power: them.id, payer: them.id, since: c.round, breaker: -1 });
+        const text = `You made peace with ${them.name}; it pays you ${tributeFor(c, them.id)} a turn.`;
+        c.log.push({ round: c.round, power: them.id, kind: 'peace', province: them.capital, text });
+      } else them.offerFrom = c.round + PEACE_REFUSAL_TURNS;
+      break;
+    }
+    case 'breakPeace': {
+      const human = me.ai === null;
+      const t = c.treaties.find((u) => u.power === (human ? cmd.power : power))!;
+      t.breaker = power;
+      const them = c.powers[t.power]!;
+      if (human) c.distrustUntil = c.round + DISTRUST_TURNS;
+      const text = human ? `You will end the peace with ${them.name} at the start of your next turn.` : `${them.name} will end the peace at the start of its next turn.`;
+      c.log.push({ round: c.round, power: them.id, kind: 'peace', province: them.capital, text });
       break;
     }
     case 'breakAlliance': {
@@ -331,6 +460,11 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
     }
     case 'endTurn':
       // the turn report: what the others do between the player's turns
+      // offers the player left unanswered lapse, as if declined
+      if (me.ai === null) {
+        for (const a of c.peaceOffers) c.powers[a]!.offerFrom = c.round + PEACE_REFUSAL_TURNS;
+        c.peaceOffers = [];
+      }
       if (power === 0) c.log = [];
       endTurn(c);
       break;

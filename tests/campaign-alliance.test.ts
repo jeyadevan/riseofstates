@@ -84,7 +84,7 @@ describe('alliances', () => {
     expect(validateCampaignCommand(c, 0, { kind: 'propose', power: 4 })).toEqual({ ok: false, reason: 'You already have 2 allies' });
     c.allies = [];
     c.proposedRound = c.round;
-    expect(validateCampaignCommand(c, 0, { kind: 'propose', power: a!.id })).toEqual({ ok: false, reason: 'You have already proposed an alliance this turn' });
+    expect(validateCampaignCommand(c, 0, { kind: 'propose', power: a!.id })).toEqual({ ok: false, reason: 'You have already made a proposal this turn' });
   });
 
   it('breaking an alliance ends it, and no power accepts another for 10 turns', () => {
@@ -94,7 +94,7 @@ describe('alliances', () => {
     expect(c.distrustUntil).toBe(c.round + 10);
     expect(c.log.at(-1)!.text).toBe(`You broke your alliance with ${c.powers[ally]!.name}.`);
     const other = c.powers.find((p) => p.alive && p.ai && p.id !== ally)!.id;
-    expect(validateCampaignCommand(c, 0, { kind: 'propose', power: other })).toEqual({ ok: false, reason: 'No power will ally with you for 10 more turns: you broke an alliance' });
+    expect(validateCampaignCommand(c, 0, { kind: 'propose', power: other })).toEqual({ ok: false, reason: 'No power will ally with you for 10 more turns: you broke your word' });
     expect(validateCampaignCommand(c, 0, { kind: 'breakAlliance', power: ally })).toEqual({ ok: false, reason: 'Not your ally' });
   });
 
@@ -140,7 +140,7 @@ describe('allies in play', () => {
     for (const w of c.powers) if (w.id !== 0 && w.id !== ally) w.alive = false;
     applyCampaignCommand(c, 0, { kind: 'endTurn' });
     expect(c.allies).toEqual([]);
-    expect(c.log.some((e) => e.kind === 'finalWar' && e.text === 'The last alliances end. The final war begins.')).toBe(true);
+    expect(c.log.some((e) => e.kind === 'finalWar' && e.text === 'The last alliances and treaties end. The final war begins.')).toBe(true);
   });
 
   it('a fallen ally leaves the alliance', () => {

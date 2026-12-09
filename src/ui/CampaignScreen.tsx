@@ -69,6 +69,19 @@ export function CampaignScreen({
     else setStage(out.stage);
   };
 
+  /** Answers an offer of peace from the turn report, which stays open for the rest of it. */
+  const answerInReport = (power: number, accept: boolean) => {
+    const out = playerOrder(c, { kind: 'answerOffer', power, accept });
+    changed();
+    if ('refused' in out) {
+      setNotice(out.refused);
+      return;
+    }
+    setNotice(out.stage.kind === 'turn' ? out.stage.notice : null);
+    const failed = autosaveCampaign(c);
+    if (failed) setNotice(failed);
+  };
+
   // the campaign changes in place, so these are worked out afresh on every render
   const marks = stage.kind === 'turn' && selected >= 0 ? neighbourMarks(c, me, selected) : new Map<number, Mark>();
   const view = selected >= 0 ? provinceView(c, me, selected) : null;
@@ -146,13 +159,16 @@ export function CampaignScreen({
             }}
             onSpy={() => order({ kind: 'spy', to: view.id })}
             onLook={() => order({ kind: 'look', to: view.id })}
+            onPeace={(term) => order({ kind: 'makePeace', power: view.ownerId, term })}
+            onBreakPeace={() => order({ kind: 'breakPeace', power: view.ownerId })}
+            onAnswer={(accept) => order({ kind: 'answerOffer', power: view.ownerId, accept })}
           />
         ) : (
           <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>
         )}
       </div>
 
-      {stage.kind === 'report' && <TurnReport c={c} events={stage.events} onClose={() => setStage(currentStage(c))} />}
+      {stage.kind === 'report' && <TurnReport c={c} events={stage.events} onClose={() => setStage(currentStage(c))} onAnswer={answerInReport} />}
       {stage.kind === 'prompt' && (
         <BattlePrompt
           c={c}

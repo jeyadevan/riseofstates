@@ -77,7 +77,7 @@ export function endPlayerTurn(c: Campaign): Stage {
  * report kept with its price refunded, an attack fought again).
  */
 export function savedAtOnce(cmd: CampaignCommand): boolean {
-  return ['endTurn', 'attack', 'spy', 'look', 'propose', 'breakAlliance', 'askHelp'].includes(cmd.kind);
+  return ['endTurn', 'attack', 'spy', 'look', 'propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer'].includes(cmd.kind);
 }
 
 export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage } | { refused: string } {
@@ -86,7 +86,7 @@ export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage }
   if (!r.ok) return { refused: r.reason };
   if (cmd.kind === 'endTurn') return { stage: proceed(c) };
   // diplomacy and help: the answer, or what set out, as a notice
-  if (cmd.kind === 'propose' || cmd.kind === 'breakAlliance' || cmd.kind === 'askHelp')
+  if (['propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer'].includes(cmd.kind))
     return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
   if (cmd.kind !== 'attack' && cmd.kind !== 'spy') return { stage: { kind: 'turn', notice: null } };
   const stage = proceed(c);

@@ -7,9 +7,9 @@ import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
 import { LOOK_PRICE, SPY_MISSION_PRICE, STRENGTH_BANDS } from './config';
 import { onDuty } from './convoy';
-import { allied } from './diplomacy';
-import { ageCost, armySize, capOf, fortCost, income, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
-import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit } from './types';
+import { allied, atPeace, treatyWith } from './diplomacy';
+import { ageCost, armySize, capOf, fortCost, income, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
+import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type PeaceTerm } from './types';
 
 export interface TopBar {
   turn: number;
@@ -64,7 +64,7 @@ export interface ProvinceView {
   recruit: RecruitRow[];
   /** null on another power's province. */
   fortify: { cost: number; why: string | null } | null;
-  relation: 'yours' | 'ally' | 'war';
+  relation: 'yours' | 'ally' | 'peace' | 'war';
   /** Supply wagons stored here. */
   stores: number;
   /** Another living AI power's province: propose an alliance, or break one; `why` it cannot be done now. */
@@ -77,7 +77,22 @@ export interface ProvinceView {
   help: { allies: { id: number; name: string; why: string | null }[]; why: string | null; convoy: string | null } | null;
   /** Another power's province: sending a spy, its price, and the `reason` it cannot be done now ('' when it can). */
   spy: { price: number; ok: boolean; reason: string } | null;
+  /**
+   * Another living AI power's province, not an ally's: at war, the three
+   * peace terms (each with `why` it cannot be proposed now); at peace, the
+   * tribute `line`, the break that is under way (`ending`), and `why` the
+   * peace cannot be broken now.
+   */
+  peace:
+    | { state: 'war'; terms: { term: PeaceTerm; label: string; why: string | null }[] }
+    | { state: 'peace'; line: string; ending: string | null; why: string | null }
+    | null;
+  /** The owner's offer of peace to you, while it stands; `why` accepting it is refused now. */
+  offer: { power: number; text: string; why: string | null } | null;
 }
+
+/** The peace terms in the order the panel shows them. */
+const TERM_ORDER: readonly PeaceTerm[] = ['peace', 'demand', 'offer'];
 
 export type Mark = 'move' | 'attack';
 
@@ -180,12 +195,37 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const check = validateCampaignCommand(c, power, { kind: 'fortify', province: id });
     fortify = { cost: fortCost(c, power, id), why: check.ok ? null : check.reason };
   }
-  const relation = mine ? 'yours' : allied(c, power, owner.id) ? 'ally' : 'war';
+  const relation = mine ? 'yours' : allied(c, power, owner.id) ? 'ally' : atPeace(c, power, owner.id) ? 'peace' : 'war';
   let diplomacy: ProvinceView['diplomacy'] = null;
   if (!mine && owner.alive && owner.ai !== null) {
     const cmd: CampaignCommand = relation === 'ally' ? { kind: 'breakAlliance', power: owner.id } : { kind: 'propose', power: owner.id };
     const check = validateCampaignCommand(c, power, cmd);
     diplomacy = { action: relation === 'ally' ? 'break' : 'propose', power: owner.id, why: check.ok ? null : check.reason };
+  }
+  let peace: ProvinceView['peace'] = null;
+  const treaty = treatyWith(c, owner.id);
+  if (!mine && owner.alive && owner.ai !== null && relation === 'war') {
+    const terms = TERM_ORDER.map((term) => {
+      const check = validateCampaignCommand(c, power, { kind: 'makePeace', power: owner.id, term });
+      const label = term === 'peace' ? 'Offer peace' : term === 'demand' ? 'Demand tribute' : `Offer tribute (${tributeFor(c, power)} a turn)`;
+      return { term, label, why: check.ok ? null : check.reason };
+    });
+    peace = { state: 'war', terms };
+  } else if (!mine && relation === 'peace' && treaty) {
+    const line =
+      treaty.payer === owner.id
+        ? `At peace. ${owner.name} pays you ${tributeFor(c, owner.id)} a turn.`
+        : treaty.payer === power
+          ? `At peace. You pay ${tributeFor(c, power)} a turn.`
+          : 'At peace.';
+    const ending = treaty.breaker < 0 ? null : treaty.breaker === power ? 'The peace ends at the start of your next turn.' : 'The peace ends at the start of its next turn.';
+    const check = validateCampaignCommand(c, power, { kind: 'breakPeace', power: owner.id });
+    peace = { state: 'peace', line, ending, why: check.ok ? null : check.reason };
+  }
+  let offer: ProvinceView['offer'] = null;
+  if (!mine && c.peaceOffers.includes(owner.id)) {
+    const check = validateCampaignCommand(c, power, { kind: 'answerOffer', power: owner.id, accept: true });
+    offer = { power: owner.id, text: `${owner.name} offers peace, and ${tributeFor(c, owner.id)} a turn in tribute.`, why: check.ok ? null : check.reason };
   }
   let help: ProvinceView['help'] = null;
   if (mine) {
@@ -229,6 +269,8 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     relation,
     stores: q.stores,
     diplomacy,
+    peace,
+    offer,
     help,
     spy,
   };
@@ -243,7 +285,7 @@ export function neighbourMarks(c: Campaign, power: number, from: number): Map<nu
   for (const j of [...q.land, ...q.sea]) {
     const owner = c.provinces[j]!.owner;
     if (owner === power) marks.set(j, 'move');
-    else if (!attacked && !allied(c, power, owner)) marks.set(j, 'attack');
+    else if (!attacked && !allied(c, power, owner) && !atPeace(c, power, owner)) marks.set(j, 'attack');
   }
   return marks;
 }

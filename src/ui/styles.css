@@ -403,6 +403,7 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 .result-changes { margin: 0 0 16px; }
 .result-changes li, .report-list li { padding: 3px 0; line-height: 1.45; }
 .report-list { margin: 0 0 16px; max-height: 50vh; overflow-y: auto; }
+.report-answer { display: flex; gap: 8px; margin: 6px 0 2px 18px; }
 .gameover-card .cmd + .cmd, .gameover-card .primary + .cmd { margin-left: 10px; }
 @media (max-width: 820px) {
   .campaign-body { grid-template-columns: 1fr; grid-template-rows: 1fr minmax(0, 40%); }
