@@ -42,7 +42,7 @@ import type { EntityId, MilitaryRole, UnitKind } from '../types';
 import { distToBuilding, hostile, removeEntity, type Building, type Entity, type Unit, type World } from '../world';
 import { isAir, isNaval, roleOf, unitDamage } from './kinds';
 import { unitRadius } from './movement';
-import { disabled, leadership, visibleTo } from './agents';
+import { disabled, leadership, noticed, visibleTo } from './agents';
 import { hasWonder, W_FORTS } from '../economy/trade';
 
 /**
@@ -219,6 +219,7 @@ export function updateCombat(world: World): void {
     const n = focus.get(t.id * 16 + u.owner) ?? 1;
     t.hp -= hitDamage(u, t, n) * leadership(world, t) * (u.kind === 'siege' ? siegeFactor(world.players[u.owner]) : 1);
     u.cooldown = UNIT_DEFS[u.kind].period;
+    if (u.unnoticedUntil !== undefined) noticed(u); // a turned unit that strikes gives itself away
     world.events.push({ kind: 'attack', from: u.id, to: t.id, ranged: UNIT_DEFS[u.kind].range > 1 });
   }
   buildingFire(world);

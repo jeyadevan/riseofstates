@@ -141,6 +141,9 @@ export interface Unit {
   revealedUntil?: number;
   /** Spies: the players who can see it this tick, one bit each (derived each tick). */
   seenBy?: number;
+  /** Spy missions: a unit just turned goes unnoticed by its old side (`unnoticedBy`) until this tick, unless it strikes first. */
+  unnoticedUntil?: number;
+  unnoticedBy?: PlayerId;
   /** Anchor for idle auto-acquire leash. */
   homeX: number;
   homeY: number;

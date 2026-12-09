@@ -369,8 +369,8 @@ export class GameController {
     const kind = mode ?? (t.type === 'building' ? 'sabotage' : 'bribe');
     if ((kind === 'sabotage') !== (t.type === 'building')) {
       const mission = inSpyMission(this.world, this.localPlayer);
-      const what = kind === 'sabotage' ? (mission ? 'Plant a bomb' : 'Sabotage') : mission ? 'Turn soldier' : 'Bribe';
-      this.message(`${what}: choose an enemy ${kind === 'sabotage' ? 'building' : 'soldier'}`, 'warn');
+      const what = kind === 'sabotage' ? (mission ? 'Plant a bomb' : 'Sabotage') : mission ? 'Turn unit' : 'Bribe';
+      this.message(`${what}: choose an enemy ${kind === 'sabotage' ? 'building' : mission ? 'unit' : 'soldier'}`, 'warn');
       return false;
     }
     return this.order({ kind, units: spies, target: t.id }, 'attack', t.type === 'building' ? buildingCenter(t) : t, t);

@@ -43,7 +43,7 @@ import { T_FOREST, T_HILLS, T_OIL } from '../map/tiles';
 import { ageAdvanceCost, ageBlocker, techCount } from '../tech/ages';
 import { maxLevelForAge, researchBlocker, researchCost } from '../tech/tracks';
 import { borderRadius, cityLimit } from '../territory/borders';
-import { bribeBlocker, bribePrice, dangerZones, disabled, exploredAt, inDanger, restLeft } from '../units/agents';
+import { bribeBlocker, bribePrice, dangerZones, disabled, exploredAt, inDanger, restLeft, visibleTo } from '../units/agents';
 import { isAir, isNaval, roleOf } from '../units/kinds';
 import { missileCount } from '../units/missiles';
 import { boatsPerShoal, freeShoal } from '../economy/fishing';
@@ -178,7 +178,7 @@ class Ctx {
           else if (isNaval(e.kind)) this.fleet.push(e);
           else if (UNIT_DEFS[e.kind].military) this.military.push(e);
           else this.support.push(e);
-        } else if (hostile(id, e.owner) && UNIT_DEFS[e.kind].military && e.kind !== 'missile') {
+        } else if (hostile(id, e.owner) && UNIT_DEFS[e.kind].military && e.kind !== 'missile' && visibleTo(e, id)) {
           if (isNaval(e.kind)) this.enemyFleet.push(e);
           else this.enemyMilitary.push(e);
         }
@@ -433,6 +433,9 @@ function siteFor(ctx: Ctx, kind: BuildingKind, region = 0): { tx: number; ty: nu
 }
 
 function build(ctx: Ctx, kind: BuildingKind, worker?: Unit | null): boolean {
+  // a spy mission's defender repairs what it has but puts up nothing new
+  const battle = ctx.world.battle;
+  if (battle?.goal === 'spy' && ctx.id === battle.defender) return false;
   // a worker given builds on its own island (it may have no ship to cross)
   const spot = siteFor(ctx, kind, worker ? landRegionAt(ctx.world, worker.x, worker.y) : 0);
   if (!spot) return false;
@@ -1658,6 +1661,8 @@ export function runAi(world: World, player: PlayerId, issue: Issue): boolean {
     return true;
   }
   if (ctx.cities.length === 0 && ctx.citizens.length === 0) return true;
+  // a spy mission's defender keeps no agents (and puts up no new buildings: see build): the mission is the player's alone
+  const spyDefence = world.battle?.goal === 'spy' && player === world.battle.defender;
   // Priority order: earlier steps spend (or reserve) first.
   manageWorkers(ctx);
   sendScouts(ctx);
@@ -1670,8 +1675,6 @@ export function runAi(world: World, player: PlayerId, issue: Issue): boolean {
   // a campaign battle: no new cities, no ages (they are the campaign's), and the army plays for the goal
   if (!world.battle) expand(ctx);
   constructBuildings(ctx);
-  // a spy mission's defender keeps no agents: the mission is the player's alone
-  const spyDefence = world.battle?.goal === 'spy' && player === world.battle.defender;
   if (!spyDefence) trainAgents(ctx);
   trainArmy(ctx);
   if (world.battle) battleArmy(ctx);

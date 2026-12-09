@@ -94,7 +94,9 @@ export const BOMB_FUSE = 8;
 /** Spy missions: a bomb takes this share of a city's or fort's full hit points; any other building it destroys. */
 export const BOMB_DAMAGE = 0.4;
 /** Spy missions: the attacker's spy rests this long after each act (s). */
-export const SPY_MISSION_COOLDOWN = 30;
+export const SPY_MISSION_COOLDOWN = 15;
+/** Spy missions: how long (s) a unit the spy turned goes unnoticed by its old side, unless it strikes first. */
+export const TURNED_UNNOTICED_SECONDS = 20;
 /** Spy missions: how far (tiles) the player's spy turns a soldier from. */
 export const SPY_MISSION_REACH = 6;
 /** Spy missions: how near (tiles) an enemy soldier must be to see the player's spy (cities and forts never do). */
