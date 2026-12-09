@@ -422,6 +422,7 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     attacked: false,
     refusedUntil: 0,
     helpFrom: 0,
+    spyFrom: 0,
   }));
 
   return {

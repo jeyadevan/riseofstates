@@ -114,9 +114,13 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
   const place = to.name;
   const headline =
     b.kind === 'spy'
-      ? youWon
-        ? `Your spy overthrew ${def.name}'s rule in ${place}.`
-        : `${def.name} caught your spy in ${place}.`
+      ? youAttacked
+        ? youWon
+          ? `Your spy overthrew ${def.name}'s rule in ${place}.`
+          : `${def.name} caught your spy in ${place}.`
+        : youWon
+          ? `You caught ${att.name}'s spies in ${place}.`
+          : `${att.name}'s spies overthrew your rule in ${place}.`
       : youAttacked
         ? youWon
           ? `You took ${place} from ${def.name}.`
@@ -138,7 +142,7 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
     ],
     changes: c.log.slice(logged).map((e) => e.text),
     // what the province kept of them: the rest found no room
-    ...(b.kind === 'spy' && youWon && armySize(to.garrison) > 0 ? { spy: { turned: { ...to.garrison } } } : {}),
+    ...(b.kind === 'spy' && youAttacked && youWon && armySize(to.garrison) > 0 ? { spy: { turned: { ...to.garrison } } } : {}),
   };
 }
 

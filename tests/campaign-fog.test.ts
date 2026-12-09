@@ -38,7 +38,7 @@ describe('reports in the data', () => {
 
   it('a version 4 save loads with no reports', () => {
     const file = JSON.parse(saveCampaign(campaign())) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(5);
+    expect(file.version).toBe(6);
     for (const q of file.campaign.provinces) delete (q as Partial<Province>).seen;
     file.version = 4;
     const c = loadCampaign(JSON.stringify(file));

@@ -209,6 +209,8 @@ describe('a convoy arriving', () => {
 
   it("the convoy arrives at the start of the player's next turn", () => {
     const { c, p, ally } = allyCampaign();
+    // no enemy spies stopping the round before the convoy arrives
+    for (const w of c.powers) w.spyFrom = 99;
     applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help: 'supplies', escort: {} });
     applyCampaignCommand(c, 0, { kind: 'endTurn' });
     advance(c);

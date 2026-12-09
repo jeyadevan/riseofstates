@@ -11,6 +11,7 @@ import { cancelConvoy, convoyArrives, isEnemyBorder, onDuty, troopOffer } from '
 import {
   AGE_PRICE_BASE,
   AGE_PRICE_PER_AGE,
+  AI_SPY_TURNS,
   BUILDERS_FORT,
   CONVOY_WAGONS,
   DIFFICULTY_INCOME,
@@ -29,7 +30,7 @@ import {
   UNIT_PRICE,
   UNIT_PRICE_PER_AGE,
 } from './config';
-import { allianceAnswer, allied, checkFinalWar } from './diplomacy';
+import { allianceAnswer, allied, checkFinalWar, humanPower } from './diplomacy';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Help, type Province } from './types';
 
 export { armySize, capOf } from './army';
@@ -207,8 +208,10 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
     }
     case 'spy': {
       const to = c.provinces[cmd.to];
-      if (me.ai !== null) return no('Only you send spies');
+      // an AI power sends spies only into the player's provinces
+      if (me.ai !== null && (!to || to.owner !== humanPower(c))) return no('Only you send spies');
       if (!to || to.owner === power) return no("You can only send a spy into another power's province");
+      if (me.ai !== null && c.round < me.spyFrom) return no(`Its spies are not ready for ${turns(me.spyFrom - c.round, 'more ')}`);
       if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
       if (spyFrom(c, power, to.id) < 0) return no('Not a neighbouring province');
       if (me.attacked) return no('You have already attacked this turn');
@@ -315,7 +318,9 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       me.treasury -= SPY_MISSION_PRICE;
       me.attacked = true;
       c.pending = { from: spyFrom(c, power, to.id), to: to.id, attacker: power, defender: to.owner, army: {}, kind: 'spy' };
-      c.log.push({ round: c.round, power, kind: 'attack', province: to.id, text: `You sent a spy into ${to.name}.` });
+      if (me.ai !== null) me.spyFrom = c.round + AI_SPY_TURNS;
+      const text = me.ai === null ? `You sent a spy into ${to.name}.` : `${me.name} sent spies into ${to.name}.`;
+      c.log.push({ round: c.round, power, kind: 'attack', province: to.id, text });
       break;
     }
     case 'look': {

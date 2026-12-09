@@ -70,6 +70,8 @@ export interface Power {
   refusedUntil: number;
   /** The round from which, as the player's ally, it may send help again. */
   helpFrom: number;
+  /** An AI power: the round from which it may send spies into the player's provinces again. */
+  spyFrom: number;
 }
 
 export interface CampaignSetup {

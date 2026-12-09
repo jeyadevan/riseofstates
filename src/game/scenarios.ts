@@ -470,7 +470,8 @@ export function devBattle(seed: number, defend: boolean, rescue?: 'supplies' | '
       };
       return battleSetup(c, { from: q.id, to: p.id, attacker: q.owner, defender: 0, army, kind: 'rescue', rescue: cargo });
     }
-    // a spy mission into q, its garrison against a hideout and a spy
+    // a spy mission into q, its garrison against a hideout and spies; defending, q's spies into p
+    if (spy && defend) return battleSetup(c, { from: q.id, to: p.id, attacker: q.owner, defender: 0, army: {}, kind: 'spy' });
     if (spy) return battleSetup(c, { from: p.id, to: q.id, attacker: 0, defender: q.owner, army: {}, kind: 'spy' });
     const b: PendingBattle = defend
       ? { from: q.id, to: p.id, attacker: q.owner, defender: 0, army: { ...q.garrison }, kind: 'defence' }

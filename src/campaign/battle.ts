@@ -304,21 +304,25 @@ function settleSpy(c: Campaign, b: PendingBattle, r: BattleResult): void {
   c.pending = null;
   const to = c.provinces[b.to]!;
   const def = c.powers[b.defender]!.name;
+  // an AI power's spies against the player: the lines read from the player's side
+  const theirs = isHuman(c, b.defender) ? c.powers[b.attacker]!.name : null;
   if (r.winner === 'attacker') {
+    // a defender who retreated takes its survivors next door
+    if (r.retreat === 'defender') withdraw(c, b.defender, to.id, r.defenderSurvivors);
     to.owner = b.attacker;
     to.seen = null;
     to.stores = 0;
     to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
     to.fresh = { ...to.garrison };
     to.forts = r.fortsLeft;
-    log(c, b.attacker, 'overthrow', to.id, `Your spy overthrew ${def}'s rule in ${to.name}.`);
+    log(c, b.attacker, 'overthrow', to.id, theirs ? `${theirs}'s spies overthrew your rule in ${to.name}.` : `Your spy overthrew ${def}'s rule in ${to.name}.`);
   } else {
     to.garrison = trimArmy(r.defenderSurvivors, capOf(to));
     clampFresh(to);
     to.forts = r.fortsLeft;
     // the turn it was caught in, then ALERT_TURNS more
     to.alertUntil = c.round + ALERT_TURNS + 1;
-    log(c, b.defender, 'caught', to.id, `${def} caught your spy in ${to.name}.`);
+    log(c, b.defender, 'caught', to.id, theirs ? `You caught ${theirs}'s spies in ${to.name}.` : `${def} caught your spy in ${to.name}.`);
   }
 }
 

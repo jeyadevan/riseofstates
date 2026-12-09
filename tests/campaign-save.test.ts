@@ -74,7 +74,7 @@ describe('campaign saves', () => {
     const match = saveGame(new Session({ seed: 1, players: [] }, emptyWorld()));
     expect(() => loadCampaign(match)).toThrow('Not a campaign save');
     const newer = JSON.parse(saveCampaign(newCampaign(setup(1)))) as { version: number };
-    newer.version = 6;
+    newer.version = 7;
     expect(() => loadCampaign(JSON.stringify(newer))).toThrow('This campaign was saved by a newer version');
   });
   it('a new campaign starts with no allies, convoy, stores or cooldowns', () => {
@@ -101,6 +101,7 @@ describe('campaign saves', () => {
     for (const p of old.powers as Record<string, unknown>[]) {
       delete p.refusedUntil;
       delete p.helpFrom;
+      delete p.spyFrom;
     }
     const back = loadCampaignFile(JSON.stringify({ format: 'rise-of-states-campaign', version: 2, campaign: old, battle: saveGame(s) }));
     expect(JSON.stringify(back.campaign)).toBe(JSON.stringify(c));
