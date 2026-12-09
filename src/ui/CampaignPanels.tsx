@@ -6,7 +6,7 @@ import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type Camp
 import { armySize } from '../campaign/army';
 import type { ProvinceView, TopBar } from '../campaign/view';
 import { powerColor } from '../render/colors';
-import { AGE_NAMES, UNIT_DEFS } from '../sim/config';
+import { AGE_NAMES, SPY_MISSION_SIGHT, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -308,15 +308,27 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
     return (
       <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
         <div className="menu-card campaign-card">
-          <h1 id="prompt-title">Spy mission in {to.name}</h1>
-          <p className="menu-sub">Sabotage {to.name} and capture it within 20:00.</p>
+          {youAttack ? (
+            <>
+              <h1 id="prompt-title">Spy mission in {to.name}</h1>
+              <p className="menu-sub">Sabotage {to.name} and capture it within 20:00.</p>
+            </>
+          ) : (
+            <>
+              <h1 id="prompt-title">Enemy spies in {to.name}</h1>
+              <p className="menu-sub">
+                {att.name}'s spies are hiding in {to.name}. Only your soldiers within {SPY_MISSION_SIGHT} tiles can see them; your city and forts cannot. Hold out for 20:00, or
+                catch every spy and raze their hideout.
+              </p>
+            </>
+          )}
           <div className="prompt-sides">
             <section>
               <h2>
                 <span className="power-dot" style={{ background: powerColor(att.id).fill }} /> {att.name}
               </h2>
               <p className="province-line">Five spies and a hideout</p>
-              <p className="province-line">Turned soldiers become yours</p>
+              <p className="province-line">{youAttack ? 'Turned soldiers become yours' : 'Soldiers they turn become theirs'}</p>
             </section>
             <section>
               <h2>

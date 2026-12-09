@@ -77,7 +77,7 @@ describe('the spy at work in a spy mission', () => {
     expect(spy.readyAt! - s.world.tick).toBeLessThanOrEqual(Math.round(15 / DT));
   });
 
-  it('a bomb explodes after its fuse: a fort loses 40%, a farm is destroyed', () => {
+  it('a bomb explodes after its fuse: a fort loses 40%, a farm too', () => {
     const s = new Session(spySetup());
     const spy = spyOf(s.world);
     const fort = buildings(s.world, 1, 'fort')[0]!;
@@ -100,8 +100,23 @@ describe('the spy at work in a spy mission', () => {
     expect(t.issue(0, { kind: 'sabotage', units: [agent.id], target: farm.id }).ok).toBe(true);
     until(t, () => t.world.battle!.spy!.charges.length === 1);
     t.run(FUSE + 2);
-    expect(t.world.entities.has(farm.id)).toBe(false);
+    expect(farm.hp).toBeCloseTo(farm.maxHp * 0.6, 0);
     expect(t.world.battle!.spy!.bombs).toBe(1);
+  });
+
+  it("a bomb takes 40% of any building's full hit points; the third destroys it", () => {
+    const s = new Session(spySetup());
+    const w = s.world;
+    const farm = buildings(w, 1, 'farm')[0]!;
+    const left = [0.6, 0.2];
+    for (let k = 0; k < 3; k++) {
+      w.battle!.spy!.charges.push({ building: farm.id, owner: 0, at: w.tick + 1 });
+      s.step();
+      s.step();
+      expect(w.battle!.spy!.bombs).toBe(k + 1);
+      if (k < 2) expect(farm.hp).toBeCloseTo(farm.maxHp * left[k]!, 0);
+    }
+    expect(w.entities.has(farm.id) && farm.hp > 0).toBe(false);
   });
 
   it('a bomb on a building gone before the fuse does nothing', () => {
@@ -274,6 +289,21 @@ describe("the defender's AI in a spy mission", () => {
 });
 
 describe('the spy mission on screen', () => {
+  it("the spy mission's HUD reads for each side", () => {
+    const s = new Session(spySetup({ attacker: 1, sides: [{ age: 2, army: { light: 6, ranged: 4 } }, { age: 2, army: {} }] }));
+    const w = s.world;
+    expect(hudBattle(w, 0)).toMatchObject({ goal: 'Hold Ostrava for 20:00: find the spies', progress: '0 of your soldiers turned, 0 bombs went off', youAttack: false });
+    w.battle!.spy!.turned = 2;
+    w.battle!.spy!.bombs = 1;
+    expect(hudBattle(w, 0)?.progress).toBe('2 of your soldiers turned, 1 bombs went off');
+    expect(hudBattle(w, 1)).toMatchObject({ goal: 'Capture Ostrava within 20:00', progress: '2 soldiers turned, 1 bombs set off' });
+    getBuilding(w, w.battle!.city)!.reduced = true;
+    expect(hudBattle(w, 0)?.progress).toBe("Ostrava's defences are down: hold the city");
+    const dev = devBattle(3, true, undefined, true);
+    expect(dev.battle).toMatchObject({ goal: 'spy', attacker: 1 });
+    expect(dev.battle!.sides[1]!.army).toEqual({});
+  });
+
   const ending = (s: Session) => renderToStaticMarkup(createElement(GameOver, { v: hudVictory(s.world, 0), onRestart: () => {} })).replaceAll('&#x27;', "'");
 
   it('the HUD states the spy goal and progress, and the end reads from your side', () => {
@@ -326,8 +356,7 @@ describe('the spy mission on screen', () => {
     const spy = sel([spyOf(w).id]);
     if (spy.type !== 'units') throw new Error('not units');
     const [bomb, turn] = spy.abilities;
-    expect(bomb!.note).toContain('8 s');
-    expect(bomb!.note).toContain('40%');
+    expect(bomb!.note).toBe('Then click an enemy building: 8 s later the bomb takes 40% of its full strength; a third bomb destroys it. Free.');
     expect(turn!.note).toContain('free');
     expect(turn!.note).toContain('6 tiles');
     expect(turn!.note).toContain('4 tiles');

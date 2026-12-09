@@ -188,6 +188,8 @@ const enemiesNext = (c: Campaign, p: number) =>
 describe('alliances and convoys in the flow', () => {
   it('an ambush waits behind the turn report, then prompts', () => {
     const { c, p, ally } = allyCampaign();
+    // no enemy spies prompting before the ambush
+    for (const w of c.powers) w.spyFrom = 99;
     for (const q of enemiesNext(c, p)) q.garrison = { light: 3 };
     expect(applyCampaignCommand(c, 0, { kind: 'askHelp', province: p, ally, help: 'supplies', escort: { light: 4 } })).toEqual({ ok: true });
     const stage = endPlayerTurn(c);

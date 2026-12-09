@@ -37,6 +37,7 @@ import {
   WORKER_RATE,
 } from '../config';
 import { type Command, type Validation, siteKnown, validateCommand } from '../commands';
+import { SABOTAGE_WORTH, spyRaid } from './spyRaid';
 import { checkPlacement } from '../buildings/placement';
 import { popLimit } from '../buildings/production';
 import { T_FOREST, T_HILLS, T_OIL } from '../map/tiles';
@@ -1472,20 +1473,6 @@ export const BATTLE_RALLY_SECONDS = 120;
 export const BATTLE_REACT = 18;
 /** Metal a bribe must leave in the treasury. */
 const BRIBE_KEEP = 100;
-/** What putting a foe building out of action is worth to the AI (a training one counts in full, an idle one at a fifth). */
-const SABOTAGE_WORTH: Partial<Record<BuildingKind, number>> = {
-  barracks: 3,
-  stable: 3,
-  siegeWorks: 3,
-  airfield: 3,
-  dock: 2,
-  university: 2.5,
-  library: 2,
-  mine: 1.5,
-  oilWell: 1.5,
-  woodcutter: 1,
-  market: 1,
-};
 
 /** The fort's people, once there is an army: a general to lead it, then spies, as many as the difficulty keeps. */
 function trainAgents(ctx: Ctx): void {
@@ -1658,6 +1645,11 @@ export function runAi(world: World, player: PlayerId, issue: Issue): boolean {
   // a rescue: the ambush has no buildings and no economy, only its army
   if (world.battle?.rescue) {
     if (player === world.battle.attacker) ambush(ctx);
+    return true;
+  }
+  // a spy mission's spy side: a hideout and spies, no city
+  if (world.battle?.goal === 'spy' && player === world.battle.attacker) {
+    spyRaid(world, player, issue);
     return true;
   }
   if (ctx.cities.length === 0 && ctx.citizens.length === 0) return true;

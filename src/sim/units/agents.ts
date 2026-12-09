@@ -337,9 +337,9 @@ function plantBomb(world: World, u: Unit, b: Building, charges: { building: Enti
 
 /**
  * Spy missions: the bombs whose fuse has run out go off, in the order they
- * were planted. A city or fort loses BOMB_DAMAGE of its full hit points (at
- * 0 a city is reduced and a fort falls, as in any battle); any other
- * building is destroyed. A bomb whose building is gone, or no longer the
+ * were planted. Any building loses BOMB_DAMAGE of its full hit points, so a
+ * third bomb finishes one (at 0 a city is reduced and any other building
+ * falls, as in any battle). A bomb whose building is gone, or no longer the
  * planter's enemy, does nothing.
  */
 export function updateCharges(world: World): void {
@@ -353,8 +353,7 @@ export function updateCharges(world: World): void {
     }
     const b = world.entities.get(c.building);
     if (!b || b.type !== 'building' || b.hp <= 0 || !hostile(c.owner, b.owner)) continue;
-    if (b.kind === 'city' || b.kind === 'fort') b.hp = Math.max(0, b.hp - BOMB_DAMAGE * b.maxHp);
-    else b.hp = 0;
+    b.hp = Math.max(0, b.hp - BOMB_DAMAGE * b.maxHp);
     spy.bombs++;
     const name = BUILDING_DEFS[b.kind].name;
     world.events.push({ kind: 'notice', player: c.owner, text: `Your bomb went off at an enemy ${name}` });

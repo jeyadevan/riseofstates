@@ -8,12 +8,28 @@
  * Every action goes through `applyCampaignCommand`, so the AI plays by the
  * player's rules; a refused command is counted (tests expect none).
  */
-import { UNIT_DEFS } from '../sim/config';
+import { CAPTURE_MIN_UNITS, UNIT_DEFS } from '../sim/config';
 import { armySize, capOf } from './army';
 import { armyStrength, defenceStrength, odds, unitStrength } from './battle';
-import { AI_AGE_SAVING, AI_ATTACK_ODDS, AI_BATCH, AI_CAPITAL_WANT, AI_PUSH, AI_KEEP, AI_KEEP_CAPITAL, AI_RESERVE, AI_RICH_DARING, HOARD_DARING, HOARD_FROM, HOARD_FULL, MAX_FORTS } from './config';
-import { allied } from './diplomacy';
-import { ageCost, applyCampaignCommand, fortCost, income, unitCost, type CampaignCommand } from './rules';
+import {
+  AI_AGE_SAVING,
+  AI_ATTACK_ODDS,
+  AI_BATCH,
+  AI_CAPITAL_WANT,
+  AI_PUSH,
+  AI_KEEP,
+  AI_KEEP_CAPITAL,
+  AI_RESERVE,
+  AI_RICH_DARING,
+  AI_SPY_ODDS,
+  HOARD_DARING,
+  HOARD_FROM,
+  HOARD_FULL,
+  MAX_FORTS,
+  SPY_MISSION_PRICE,
+} from './config';
+import { allied, humanPower } from './diplomacy';
+import { ageCost, applyCampaignCommand, fortCost, income, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
 
 let refusals = 0;
@@ -74,6 +90,9 @@ export function aiTurn(c: Campaign, power: number): void {
   const spend = (cost: number) => {
     budget -= cost;
   };
+  // spies, if the player has a province worth them next door: their price is set aside before anything is spent
+  const spyAt = me.ai ? spyTarget(c, power, AI_SPY_ODDS[me.ai]) : -1;
+  if (spyAt >= 0) spend(SPY_MISSION_PRICE);
 
   // 2. forts: the capital to two, then the most threatened border to one
   const capital = c.provinces[me.capital]!;
@@ -145,10 +164,33 @@ export function aiTurn(c: Campaign, power: number): void {
       }
     }
     if (pick) issue(c, power, { kind: 'attack', from: pick.from, to: pick.to, army: pick.army });
+    // no attack worth making: spies into the player's most weakly held province beside it, if the odds are good enough
+    else if (spyAt >= 0) issue(c, power, { kind: 'spy', to: spyAt });
   }
 
   // 6. done, unless the attack waits for the player
   if (!c.pending && c.outcome === 'playing' && c.turn === power) issue(c, power, { kind: 'endTurn' });
+}
+
+/** The player's province beside `power`, with soldiers enough to take it with, with the best spy odds of at least `least` (then the lowest id), that it may send spies into now; -1 for none. */
+function spyTarget(c: Campaign, power: number, least: number): number {
+  const human = humanPower(c);
+  if (human < 0) return -1;
+  let best = -1;
+  let bestOdds = -1;
+  // provinces in id order, so the first of equal odds stays
+  for (const q of c.provinces) {
+    if (q.owner !== human || !links(q).some((j) => c.provinces[j]!.owner === power)) continue;
+    // the spies win only by turning soldiers enough to take the city
+    if (armySize(q.garrison) - (q.garrison.general ?? 0) < CAPTURE_MIN_UNITS) continue;
+    if (!validateCampaignCommand(c, power, { kind: 'spy', to: q.id }).ok) continue;
+    const o = odds(c, { from: -1, to: q.id, attacker: power, defender: human, army: {}, kind: 'spy' });
+    if (o >= least && o > bestOdds) {
+      best = q.id;
+      bestOdds = o;
+    }
+  }
+  return best;
 }
 
 /** For each of the power's provinces, its next step on a shortest path to a border province (own land only). */

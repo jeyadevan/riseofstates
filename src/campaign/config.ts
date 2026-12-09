@@ -132,6 +132,10 @@ export const SPY_ODDS = { base: 0.75, perUnit: 0.025, perFort: 0.1, min: 0.1, ma
 export const SPY_KEEP_WON = 0.4;
 /** Spy missions, auto-resolved: a loss leaves this share of each kind of the garrison (rounded down). */
 export const SPY_KEEP_LOST = 0.8;
+/** AI powers' spy missions: the least spy odds an AI power sends spies at, by difficulty. */
+export const AI_SPY_ODDS: Record<AiDifficulty, number> = { easy: 0.6, normal: 0.5, hard: 0.4 };
+/** AI powers' spy missions: an AI power sends spies at most once in this many turns. */
+export const AI_SPY_TURNS = 4;
 
 // ── Hidden strength ─────────────────────────────────────────────────────────
 

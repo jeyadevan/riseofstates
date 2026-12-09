@@ -376,7 +376,7 @@ function abilities(world: World, player: number, units: readonly Unit[]): HudAct
   if (ids('spy').length) {
     const mission = inSpyMission(world, player);
     if (mission) {
-      const note = `Then click an enemy building: ${BOMB_FUSE} s later the bomb destroys it, or takes ${Math.round(100 * BOMB_DAMAGE)}% from a city or fort. Free.`;
+      const note = `Then click an enemy building: ${BOMB_FUSE} s later the bomb takes ${Math.round(100 * BOMB_DAMAGE)}% of its full strength; a third bomb destroys it. Free.`;
       out.push({ key: 'sabotage', label: 'Plant a bomb', hotkey: 'S', cost: {}, ok: true, reason: '', note });
       const turn = `Then click an enemy unit on land up to ${SPY_MISSION_REACH} tiles away: it joins you, free, and goes unnoticed by its side for ${TURNED_UNNOTICED_SECONDS} s (unless it strikes) while it walks back to your hideout. Enemy soldiers within ${SPY_MISSION_SIGHT} tiles see your spy.`;
       out.push({ key: 'bribe', label: 'Turn unit', hotkey: 'B', cost: {}, ok: true, reason: '', note: turn });
@@ -662,11 +662,13 @@ export function hudBattle(world: World, local: number): HudBattle | null {
   let progress: string | null = null;
   if (b.spy) {
     const city = world.entities.get(b.city);
-    goal = `Capture ${b.place} within ${clock}`;
+    goal = youAttack ? `Capture ${b.place} within ${clock}` : `Hold ${b.place} for ${clock}: find the spies`;
     progress =
       city && city.type === 'building' && city.reduced
         ? `${b.place}'s defences are down: hold the city`
-        : `${b.spy.turned} soldiers turned, ${b.spy.bombs} bombs set off`;
+        : youAttack
+          ? `${b.spy.turned} soldiers turned, ${b.spy.bombs} bombs set off`
+          : `${b.spy.turned} of your soldiers turned, ${b.spy.bombs} bombs went off`;
   }
   if (r) {
     if (youAttack) goal = `Stop the convoy to ${b.place} within ${clock}`;
