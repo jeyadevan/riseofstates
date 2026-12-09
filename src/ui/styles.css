@@ -307,10 +307,12 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 /* ── Start screen ─────────────────────────────────────────── */
 .start {
   height: 100%; overflow: auto;
-  display: flex; align-items: center; justify-content: center; gap: 56px; padding: 40px 32px;
+  display: flex; align-items: flex-start; justify-content: center; gap: 56px; padding: 40px 32px;
   background: radial-gradient(ellipse at 70% 40%, #1f2a3a 0%, #10151d 70%);
 }
 .start-setup { width: 440px; flex: none; }
+/* centred in the window while it fits; taller, it starts at the top and scrolls (centring would cut off the top) */
+.start > * { margin-block: auto; }
 .start-title { margin: 0; font-family: var(--serif); font-weight: 600; font-size: 52px; line-height: 1; letter-spacing: -0.01em; color: var(--parchment); }
 .start-lede { margin: 12px 0 26px; max-width: 44ch; font-family: var(--serif); font-size: 16px; line-height: 1.5; color: var(--parchment-dim); }
 .start-field { margin: 0 0 20px; padding: 0; border: none; }
@@ -337,12 +339,13 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 .start-go { padding: 11px 24px; font-size: 17px; }
 .start-go:disabled { opacity: 0.5; cursor: not-allowed; }
 .start-continue { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 12px; text-align: left; font-size: 14px; }
-.start-map { margin: 0; flex: none; }
+.start-map { margin: auto 0; flex: none; }
 .start-map canvas { display: block; border: 1px solid var(--brass); box-shadow: 0 0 0 5px #1b2330, 0 0 0 6px var(--ink-line), 0 18px 40px rgba(0,0,0,0.5); }
 .start-map figcaption { max-width: 420px; margin-top: 14px; font-size: 12.5px; line-height: 1.5; color: var(--parchment-dim); }
 .you-mark { color: #8cbeff; }
 @media (max-width: 1020px) {
   .start { flex-direction: column; justify-content: flex-start; gap: 32px; }
+  .start > * { margin-block: 0; }
   .start-setup { width: min(440px, 100%); }
 }
 
