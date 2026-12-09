@@ -2,7 +2,7 @@
  * The HUD snapshot: a plain, throttled (10 Hz) copy of what React needs.
  * React never reads the sim directly in a render pass.
  */
-import { AGE_NAMES, AGE_TECHS_REQUIRED, BOMB_DAMAGE, BOMB_FUSE, SPY_MISSION_REACH, SPY_MISSION_SIGHT, CAMP_INCOME_BASE, CAMP_INCOME_PER_AGE, CAPTURE_SECONDS, BUILDING_DEFS, DT, RARE_GOODS, buildingName, FARM_NAMES, FARM_YIELD, TRACKS, TRANSPORT_CAPACITY, UNIT_DEFS, WONDERS } from '../sim/config';
+import { AGE_NAMES, AGE_TECHS_REQUIRED, BOMB_DAMAGE, BOMB_FUSE, SPY_MISSION_REACH, SPY_MISSION_SIGHT, TURNED_UNNOTICED_SECONDS, CAMP_INCOME_BASE, CAMP_INCOME_PER_AGE, CAPTURE_SECONDS, BUILDING_DEFS, DT, RARE_GOODS, buildingName, FARM_NAMES, FARM_YIELD, TRACKS, TRANSPORT_CAPACITY, UNIT_DEFS, WONDERS } from '../sim/config';
 import { ageAdvanceCost, ageBlocker, agesBehind, techCount } from '../sim/tech/ages';
 import { maxLevelForAge, researchBlocker, researchCost, TRACK_INFO } from '../sim/tech/tracks';
 import type { Command } from '../sim/commands';
@@ -378,7 +378,8 @@ function abilities(world: World, player: number, units: readonly Unit[]): HudAct
     if (mission) {
       const note = `Then click an enemy building: ${BOMB_FUSE} s later the bomb destroys it, or takes ${Math.round(100 * BOMB_DAMAGE)}% from a city or fort. Free.`;
       out.push({ key: 'sabotage', label: 'Plant a bomb', hotkey: 'S', cost: {}, ok: true, reason: '', note });
-      out.push({ key: 'bribe', label: 'Turn soldier', hotkey: 'B', cost: {}, ok: true, reason: '', note: `Then click an enemy soldier up to ${SPY_MISSION_REACH} tiles away: it joins you, free. Enemy soldiers within ${SPY_MISSION_SIGHT} tiles see your spy.` });
+      const turn = `Then click an enemy unit on land up to ${SPY_MISSION_REACH} tiles away: it joins you, free, and goes unnoticed by its side for ${TURNED_UNNOTICED_SECONDS} s (unless it strikes) while it walks back to your hideout. Enemy soldiers within ${SPY_MISSION_SIGHT} tiles see your spy.`;
+      out.push({ key: 'bribe', label: 'Turn unit', hotkey: 'B', cost: {}, ok: true, reason: '', note: turn });
     } else {
       out.push({ key: 'sabotage', label: 'Sabotage', hotkey: 'S', cost: {}, ok: true, reason: '' });
       out.push({ key: 'bribe', label: 'Bribe', hotkey: 'B', cost: {}, ok: true, reason: '' });
@@ -429,7 +430,7 @@ function describeOrder(type: string, working: boolean, repair = false, mission =
     case 'sabotage':
       return mission ? 'Going to plant a bomb' : 'Going to sabotage a building';
     case 'bribe':
-      return mission ? 'Going to turn a soldier' : 'Going to bribe a soldier';
+      return mission ? 'Going to turn a unit' : 'Going to bribe a soldier';
     case 'deploy':
       return 'Going to set up camp';
     default:

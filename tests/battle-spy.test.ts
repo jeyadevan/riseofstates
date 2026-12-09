@@ -64,7 +64,7 @@ const until = (s: Session, done: () => boolean, most = 400) => {
 const FUSE = Math.round(8 / DT);
 
 describe('the spy at work in a spy mission', () => {
-  it('in a spy mission a bribe is free and the spy rests 30 seconds', () => {
+  it('in a spy mission a bribe is free and the spy rests 15 seconds', () => {
     const s = new Session(spySetup());
     const spy = spyOf(s.world);
     const light = units(s.world, 1).find((u) => u.kind === 'light')!;
@@ -73,8 +73,8 @@ describe('the spy at work in a spy mission', () => {
     until(s, () => light.owner === 0);
     expect(s.world.players[0]!.stored.metal).toBe(0);
     expect(s.world.battle!.spy!.turned).toBe(1);
-    expect(spy.readyAt! - s.world.tick).toBeGreaterThan(Math.round(30 / DT) - 3);
-    expect(spy.readyAt! - s.world.tick).toBeLessThanOrEqual(Math.round(30 / DT));
+    expect(spy.readyAt! - s.world.tick).toBeGreaterThan(Math.round(15 / DT) - 3);
+    expect(spy.readyAt! - s.world.tick).toBeLessThanOrEqual(Math.round(15 / DT));
   });
 
   it('a bomb explodes after its fuse: a fort loses 40%, a farm is destroyed', () => {
@@ -303,7 +303,7 @@ describe('the spy mission on screen', () => {
     expect(ending(held)).toContain('Ostrava still stands. Time ran out.');
   });
 
-  it("in a spy mission the spy's orders read Turn soldier and Plant a bomb, with no cost", () => {
+  it("in a spy mission the spy's orders read Turn unit and Plant a bomb, with no cost", () => {
     const s = new Session(spySetup());
     const abilities = (w: World, id: number) => {
       const sel = hudSelection(w, 0, [id]);
@@ -312,7 +312,7 @@ describe('the spy mission on screen', () => {
     const acts = abilities(s.world, spyOf(s.world).id);
     expect(acts.map((a) => [a.label, a.cost])).toEqual([
       ['Plant a bomb', {}],
-      ['Turn soldier', {}],
+      ['Turn unit', {}],
     ]);
     const plain = createWorld(battleSetup({ sides: [{ age: 2, army: { light: 2 } }, { age: 2, army: { light: 2 } }] }));
     const spy = spawnUnit(plain, 0, 'spy', 10, 10);
@@ -413,5 +413,73 @@ describe('the spy unseen in a spy mission', () => {
     light.x = 35.5;
     s.step();
     expect(visibleTo(spy, 1)).toBe(false);
+  });
+});
+
+describe('a fairer spy mission', () => {
+  it('a spy turns any enemy unit on land: a citizen, a supply wagon; only soldiers count as turned', () => {
+    const s = new Session(spySetup());
+    const w = s.world;
+    const spy = spyOf(w);
+    const citizen = units(w, 1).find((u) => u.kind === 'citizen')!;
+    beside(spy, citizen);
+    expect(s.issue(0, { kind: 'bribe', units: [spy.id], target: citizen.id }).ok).toBe(true);
+    until(s, () => citizen.owner === 0);
+    expect(w.battle!.spy!.turned).toBe(0);
+    const wagon = spawnUnit(w, 1, 'supply', citizen.x + 1, citizen.y + 1);
+    const other = units(w, 0).filter((u) => u.kind === 'spy')[1]!;
+    beside(other, wagon);
+    expect(s.issue(0, { kind: 'bribe', units: [other.id], target: wagon.id }).ok).toBe(true);
+    until(s, () => wagon.owner === 0);
+    // outside a spy mission only soldiers can be bribed
+    const plain = new Session(battleSetup());
+    const agent = spawnUnit(plain.world, 0, 'spy', 10, 10);
+    const theirs = spawnUnit(plain.world, 1, 'citizen', 10.8, 10);
+    expect(plain.issue(0, { kind: 'bribe', units: [agent.id], target: theirs.id })).toEqual({ ok: false, reason: 'Only soldiers on land can be bribed' });
+  });
+
+  it('a turned soldier goes unnoticed by its old side for 20 s and walks back to the hideout', () => {
+    const s = new Session(spySetup());
+    const w = s.world;
+    const spy = spyOf(w);
+    const light = units(w, 1).find((u) => u.kind === 'light')!;
+    beside(spy, light);
+    s.issue(0, { kind: 'bribe', units: [spy.id], target: light.id });
+    until(s, () => light.owner === 0);
+    expect(visibleTo(light, 1)).toBe(false);
+    expect(light.order.type).toBe('move');
+    const hp = light.hp;
+    const camp = buildingCenter(getBuilding(w, w.battle!.camp)!);
+    const far = Math.hypot(light.x - camp.x, light.y - camp.y);
+    s.run(15 * TICK_RATE);
+    expect(light.hp).toBeGreaterThanOrEqual(hp);
+    expect(Math.hypot(light.x - camp.x, light.y - camp.y)).toBeLessThan(far);
+    expect(visibleTo(light, 1)).toBe(false);
+    s.run(6 * TICK_RATE);
+    expect(visibleTo(light, 1)).toBe(true);
+  });
+
+  it('an unnoticed turned soldier that strikes is seen at once', () => {
+    const s = new Session(spySetup());
+    const w = s.world;
+    const spy = spyOf(w);
+    const [light, foe] = units(w, 1).filter((u) => u.kind === 'light');
+    beside(spy, light!);
+    s.issue(0, { kind: 'bribe', units: [spy.id], target: light!.id });
+    until(s, () => light!.owner === 0);
+    expect(s.issue(0, { kind: 'attack', units: [light!.id], target: foe!.id }).ok).toBe(true);
+    until(s, () => visibleTo(light!, 1));
+    expect(foe!.hp).toBeLessThan(foe!.maxHp);
+    expect(light!.unnoticedUntil ?? -1).toBeLessThanOrEqual(w.tick + 1);
+  });
+
+  it('in a spy mission the defender never puts up a new building', () => {
+    const s = new Session(spySetup());
+    const w = s.world;
+    const before = new Set(buildings(w, 1).map((b) => b.id));
+    const lost = buildings(w, 1).find((b) => b.kind !== 'city' && b.kind !== 'fort')!;
+    removeEntity(w, lost.id);
+    s.run(180 * TICK_RATE);
+    expect(buildings(w, 1).filter((b) => !before.has(b.id))).toEqual([]);
   });
 });

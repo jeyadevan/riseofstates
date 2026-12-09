@@ -297,3 +297,14 @@ In every match, not only spy missions: a city no longer heals on its own (it use
 ## Change after build (2026-12-09, the user's call): supply wagons heal
 
 In every match: a supply wagon heals its own side's hurt land units inside its supply circle (`SUPPLY_RADIUS`, 8 tiles) by 2% of their full HP a second (`WAGON_HEAL_RATE`), up to full, even in a fight. Wagons do not stack, a wagon does not heal itself (another wagon may), generals supply but do not heal, and ships and aircraft do not heal.
+
+## Change after build (2026-12-09, the user's call): an easier spy mission
+
+The user found the mission too hard: the defender rebuilt a destroyed barracks at once, and a turned soldier standing in its old group was cut down straight away. Spy missions only:
+
+- The spy turns any enemy unit on land: citizens, supply wagons, scouts, generals and soldiers (not ships, aircraft or missiles). Only soldiers count towards the soldiers turned. Outside a mission a bribe still takes only soldiers.
+- The defender repairs damaged buildings but never puts up a new one, so a destroyed barracks stays gone.
+- A turned unit goes unnoticed by its old side for **20 s** (`TURNED_UNNOTICED_SECONDS`), unless it strikes first, and it walks back to the hideout on its own in that time. Its old side's soldiers, buildings and AI do not see it.
+- The spy rests **15 s** after acting (`SPY_MISSION_COOLDOWN`, was 30).
+
+Unchanged: the 20:00 clock, the 5 starting spies and the auto-resolve odds.

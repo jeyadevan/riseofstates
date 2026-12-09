@@ -37,6 +37,7 @@ import {
   SPY_DETECT_RANGE,
   SPY_REACH,
   SPY_REVEAL_SECONDS,
+  TURNED_UNNOTICED_SECONDS,
   UNIT_DEFS,
 } from '../config';
 import type { Cost, EntityId, PlayerId } from '../types';
@@ -61,16 +62,25 @@ export function updateAgents(world: World): void {
     const u = world.entities.get(id);
     if (!u || u.type !== 'unit') continue;
     if (u.marchLeft) u.marchLeft = Math.max(0, u.marchLeft - DT);
+    if (u.unnoticedUntil !== undefined && world.tick >= u.unnoticedUntil) noticed(u);
     if (u.kind === 'general' && !u.garrisonedIn) generals.push(u);
   }
   updateDetection(world);
   if (world.tick % 10 === 0) updateExplored(world);
 }
 
-/** Can `viewer` see this entity? Only spies hide; their own side always sees them. */
+/** Can `viewer` see this entity? Spies hide, and so does a unit just turned from its old side; their own side always sees them. */
 export function visibleTo(e: Entity, viewer: PlayerId): boolean {
-  if (e.type !== 'unit' || e.kind !== 'spy' || e.owner === viewer || viewer < 0) return true;
+  if (e.type !== 'unit' || e.owner === viewer || viewer < 0) return true;
+  if (e.unnoticedBy === viewer) return false;
+  if (e.kind !== 'spy') return true;
   return ((e.seenBy ?? 0) & (1 << viewer)) !== 0;
+}
+
+/** A turned unit is noticed by its old side again (its time is up, or it struck). */
+export function noticed(u: Unit): void {
+  delete u.unnoticedUntil;
+  delete u.unnoticedBy;
 }
 
 /**
@@ -215,7 +225,10 @@ export function sabotageBlocker(world: World, owner: PlayerId, b: Entity | undef
 /** Why a unit cannot be bribed (null if it can): only enemy soldiers on land. */
 export function bribeBlocker(world: World, owner: PlayerId, u: Entity | undefined): string | null {
   if (!u || u.type !== 'unit' || !hostile(owner, u.owner)) return 'Choose an enemy soldier';
-  if (!led(u)) return 'Only soldiers on land can be bribed';
+  // in a spy mission any unit on land can be turned
+  if (inSpyMission(world, owner)) {
+    if (isAir(u.kind) || isNaval(u.kind) || u.kind === 'missile') return 'Only units on land can be turned';
+  } else if (!led(u)) return 'Only soldiers on land can be bribed';
   if (u.garrisonedIn) return 'It is inside a city';
   if (!visibleTo(u, owner)) return 'It cannot be seen';
   return null;
@@ -284,12 +297,27 @@ export function stepSpy(world: World, u: Unit, o: Extract<UnitOrder, { type: 'sa
     toIdle(world, t);
     world.events.push({ kind: 'notice', player: u.owner, text: 'Your spy bought an enemy soldier' });
     world.events.push({ kind: 'notice', player: was, text: 'One of your soldiers was bribed by an enemy spy' });
-    if (mission) mission.turned++;
+    if (mission) turnedAway(world, t, was, mission);
   }
   u.readyAt = world.tick + Math.round((mission ? SPY_MISSION_COOLDOWN : SPY_COOLDOWN) / DT);
   // in a spy mission acting gives nothing away: only a soldier close by sees the spy
   if (!mission) u.revealedUntil = world.tick + Math.round(SPY_REVEAL_SECONDS / DT);
   toIdle(world, u);
+}
+
+/**
+ * A spy mission's turned unit: unnoticed by its old side for
+ * TURNED_UNNOTICED_SECONDS, it walks back to the hideout. Only soldiers count
+ * towards the soldiers turned.
+ */
+function turnedAway(world: World, t: Unit, was: PlayerId, mission: NonNullable<NonNullable<World['battle']>['spy']>): void {
+  if (UNIT_DEFS[t.kind].military) mission.turned++;
+  t.unnoticedBy = was;
+  t.unnoticedUntil = world.tick + Math.round(TURNED_UNNOTICED_SECONDS / DT);
+  const camp = world.entities.get(world.battle!.camp);
+  if (!camp || camp.type !== 'building') return;
+  t.order = { type: 'move', x: camp.tx + camp.size / 2, y: camp.ty + camp.size + 1.5, group: world.nextGroup++, groupSize: 1 };
+  resetNav(world, t);
 }
 
 function sabotage(world: World, u: Unit, b: Building): void {
