@@ -68,7 +68,7 @@ const ABILITIES: Record<Ability, { note: string; run: (game: GameController) => 
 function commandCells(sel: HudSelection, game: GameController): Cell[] {
   if (sel.type === 'building') {
     if (!sel.own || sel.progress < 1) return [];
-    const cells = sel.trains.map((a) => actionCell(a, unitIcon(a.key as UnitKind, sel.owner, sel.ownerAge), () => game.train(sel.id, a.key as UnitKind)));
+    const cells = sel.trains.map((a) => actionCell(a, unitIcon(a.key as UnitKind, sel.owner, sel.ownerAge), () => game.train(sel.id, a.key as UnitKind), a.note));
     if (sel.queue.length > 0)
       cells.push(glyphCell('cancel', 'stop', 'Cancel the last unit in the queue', undefined, 'Its cost is refunded.', () => game.cancelTrain(sel.id)));
     if (sel.kind === 'city' && sel.garrison > 0)
@@ -81,7 +81,7 @@ function commandCells(sel: HudSelection, game: GameController): Cell[] {
         a,
         buildingIcon(a.key as BuildingKind, sel.owner, sel.ownerAge),
         () => game.beginPlacement(a.key as BuildingKind),
-        'Click the map to place it.',
+        a.note ? `${a.note}. Click the map to place it.` : 'Click the map to place it.',
       ),
     );
     // with citizens in the selection, the card is their build menu (and the letters theirs)

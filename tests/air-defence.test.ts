@@ -6,6 +6,7 @@ import { tierScale, unitName } from '../src/sim/units/kinds';
 import { exploredAt } from '../src/sim/units/agents';
 import { BUILDING_DEFS } from '../src/sim/config';
 import { placeBuilding, spawnUnit, type World } from '../src/sim/world';
+import { hudSelection } from '../src/game/snapshot';
 import { emptyWorld, flatMap } from './helpers';
 
 const SECOND = 20;
@@ -144,5 +145,21 @@ describe('the SAM site', () => {
     const bomber = spawnUnit(world, 1, 'bomber', 66, 61, 6);
     run(world, 6);
     expect(bomber.hp).toBe(bomber.maxHp);
+  });
+});
+
+describe('air defence in the HUD', () => {
+  it("says what anti-aircraft and the SAM site are for, and offers the SAM site to citizens", () => {
+    const world = emptyWorld(flatMap());
+    atAge(world, 0, 6);
+    const works = placeBuilding(world, 0, 'siegeWorks', 50, 40, true);
+    const site = placeBuilding(world, 0, 'samSite', 60, 40, true);
+    const worker = spawnUnit(world, 0, 'citizen', 45, 45);
+    const trains = hudSelection(world, 0, [works.id]);
+    expect(trains.type === 'building' && trains.trains.find((a) => a.key === 'antiAir')?.note).toBe('Fires only at aircraft');
+    const builds = hudSelection(world, 0, [worker.id]);
+    expect(builds.type === 'units' && builds.builds.find((a) => a.key === 'samSite')?.note).toBe('Fires only at aircraft');
+    const sel = hudSelection(world, 0, [site.id]);
+    expect(sel.type === 'building' && sel.note).toBe('Fires only at aircraft');
   });
 });
