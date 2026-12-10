@@ -22,6 +22,7 @@ import {
   HELI_VS_SIEGE,
   FIGHTER_VS_AIR,
   FIGHTER_VS_GROUND,
+  AA_VS_AIR,
   GROUND_VS_AIR,
   COUNTER_BONUS,
   COUNTER_PENALTY,
@@ -79,6 +80,8 @@ export function antiFocusMultiplier(n: number): number {
  */
 export function canHit(attacker: UnitKind | 'building', target: Entity): boolean {
   if (attacker === 'missile') return false;
+  // anti-aircraft: aircraft only, never a missile
+  if (attacker === 'antiAir') return target.type === 'unit' && isAir(target.kind) && target.kind !== 'missile';
   if (target.type === 'building') return attacker !== 'building' && attacker !== 'submarine';
   if (target.kind === 'missile') return false;
   if (target.kind === 'submarine') return attacker === 'warship' || attacker === 'submarine';
@@ -101,6 +104,7 @@ export function damageMultiplier(attacker: UnitKind, target: Entity): number {
     if (attacker === 'submarine') return target.kind === 'battleship' ? SUB_VS_BATTLESHIP : target.kind === 'warship' ? SUB_VS_WARSHIP : 1;
     return 1;
   }
+  if (attacker === 'antiAir') return AA_VS_AIR;
   if (attacker === 'helicopter') {
     if (target.type === 'building') return NON_SIEGE_VS_BUILDING;
     return roleOf(target.kind) === 'siege' ? HELI_VS_SIEGE : HELI_VS_GROUND;
@@ -170,6 +174,7 @@ export function acquireTarget(world: World, u: Unit, radius: number, includeBuil
     }
   }
   if (u.kind === 'fighter' && bestAir) return bestAir;
+  if (u.kind === 'antiAir') return bestAir;
   if (!includeBuildings) return bestUnit;
   let bestB = 0;
   let bestBD = Infinity;

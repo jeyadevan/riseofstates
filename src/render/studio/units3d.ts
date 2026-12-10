@@ -276,6 +276,8 @@ function figure(kind: UnitKind, owner: number, pose: Pose, age: number): THREE.G
       return age >= 7 ? flyingWing(k) : jetBomber(k);
     case 'helicopter':
       return gunship(k);
+    case 'antiAir':
+      return fieldGun(k);
     case 'missile':
       return missile(k);
     case 'warship':

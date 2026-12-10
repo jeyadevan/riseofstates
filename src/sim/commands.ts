@@ -202,6 +202,9 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       const t = validTarget(world, player, cmd.target);
       if (!us.some(canFight) && !us.some((u) => u.kind === 'missile')) return fail('Those units cannot fight');
       if (!t) return fail('Not a valid target');
+      // anti-aircraft alone is not sent at what it cannot hit (in a mixed group it goes along)
+      const fighting = us.filter(canFight);
+      if (fighting.length > 0 && fighting.every((u) => u.kind === 'antiAir') && !canHit('antiAir', t)) return fail('It fires only at aircraft');
       const at = t.type === 'unit' ? { x: t.x, y: t.y } : { x: t.tx + t.size / 2, y: t.ty + t.size / 2 };
       const r = missilesReach(us, at);
       return r ? fail(r) : OK;

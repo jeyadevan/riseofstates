@@ -41,6 +41,8 @@ export type UnitKind =
   | 'fighter'
   | 'bomber'
   | 'helicopter'
+  /** Anti-aircraft: a flak gun, then a flak half-track, then a missile truck; it fires only at aircraft. */
+  | 'antiAir'
   | 'missile'
   | 'warship'
   | 'battleship'

@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { validateCommand } from '../src/sim/commands';
+import { tick } from '../src/sim/tick';
+import { canHit, damageMultiplier } from '../src/sim/units/combat';
+import { unitName } from '../src/sim/units/kinds';
+import { placeBuilding, spawnUnit, type World } from '../src/sim/world';
+import { emptyWorld, flatMap } from './helpers';
+
+const SECOND = 20;
+
+function run(world: World, seconds: number): void {
+  for (let i = 0; i < seconds * SECOND; i++) tick(world, []);
+}
+
+function atAge(world: World, player: number, age: number): void {
+  const p = world.players[player]!;
+  p.age = age as typeof p.age;
+  p.research.military = age;
+  for (const r of Object.keys(p.stored) as (keyof typeof p.stored)[]) p.stored[r] = 5000;
+}
+
+describe('anti-aircraft', () => {
+  it('hits aircraft and nothing else', () => {
+    const world = emptyWorld(flatMap());
+    const at = (k: Parameters<typeof spawnUnit>[2], x: number) => spawnUnit(world, 1, k, x, 20, 6);
+    for (const k of ['fighter', 'bomber', 'helicopter'] as const) expect(canHit('antiAir', at(k, 10))).toBe(true);
+    for (const k of ['light', 'heavy', 'siege', 'warship', 'missile'] as const) expect(canHit('antiAir', at(k, 30))).toBe(false);
+    expect(canHit('antiAir', placeBuilding(world, 1, 'barracks', 60, 60, true))).toBe(false);
+  });
+
+  it('deals 2.5× to aircraft', () => {
+    const world = emptyWorld(flatMap());
+    expect(damageMultiplier('antiAir', spawnUnit(world, 1, 'bomber', 10, 10, 6))).toBe(2.5);
+  });
+
+  it('is named by tier', () => {
+    expect(unitName('antiAir', 3)).toBe('Flak Gun');
+    expect(unitName('antiAir', 5)).toBe('Flak Gun');
+    expect(unitName('antiAir', 6)).toBe('Flak Half-track');
+    expect(unitName('antiAir', 7)).toBe('Missile Truck');
+  });
+
+  it('the Siege Works trains it from the Industrial age', () => {
+    const world = emptyWorld(flatMap());
+    placeBuilding(world, 0, 'city', 40, 40, true);
+    const works = placeBuilding(world, 0, 'siegeWorks', 50, 40, true);
+    atAge(world, 0, 4);
+    const train = { kind: 'train', building: works.id, unit: 'antiAir' } as const;
+    const early = validateCommand(world, 0, train);
+    expect(early.ok).toBe(false);
+    expect(early.ok ? '' : early.reason).toBe('Requires the Industrial Age');
+    atAge(world, 0, 5);
+    expect(validateCommand(world, 0, train).ok).toBe(true);
+  });
+
+  it('leaves ground troops and buildings alone, and shoots an aircraft', () => {
+    const world = emptyWorld(flatMap());
+    atAge(world, 0, 5);
+    atAge(world, 1, 5);
+    const aa = spawnUnit(world, 0, 'antiAir', 40, 40, 5);
+    const light = spawnUnit(world, 1, 'light', 43, 40, 5);
+    const barracks = placeBuilding(world, 1, 'barracks', 38, 42, true);
+    run(world, 3);
+    expect(light.hp).toBe(light.maxHp);
+    expect(barracks.hp).toBe(barracks.maxHp);
+    // the light is taken away before it can finish the gun; the gun turns to an aircraft
+    light.hp = 0;
+    aa.hp = aa.maxHp;
+    const bomber = spawnUnit(world, 1, 'bomber', 44, 40, 5);
+    run(world, 5);
+    expect(bomber.hp).toBeLessThan(bomber.maxHp);
+  });
+
+  it('refuses an order to attack a ground unit', () => {
+    const world = emptyWorld(flatMap());
+    atAge(world, 0, 5);
+    const aa = spawnUnit(world, 0, 'antiAir', 40, 40, 5);
+    const light = spawnUnit(world, 1, 'light', 45, 40, 5);
+    expect(validateCommand(world, 0, { kind: 'attack', units: [aa.id], target: light.id }).ok).toBe(false);
+  });
+});
