@@ -107,8 +107,10 @@ export const TURNED_UNNOTICED_SECONDS = 20;
 export const SPY_MISSION_REACH = 6;
 /** Spy missions: how near (tiles) an enemy soldier must be to see the player's spy (cities and forts never do). */
 export const SPY_MISSION_SIGHT = 4;
-/** Spy missions: the spies the player starts with, in front of the hideout. */
-export const SPY_MISSION_SPIES = 5;
+/** Spy missions: the spies the player starts with, in front of the hideout; none is trained after. */
+export const SPY_MISSION_SPIES = 8;
+/** Spy missions: the spies a side the AI plays starts with (fewer, to give the defender a chance). */
+export const SPY_RAID_SPIES = 5;
 /** Side of the cells the explored map is kept in (tiles). */
 export const EXPLORE_CELL = 4;
 

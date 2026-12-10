@@ -1,6 +1,6 @@
 /**
  * The battle AI as a spy mission's attacker: a hideout and spies, no city.
- * Its spies keep the hideout's numbers up, bomb the buildings that make the
+ * Its spies (as many as it started with: none is trained) bomb the buildings that make the
  * defender's soldiers before the city itself, turn units that stand where no
  * other soldier would see the spy, and slip away when they are seen. The
  * soldiers they turn gather at the hideout, walk into the city once the bombs
@@ -9,7 +9,7 @@
  * Every command goes through `validateCommand` first, as the rest of the AI's.
  */
 import { validateCommand, type Command } from '../commands';
-import { CAPTURE_RADIUS, SPY_MISSION_REACH, SPY_MISSION_SIGHT, SPY_MISSION_SPIES, TRAIN_QUEUE_MAX, UNIT_DEFS } from '../config';
+import { CAPTURE_RADIUS, SPY_MISSION_REACH, SPY_MISSION_SIGHT, UNIT_DEFS } from '../config';
 import type { BuildingKind, EntityId, PlayerId } from '../types';
 import { bribeBlocker, restLeft } from '../units/agents';
 import { isAir, isNaval } from '../units/kinds';
@@ -55,20 +55,13 @@ export function spyRaid(world: World, player: PlayerId, issue: Issue): void {
   const turned = mine.filter((u) => u.kind !== 'spy' && UNIT_DEFS[u.kind].military);
   const guards = theirs.filter((u) => UNIT_DEFS[u.kind].military);
 
-  // 1. keep the spies up: the hideout trains them free
-  const hideout = world.entities.get(b.camp);
-  if (hideout && hideout.type === 'building' && hideout.owner === player && hideout.hp > 0) {
-    let short = SPY_MISSION_SPIES - spies.length - hideout.queue.length;
-    while (short-- > 0 && hideout.queue.length < TRAIN_QUEUE_MAX && send({ kind: 'train', building: hideout.id, unit: 'spy' }));
-  }
-
   // what is already in hand: targets of spies on their way, and buildings with a bomb ticking
   const taken = new Set<EntityId>();
   for (const s of spies) if (s.order.type === 'sabotage' || s.order.type === 'bribe') taken.add(s.order.target);
   for (const c of b.spy?.charges ?? []) taken.add(c.building);
 
   for (const s of spies) {
-    // 2. seen: slip away from the nearest soldier, towards the hideout's side
+    // 1. seen: slip away from the nearest soldier, towards the hideout's side
     if (((s.seenBy ?? 0) & (1 << foe)) !== 0) {
       const near = nearest(guards, s.x, s.y);
       if (near && Math.hypot(near.x - s.x, near.y - s.y) <= SPY_MISSION_SIGHT + 2) {
@@ -83,7 +76,7 @@ export function spyRaid(world: World, player: PlayerId, issue: Issue): void {
     // a spy still resting stays where it is (out of sight, unless found)
     if (restLeft(world, s) > 0) continue;
 
-    // 3. turn a unit where no other soldier would see the spy; soldiers first
+    // 2. turn a unit where no other soldier would see the spy; soldiers first
     let turn: { id: EntityId; score: number } | null = null;
     for (const u of theirs) {
       if (taken.has(u.id) || bribeBlocker(world, player, u)) continue;
@@ -95,7 +88,7 @@ export function spyRaid(world: World, player: PlayerId, issue: Issue): void {
       const score = ((UNIT_DEFS[u.kind].military ? 2 : 1) * (watched ? 1 : 4)) / (1 + d / 12);
       if (!turn || score > turn.score) turn = { id: u.id, score };
     }
-    // 4. or bomb: what makes soldiers first, then forts, then the city
+    // 3. or bomb: what makes soldiers first, then forts, then the city
     let bomb: { id: EntityId; score: number } | null = null;
     for (const id of world.ids) {
       const t = world.entities.get(id);
@@ -111,7 +104,7 @@ export function spyRaid(world: World, player: PlayerId, issue: Issue): void {
     if (pick && send({ kind: pick.kind, units: [s.id], target: pick.id })) taken.add(pick.id);
   }
 
-  // 5. the turned: storm the city once it is down or they are many; until then, gather at the hideout
+  // 4. the turned: storm the city once it is down or they are many; until then, gather at the hideout
   const city = world.entities.get(b.city);
   if (!city || city.type !== 'building' || turned.length === 0) return;
   const heart = buildingCenter(city);
@@ -126,6 +119,7 @@ export function spyRaid(world: World, player: PlayerId, issue: Issue): void {
     if (idle.length > 0) send({ kind: 'attack', units: idle.map((u) => u.id), target: city.id });
     return;
   }
+  const hideout = world.entities.get(b.camp);
   if (hideout && hideout.type === 'building') {
     const at = gatherPoint(hideout);
     const away = turned.filter((u) => u.order.type === 'idle' && Math.hypot(u.x - at.x, u.y - at.y) > 8);

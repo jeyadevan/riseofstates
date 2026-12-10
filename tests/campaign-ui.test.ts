@@ -210,7 +210,7 @@ describe('spy missions on the campaign screen', () => {
     expect(applyCampaignCommand(c, 0, { kind: 'spy', to: to.id })).toEqual({ ok: true });
     const b = c.pending!;
     const out = html(createElement(BattlePrompt, { c, battle: b, odds: odds(c, b), onFight: none, onAuto: none }));
-    for (const t of [`Spy mission in ${to.name}`, `Sabotage ${to.name} and capture it within 20:00.`, 'Five spies and a hideout', 'Turned soldiers become yours', '>Fight<', 'Auto-resolve', `${Math.round(100 * odds(c, b))}%`])
+    for (const t of [`Spy mission in ${to.name}`, `Sabotage ${to.name} and capture it within 20:00.`, 'Eight spies and a hideout', 'Turned soldiers become yours', '>Fight<', 'Auto-resolve', `${Math.round(100 * odds(c, b))}%`])
       expect(out).toContain(t);
   });
 

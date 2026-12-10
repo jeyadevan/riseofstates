@@ -226,8 +226,9 @@ export function sabotageBlocker(world: World, owner: PlayerId, b: Entity | undef
 /** Why a unit cannot be bribed (null if it can): only enemy soldiers on land. */
 export function bribeBlocker(world: World, owner: PlayerId, u: Entity | undefined): string | null {
   if (!u || u.type !== 'unit' || !hostile(owner, u.owner)) return 'Choose an enemy soldier';
-  // in a spy mission any unit on land can be turned
+  // in a spy mission any unit on land can be turned, but a spy: each side's band of spies stays fixed
   if (inSpyMission(world, owner)) {
+    if (u.kind === 'spy') return 'A spy cannot be turned';
     if (isAir(u.kind) || isNaval(u.kind) || u.kind === 'missile') return 'Only units on land can be turned';
   } else if (!led(u)) return 'Only soldiers on land can be bribed';
   if (u.garrisonedIn) return 'It is inside a city';

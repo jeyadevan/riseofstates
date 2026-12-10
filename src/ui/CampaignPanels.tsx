@@ -8,10 +8,12 @@ import { humanPower, treatyWith } from '../campaign/diplomacy';
 import { validateCampaignCommand } from '../campaign/rules';
 import type { ProvinceView, TopBar } from '../campaign/view';
 import { powerColor } from '../render/colors';
-import { AGE_NAMES, SPY_MISSION_SIGHT, UNIT_DEFS } from '../sim/config';
+import { AGE_NAMES, SPY_MISSION_SIGHT, SPY_MISSION_SPIES, SPY_RAID_SPIES, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** The spy side's count, spelled out for the prompt (a figure past the list reads as one). */
+const SPY_COUNT_WORDS: Record<number, string> = { 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven', 8: 'Eight', 9: 'Nine', 10: 'Ten' };
 
 /** "3 Spearmen", "2 Archers", "5 Light Infantry": a count of a unit kind by its age's name. */
 export function unitCount(n: number, name: string): string {
@@ -371,7 +373,7 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
               <h1 id="prompt-title">Enemy spies in {to.name}</h1>
               <p className="menu-sub">
                 {att.name}'s spies are hiding in {to.name}. Only your soldiers within {SPY_MISSION_SIGHT} tiles can see them; your city and forts cannot. Hold out for 20:00, or
-                catch every spy and raze their hideout.
+                catch every spy.
               </p>
             </>
           )}
@@ -380,7 +382,7 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
               <h2>
                 <span className="power-dot" style={{ background: powerColor(att.id).fill }} /> {att.name}
               </h2>
-              <p className="province-line">Five spies and a hideout</p>
+              <p className="province-line">{SPY_COUNT_WORDS[youAttack ? SPY_MISSION_SPIES : SPY_RAID_SPIES]} spies and a hideout</p>
               <p className="province-line">{youAttack ? 'Turned soldiers become yours' : 'Soldiers they turn become theirs'}</p>
             </section>
             <section>

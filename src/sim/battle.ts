@@ -5,7 +5,7 @@
  * attacker's forward camp and army; the same modest stockpiles for both; and
  * a goal with a clock (see `updateBattle`). Normal matches never have one.
  */
-import { BUILDING_DEFS, DT, RARE_GOODS, SPY_MISSION_SPIES, TRACKS, UNIT_DEFS } from './config';
+import { BUILDING_DEFS, DT, RARE_GOODS, SPY_MISSION_SPIES, SPY_RAID_SPIES, TRACKS, UNIT_DEFS } from './config';
 import { checkPlacement } from './buildings/placement';
 import { promoteToLarge } from './buildings/cities';
 import type { GeneratedMap } from './map/generate';
@@ -254,7 +254,7 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
   const sa = gen.starts[att]!;
   const sd = gen.starts[def]!;
   const city = placeBuilding(world, def, 'city', sd.tx - 1, sd.ty - 1, true);
-  // the attacker's camp; in a spy mission, its hideout: a fort that trains spies
+  // the attacker's camp; in a spy mission, its hideout: a fort the spies start from (it trains nothing)
   const spy = b.goal === 'spy';
   const camp = placeBuilding(world, att, spy ? 'fort' : 'city', sa.tx - 1, sa.ty - 1, true);
   if (b.level === 3) promoteToLarge(world, city);
@@ -321,7 +321,7 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
   const veterans = veteransOf(placed).sort((p, q) => p.id - q.id);
   // a spy mission's spies, in front of its hideout
   if (spy)
-    for (const t of standingTiles(world, ac.x - dx * 3, ac.y - dy * 3, SPY_MISSION_SPIES)) {
+    for (const t of standingTiles(world, ac.x - dx * 3, ac.y - dy * 3, world.players[att]?.ai ? SPY_RAID_SPIES : SPY_MISSION_SPIES)) {
       spawnUnit(world, att, 'spy', t.x, t.y);
       extraPop[att]++;
     }
@@ -366,9 +366,9 @@ export function updateBattle(world: World): void {
 }
 
 /**
- * A spy mission's end: the city taken by the attacker wins it; the hideout
- * lost while no spy is alive (none left to act, none to be trained) loses it;
- * so does the clock running out. Having no soldiers ends nothing.
+ * A spy mission's end: the city taken by the attacker wins it; the last spy
+ * dying loses it, whatever becomes of the hideout or the soldiers turned (no
+ * spy is trained in a mission); so does the clock running out.
  */
 function updateSpy(world: World, b: BattleState): void {
   const v = world.victory;
@@ -378,8 +378,7 @@ function updateSpy(world: World, b: BattleState): void {
   };
   const city = world.entities.get(b.city);
   if (city && city.owner === b.attacker) return end(b.attacker, 'taken');
-  const hideout = world.entities.get(b.camp);
-  if ((!hideout || hideout.hp <= 0 || hideout.owner !== b.attacker) && !spyAlive(world, b.attacker)) return end(b.defender, 'exposed');
+  if (!spyAlive(world, b.attacker)) return end(b.defender, 'exposed');
   if (outOfTime(world, b)) end(b.defender, 'held');
 }
 

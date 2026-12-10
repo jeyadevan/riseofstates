@@ -7,10 +7,10 @@ import { GameOver } from '../src/ui/VictoryUi';
 import { aiState } from '../src/sim/ai/brain';
 import { inSpyMission } from '../src/sim/battle';
 import { captureCity } from '../src/sim/buildings/cities';
-import { DT, EXPLORE_CELL, TICK_RATE, TRAIN_QUEUE_MAX, UNIT_DEFS } from '../src/sim/config';
+import { DT, EXPLORE_CELL, SPY_MISSION_SPIES, SPY_RAID_SPIES, TICK_RATE, UNIT_DEFS } from '../src/sim/config';
 import { hashWorld, loadGame, saveGame } from '../src/sim/save';
 import { suffersAttrition, updateAttrition } from '../src/sim/territory/attrition';
-import { visibleTo } from '../src/sim/units/agents';
+import { bribeBlocker, visibleTo } from '../src/sim/units/agents';
 import { Session } from '../src/sim/session';
 import { buildingCenter, createWorld, exploreCells, getBuilding, removeEntity, spawnUnit, type Building, type Unit, type World } from '../src/sim/world';
 import { battleSetup, spySetup } from './helpers';
@@ -25,14 +25,14 @@ const military = (w: World, owner: number) => {
 };
 
 describe('the spy-mission set-up', () => {
-  it('a spy mission: their city, economy, forts and garrison; your hideout fort and five spies, nothing else', () => {
+  it('a spy mission: their city, economy, forts and garrison; your hideout fort and eight spies, nothing else', () => {
     const w = createWorld(spySetup());
     expect(buildings(w, 1, 'city')).toHaveLength(1);
     expect(buildings(w, 1, 'farm').length).toBeGreaterThanOrEqual(2);
     expect(buildings(w, 1, 'fort')).toHaveLength(1);
     expect(military(w, 1)).toEqual({ light: 6, ranged: 4 });
     const mine = [...w.entities.values()].filter((e) => e.owner === 0);
-    expect(mine.map((e) => e.kind).sort()).toEqual(['fort', 'spy', 'spy', 'spy', 'spy', 'spy']);
+    expect(mine.map((e) => e.kind).sort()).toEqual(['fort', ...Array<string>(SPY_MISSION_SPIES).fill('spy')]);
     expect(w.battle).toMatchObject({ goal: 'spy', attacker: 0, limit: 1200, camp: buildings(w, 0, 'fort')[0]!.id, spy: { turned: 0, bombs: 0, charges: [] } });
     expect(Object.values(w.players[0]!.stored).every((n) => n === 0)).toBe(true);
     expect(inSpyMission(w, 0)).toBe(true);
@@ -177,28 +177,18 @@ describe('the spy at work in a spy mission', () => {
 });
 
 describe('the hideout and the ground', () => {
-  it('the hideout trains spies, free and in any age, as many as you like', () => {
-    const s = new Session(spySetup({ sides: [{ age: 0, army: {} }, { age: 0, army: { light: 4 } }] }));
-    const hideout = s.world.battle!.camp;
-    const train = () => s.issue(0, { kind: 'train', building: hideout, unit: 'spy' });
-    expect(s.issue(0, { kind: 'train', building: hideout, unit: 'general' })).toEqual({ ok: false, reason: 'The hideout trains only spies' });
-    // with the five spies alive, two more
-    expect(train().ok).toBe(true);
-    s.step();
-    expect(train().ok).toBe(true);
-    s.step();
-    s.run(Math.round((2 * UNIT_DEFS.spy.trainTime + 2) / DT));
-    expect(units(s.world, 0).filter((u) => u.kind === 'spy')).toHaveLength(7);
-    expect(Object.values(s.world.players[0]!.stored).every((n) => n === 0)).toBe(true);
-    // the queue holds as many as any queue, and a cancel gives nothing back
-    for (let k = 0; k < TRAIN_QUEUE_MAX; k++) {
-      expect(train().ok).toBe(true);
-      s.step();
-    }
-    expect(train()).toEqual({ ok: false, reason: 'Queue is full' });
-    s.issue(0, { kind: 'cancelTrain', building: hideout });
-    s.step();
-    expect(Object.values(s.world.players[0]!.stored).every((n) => n === 0)).toBe(true);
+  it('a spy mission starts with 8 spies for the player and 5 for an AI side, and nobody on the spy side trains', () => {
+    const s = new Session(spySetup());
+    expect(units(s.world, 0).filter((u) => u.kind === 'spy')).toHaveLength(SPY_MISSION_SPIES);
+    expect(SPY_MISSION_SPIES).toBe(8);
+    const no = { ok: false, reason: 'No spies can be trained during a spy mission' };
+    expect(s.issue(0, { kind: 'train', building: s.world.battle!.camp, unit: 'spy' })).toEqual(no);
+    expect(s.issue(0, { kind: 'train', building: s.world.battle!.camp, unit: 'general' })).toEqual(no);
+    // the defender still trains at its city
+    expect(s.issue(1, { kind: 'train', building: s.world.battle!.city, unit: 'citizen' }).ok).toBe(true);
+    const ai = new Session(spySetup({ attacker: 1, sides: [{ age: 2, army: { light: 6, ranged: 4 } }, { age: 2, army: {} }] }));
+    expect(units(ai.world, 1).filter((u) => u.kind === 'spy')).toHaveLength(SPY_RAID_SPIES);
+    expect(SPY_RAID_SPIES).toBe(5);
   });
 
   it('in a spy mission your units are not worn down on enemy ground', () => {
@@ -225,24 +215,28 @@ describe("the spy mission's end", () => {
     expect(s.world.victory).toMatchObject({ winner: 0, reason: 'taken' });
   });
 
-  it('the hideout lost with no spy alive loses it; a spy alive plays on', () => {
+  it("a spy is never turned in a spy mission: the spy side's band stays fixed", () => {
+    const w = createWorld(spySetup({ attacker: 1, sides: [{ age: 2, army: { light: 6, ranged: 4 } }, { age: 2, army: {} }] }));
+    const city = getBuilding(w, w.battle!.city)!;
+    const mine = spawnUnit(w, 0, 'spy', city.tx + 6, city.ty + 6);
+    mine.seenBy = (mine.seenBy ?? 0) | (1 << 1);
+    expect(bribeBlocker(w, 1, mine)).toBe('A spy cannot be turned');
+  });
+
+  it('the last spy dying loses the mission, whatever the hideout and the turned soldiers', () => {
     const s = new Session(spySetup());
     removeEntity(s.world, s.world.battle!.camp);
     s.step();
-    expect(s.world.victory.winner).toBe(-1);
-    dropSpies(s.world, 1);
-    s.step();
-    expect(s.world.victory.winner).toBe(-1); // one spy is enough to play on
+    expect(s.world.victory.winner).toBe(-1); // spies alive: the hideout decides nothing
+    const turned = units(s.world, 1).find((u) => u.kind === 'light')!;
+    turned.owner = 0;
     dropSpies(s.world);
     s.step();
-    expect(s.world.victory).toMatchObject({ winner: 1, reason: 'exposed' });
+    expect(s.world.victory).toMatchObject({ winner: 1, reason: 'exposed' }); // a turned soldier does not save it
     const t = new Session(spySetup());
     dropSpies(t.world);
     t.step();
-    expect(t.world.victory.winner).toBe(-1); // the hideout stands: it can train another
-    removeEntity(t.world, t.world.battle!.camp);
-    t.step();
-    expect(t.world.victory).toMatchObject({ winner: 1, reason: 'exposed' });
+    expect(t.world.victory).toMatchObject({ winner: 1, reason: 'exposed' }); // the hideout standing does not save it
   });
 
   it('the clock running out loses the spy mission; having no soldiers does not', () => {
@@ -327,8 +321,8 @@ describe('the spy mission on screen', () => {
     const w = s.world;
     w.victory.winner = 0;
     w.victory.reason = 'exposed';
-    expect(ending(s)).toContain('Every spy is caught and their hideout destroyed.');
-    expect(renderToStaticMarkup(createElement(GameOver, { v: hudVictory(w, 1), onRestart: () => {} }))).toContain('Your hideout is lost and no spy is left.');
+    expect(ending(s)).toContain('Every spy is caught.');
+    expect(renderToStaticMarkup(createElement(GameOver, { v: hudVictory(w, 1), onRestart: () => {} }))).toContain('Every spy is lost.');
     w.victory.reason = 'held';
     expect(ending(s)).toContain('Ostrava still stands. The spies ran out of time.');
   });
@@ -351,9 +345,8 @@ describe('the spy mission on screen', () => {
     expect(ending(taken)).toContain("You overthrew Them's rule in Ostrava.");
     const exposed = new Session(spySetup());
     dropSpies(exposed.world);
-    removeEntity(exposed.world, exposed.world.battle!.camp);
     exposed.step();
-    expect(ending(exposed)).toContain('Your hideout is lost and no spy is left.');
+    expect(ending(exposed)).toContain('Every spy is lost.');
     const held = new Session(spySetup());
     held.world.tick = 1200 * TICK_RATE - 1;
     held.step();
@@ -376,7 +369,7 @@ describe('the spy mission on screen', () => {
     expect(abilities(plain, spy.id).map((a) => a.label)).toEqual(['Sabotage', 'Bribe']);
   });
 
-  it("in a spy mission the help tells the mission's rules: bomb, free turn, free spy from the hideout", () => {
+  it("in a spy mission the help tells the mission's rules: bomb, free turn, nothing trained at the hideout", () => {
     const s = new Session(spySetup());
     const w = s.world;
     const sel = (ids: number[]) => hudSelection(w, 0, ids);
@@ -389,7 +382,7 @@ describe('the spy mission on screen', () => {
     expect(turn!.note).toContain('4 tiles');
     const hideout = sel([w.battle!.camp]);
     if (hideout.type !== 'building') throw new Error('not a building');
-    expect(hideout.trains.map((t) => [t.key, t.cost])).toEqual([['spy', {}]]);
+    expect(hideout.trains).toEqual([]);
     const city = getBuilding(w, w.battle!.city)!;
     s.issue(0, { kind: 'sabotage', units: [spyOf(w).id], target: city.id });
     s.step();
@@ -404,7 +397,7 @@ describe('the spy mission on screen', () => {
   it('devBattle builds a spy mission', () => {
     const w = createWorld(devBattle(3, false, undefined, true));
     expect(w.battle).toMatchObject({ goal: 'spy', attacker: 0 });
-    expect([...w.entities.values()].filter((e) => e.owner === 0).map((e) => e.kind).sort()).toEqual(['fort', 'spy', 'spy', 'spy', 'spy', 'spy']);
+    expect([...w.entities.values()].filter((e) => e.owner === 0).map((e) => e.kind).sort()).toEqual(['fort', ...Array<string>(SPY_MISSION_SPIES).fill('spy')]);
   });
 });
 

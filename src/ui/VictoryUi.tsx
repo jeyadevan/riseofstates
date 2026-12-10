@@ -41,7 +41,7 @@ function battleEnd(v: HudVictory): string {
   // a spy mission: the spy side wins by taking the city; the defender, by catching the spies or holding out
   if (v.spy) {
     if (v.reason === 'taken') return v.youWon ? `You overthrew ${v.defenderName}'s rule in ${p}.` : `${p} was overthrown.`;
-    if (v.reason === 'exposed') return v.youWon ? 'Every spy is caught and their hideout destroyed.' : 'Your hideout is lost and no spy is left.';
+    if (v.reason === 'exposed') return v.youWon ? 'Every spy is caught.' : 'Every spy is lost.';
     if (v.reason === 'held') return v.youWon ? `${p} still stands. The spies ran out of time.` : `${p} still stands. Time ran out.`;
   }
   switch (v.reason) {

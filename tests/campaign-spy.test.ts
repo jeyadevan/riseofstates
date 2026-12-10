@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SPY_MISSION_SPIES } from '../src/sim/config';
 import { capOf } from '../src/campaign/army';
 import { applyBattleResult, autoResolve, odds } from '../src/campaign/battle';
 import { playerOrder, settleBattle } from '../src/campaign/flow';
@@ -226,7 +227,7 @@ describe('a fought spy mission', () => {
     expect(setup.battle!.sides[1]!.army).toEqual({ light: 5, ranged: 2 });
     const s = new Session(setup);
     const mine = [...s.world.entities.values()].filter((e) => e.owner === 0).map((e) => e.kind);
-    expect(mine.sort()).toEqual(['fort', 'spy', 'spy', 'spy', 'spy', 'spy']);
+    expect(mine.sort()).toEqual(['fort', ...Array<string>(SPY_MISSION_SPIES).fill('spy')]);
   });
 
   it("a fought spy mission's result: the turned soldiers take the province", () => {
