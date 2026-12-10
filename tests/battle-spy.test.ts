@@ -313,8 +313,8 @@ describe('the spy mission on screen', () => {
     const w = s.world;
     w.victory.winner = 0;
     w.victory.reason = 'exposed';
-    expect(ending(s)).toContain('Every spy is caught and their hideout destroyed.');
-    expect(renderToStaticMarkup(createElement(GameOver, { v: hudVictory(w, 1), onRestart: () => {} }))).toContain('Your hideout is lost and no spy is left.');
+    expect(ending(s)).toContain('Every spy is caught.');
+    expect(renderToStaticMarkup(createElement(GameOver, { v: hudVictory(w, 1), onRestart: () => {} }))).toContain('Every spy is lost.');
     w.victory.reason = 'held';
     expect(ending(s)).toContain('Ostrava still stands. The spies ran out of time.');
   });
@@ -337,9 +337,8 @@ describe('the spy mission on screen', () => {
     expect(ending(taken)).toContain("You overthrew Them's rule in Ostrava.");
     const exposed = new Session(spySetup());
     dropSpies(exposed.world);
-    removeEntity(exposed.world, exposed.world.battle!.camp);
     exposed.step();
-    expect(ending(exposed)).toContain('Your hideout is lost and no spy is left.');
+    expect(ending(exposed)).toContain('Every spy is lost.');
     const held = new Session(spySetup());
     held.world.tick = 1200 * TICK_RATE - 1;
     held.step();
@@ -362,7 +361,7 @@ describe('the spy mission on screen', () => {
     expect(abilities(plain, spy.id).map((a) => a.label)).toEqual(['Sabotage', 'Bribe']);
   });
 
-  it("in a spy mission the help tells the mission's rules: bomb, free turn, free spy from the hideout", () => {
+  it("in a spy mission the help tells the mission's rules: bomb, free turn, nothing trained at the hideout", () => {
     const s = new Session(spySetup());
     const w = s.world;
     const sel = (ids: number[]) => hudSelection(w, 0, ids);
@@ -375,7 +374,7 @@ describe('the spy mission on screen', () => {
     expect(turn!.note).toContain('4 tiles');
     const hideout = sel([w.battle!.camp]);
     if (hideout.type !== 'building') throw new Error('not a building');
-    expect(hideout.trains.map((t) => [t.key, t.cost])).toEqual([['spy', {}]]);
+    expect(hideout.trains).toEqual([]);
     const city = getBuilding(w, w.battle!.city)!;
     s.issue(0, { kind: 'sabotage', units: [spyOf(w).id], target: city.id });
     s.step();

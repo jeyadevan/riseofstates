@@ -272,14 +272,14 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
       queue: first.queue.map((k) => ({ kind: k, name: unitName(k, 0) })),
       trainFrac: head ? Math.min(1, first.trainElapsed / UNIT_DEFS[head].trainTime) : 0,
       trains: own
-        ? (hideout(world, player, first) ? (['spy'] as const) : def.trains).map((k, i) => {
+        ? (inSpyMission(world, player) ? [] : def.trains).map((k, i) => {
             const p = world.players[player];
             const tier = p && UNIT_DEFS[k].military ? Math.min(p.age, p.research.military) : 0;
             return {
               key: k,
               label: unitName(k, tier),
               hotkey: TRAIN_HOTKEYS[i] ?? '',
-              cost: hideout(world, player, first) ? {} : p ? unitCost(p, k) : UNIT_DEFS[k].cost,
+              cost: p ? unitCost(p, k) : UNIT_DEFS[k].cost,
               ...(k === 'antiAir' ? { note: AIR_ONLY } : {}),
               ...check(world, player, { kind: 'train', building: first.id, unit: k }),
             };
@@ -401,10 +401,6 @@ function repairing(world: World, o: { type: string; site?: EntityId }): boolean 
   return !!b && b.type === 'building' && b.progress >= 1;
 }
 
-/** A spy mission's hideout: it trains only spies, free. */
-function hideout(world: World, player: number, b: Building): boolean {
-  return inSpyMission(world, player) && b.id === world.battle!.camp;
-}
 
 function describeOrder(type: string, working: boolean, repair = false, mission = false): string {
   if (repair) return working ? 'Repairing' : 'Walking to repair';

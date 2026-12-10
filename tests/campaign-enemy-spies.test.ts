@@ -210,7 +210,7 @@ describe('an enemy spy mission on screen and in battle', () => {
     const out = html(createElement(BattlePrompt, { c, battle: b, odds: o, onFight: none, onAuto: none }));
     for (const t of [
       `Enemy spies in ${p.name}`,
-      `${a.name}'s spies are hiding in ${p.name}. Only your soldiers within 4 tiles can see them; your city and forts cannot. Hold out for 20:00, or catch every spy and raze their hideout.`,
+      `${a.name}'s spies are hiding in ${p.name}. Only your soldiers within 4 tiles can see them; your city and forts cannot. Hold out for 20:00, or catch every spy.`,
       'Five spies and a hideout',
       'Soldiers they turn become theirs',
       `Your chance by auto-resolve: ${Math.round(100 * (1 - o))}%`,
