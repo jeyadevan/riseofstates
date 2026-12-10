@@ -13,7 +13,7 @@ import { mix, type Sprite } from '../art/paint';
 import type { Pose } from '../art/units';
 import * as M from './materials';
 import type { Surface } from './materials';
-import { block, cylinder, group, plate, profile, rodX, sym } from './kit';
+import { block, cone, cylinder, group, plate, profile, rodX, sym } from './kit';
 import { studio } from './studio';
 import { shipModel } from './ships3d';
 import { packMule } from './rare3d';
@@ -49,6 +49,7 @@ export function resetUnitBudget(n = MAX_RENDERS): void {
 
 /** Engines without crew to animate: their walk poses are their standing one. */
 function vehicle(kind: UnitKind, age: number): boolean {
+  if (kind === 'antiAir') return age >= 6;
   return ((kind === 'cavalry' || kind === 'general' || kind === 'supply' || kind === 'caravan' || kind === 'factor') && age >= 5) || (kind === 'siege' && age >= 6);
 }
 
@@ -277,7 +278,7 @@ function figure(kind: UnitKind, owner: number, pose: Pose, age: number): THREE.G
     case 'helicopter':
       return gunship(k);
     case 'antiAir':
-      return fieldGun(k);
+      return k.age >= 7 ? missileTruck(k) : k.age === 6 ? flakTrack(k) : flakGun(k);
     case 'missile':
       return missile(k);
     case 'warship':
@@ -1056,6 +1057,157 @@ function truck(k: Kit): THREE.Group {
   tilt.position.set(-0.12, 0.14, 0);
   g.add(tilt);
   g.add(block(k.mark, -0.36, -0.125, 0.12, 0.125, 0.18, 0.21));
+  return group(g);
+}
+
+// ── Anti-aircraft ─────────────────────────────────────────────────────────
+
+const SANDBAG = M.cloth('#a3926a');
+const OLIVE_BOX = M.flat('#4f5636', 0.8);
+
+/** Two long barrels side by side, raised `elev` (radians) towards +x, their breech at (x, y). */
+function twinBarrels(x: number, y: number, len: number, elev: number, gap: number): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  for (const z of [gap, -gap]) {
+    const b = cylinder(GUNMETAL, 0, 0, 0.014, 0, len, 8, 0.011);
+    b.geometry.rotateZ(-Math.PI / 2 + elev);
+    b.geometry.translate(x, y, z);
+    out.push(b);
+  }
+  return out;
+}
+
+/** A low ring of sandbags round the origin, open at the back (-x). */
+function sandbagRing(r: number): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  const n = 14;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    if (Math.abs(Math.cos(a) + 1) < 0.25) continue; // the gap the crew comes in by
+    for (const row of [0, 1]) {
+      const bag = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 5), SANDBAG.mat);
+      bag.scale.set(0.085, 0.035, 0.05);
+      bag.rotation.y = -a + (row ? 0.2 : 0);
+      bag.position.set(Math.cos(a + row * 0.22) * r, 0.03 + row * 0.055, Math.sin(a + row * 0.22) * r);
+      out.push(bag);
+    }
+  }
+  return out;
+}
+
+/** Ammunition boxes, olive with a team-coloured lid. */
+function ammoBoxes(k: Kit, x: number, z: number): THREE.Object3D[] {
+  return [block(OLIVE_BOX, x - 0.07, z - 0.05, x + 0.07, z + 0.05, 0, 0.07), block(k.mark, x - 0.07, z - 0.05, x + 0.07, z + 0.05, 0.07, 0.08), block(OLIVE_BOX, x - 0.05, z + 0.06, x + 0.07, z + 0.14, 0, 0.06)];
+}
+
+/**
+ * Flak Gun: a twin-barrelled gun. On the move it rides its two wheels with
+ * the barrels laid low; set up, it sits on its outriggers in a ring of
+ * sandbags, barrels high.
+ */
+function flakGun(k: Kit): THREE.Group {
+  const g = new THREE.Group();
+  const act = k.pose === 3;
+  const moving = k.pose === 1 || k.pose === 2;
+  const paint = k.hull;
+  if (moving) {
+    for (const z of [0.16, -0.16]) g.add(wheel(RUBBER, -0.02, 0.11, z, 0.11), wheel(M.flat('#4a4a44', 0.6, 0.4), -0.02, 0.11, z * 1.02, 0.045));
+    g.add(block(paint, -0.2, -0.1, 0.2, 0.1, 0.12, 0.17), block(paint, 0.2, -0.02, 0.5, 0.02, 0.1, 0.13));
+    g.add(cylinder(paint, -0.04, 0, 0.06, 0.17, 0.26, 12));
+    g.add(...twinBarrels(-0.1, 0.27, 0.62, 0.1, 0.035));
+    const man = person({ ...k, pose: k.pose }, 'citizen');
+    man.scale.setScalar(0.85);
+    man.position.set(0.62, 0, 0.1);
+    g.add(man);
+    return g;
+  }
+  g.add(...sandbagRing(0.42));
+  // the outriggers: a cross on the ground, jacks at the ends
+  g.add(block(paint, -0.3, -0.03, 0.3, 0.03, 0.02, 0.06), block(paint, -0.03, -0.3, 0.03, 0.3, 0.02, 0.06));
+  for (const [x, z] of [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]] as const) g.add(cylinder(GUNMETAL, x, z, 0.025, 0, 0.04, 8));
+  g.add(cylinder(paint, 0, 0, 0.07, 0.06, 0.16, 14), cylinder(paint, 0, 0, 0.1, 0.16, 0.19, 14));
+  // the cradle, a small shield and the seat
+  g.add(block(paint, -0.08, -0.07, 0.06, 0.07, 0.19, 0.27), block(paint, 0.06, -0.12, 0.075, 0.12, 0.2, 0.33), block(k.mark, 0.062, -0.12, 0.074, 0.12, 0.3, 0.33));
+  g.add(block(GUNMETAL, -0.16, -0.03, -0.1, 0.03, 0.2, 0.23));
+  const elev = act ? 0.95 : 0.85;
+  g.add(...twinBarrels(act ? -0.04 : -0.02, 0.26, 0.6, elev, 0.035));
+  if (act) g.add(flash(0.02 + Math.cos(elev) * 0.62, 0.26 + Math.sin(elev) * 0.62, 0, 0.05));
+  g.add(...ammoBoxes(k, -0.3, 0.22));
+  const man = person({ ...k, pose: 0 }, 'citizen');
+  man.scale.setScalar(0.85);
+  man.position.set(-0.22, 0, -0.14);
+  g.add(man);
+  return g;
+}
+
+/** Flak Half-track: wheels at the front, tracks behind, a twin gun on the open bed. */
+function flakTrack(k: Kit): THREE.Group {
+  const g = new THREE.Group();
+  const act = k.pose === 3;
+  const paint = k.hull;
+  const back = group(...tracks(0.46, 0.13, 0.1, 4));
+  back.position.x = -0.16;
+  g.add(back);
+  for (const z of [0.13, -0.13]) g.add(wheel(RUBBER, 0.3, 0.07, z, 0.07));
+  // bonnet and cab, then the open armoured bed
+  g.add(
+    profile(
+      paint,
+      [
+        [0.18, 0.09],
+        [0.44, 0.09],
+        [0.46, 0.15],
+        [0.4, 0.2],
+        [0.18, 0.22],
+      ],
+      -0.11,
+      0.11,
+    ),
+  );
+  g.add(block(M.flat('#2c3540', 0.18, 0.35), 0.17, -0.1, 0.18, 0.1, 0.22, 0.28));
+  g.add(block(paint, -0.4, -0.15, 0.17, 0.15, 0.1, 0.13));
+  for (const z of [0.145, -0.145]) g.add(block(paint, -0.4, z - 0.012, 0.17, z + 0.012, 0.13, 0.25));
+  g.add(block(paint, -0.4, -0.15, -0.388, 0.15, 0.13, 0.25));
+  g.add(block(k.mark, -0.36, 0.156, 0.1, 0.16, 0.17, 0.21), block(k.mark, -0.36, -0.16, 0.1, -0.156, 0.17, 0.21));
+  // the mount on its turntable, with a gunner's shield
+  g.add(cylinder(GUNMETAL, -0.14, 0, 0.08, 0.13, 0.17, 14), block(paint, -0.2, -0.06, -0.08, 0.06, 0.17, 0.26));
+  g.add(block(paint, -0.06, -0.1, -0.05, 0.1, 0.19, 0.3));
+  const elev = act ? 0.95 : 0.8;
+  g.add(...twinBarrels(-0.16, 0.25, 0.5, elev, 0.03));
+  if (act) g.add(flash(-0.16 + Math.cos(elev) * 0.52, 0.25 + Math.sin(elev) * 0.52, 0, 0.05));
+  g.add(...ammoBoxes(k, -0.3, 0.05));
+  return g;
+}
+
+/** Missile Truck: a lorry with four round missile tubes on a turntable, and a radar panel behind the cab. */
+function missileTruck(k: Kit): THREE.Group {
+  const g = lorry(k, 0.84, 3);
+  const act = k.pose === 3;
+  g.add(cylinder(GUNMETAL, -0.15, 0, 0.09, 0.09, 0.13, 16));
+  const pod = new THREE.Group();
+  const tube = M.steel('#8e969c');
+  for (const y of [0.045, 0.125])
+    for (const z of [-0.045, 0.045]) {
+      const t = cylinder(tube, 0, 0, 0.036, -0.2, 0.2, 12);
+      t.geometry.rotateZ(-Math.PI / 2);
+      t.geometry.translate(0, y, z);
+      pod.add(t);
+      const nose = cone(M.flat('#e9e6df', 0.5), 0, 0, 0.03, 0, 0.06, 10);
+      nose.geometry.rotateZ(-Math.PI / 2);
+      nose.geometry.translate(0.2, y, z);
+      pod.add(nose);
+    }
+  pod.add(block(k.mark, -0.2, -0.086, 0.12, 0.086, 0.165, 0.18));
+  pod.rotation.z = act ? 0.75 : 0.55;
+  pod.position.set(-0.17, 0.15, 0);
+  g.add(pod);
+  // the radar panel on its mast
+  g.add(cylinder(GUNMETAL, 0.1, 0, 0.012, 0.27, 0.4, 6), block(M.flat('#dad8d2', 0.5), 0.09, -0.07, 0.11, 0.07, 0.37, 0.46));
+  if (act) {
+    const plume = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), M.flat('#e4e0d8', 1).mat);
+    plume.position.set(-0.36, 0.13, 0);
+    g.add(plume, flash(0.05, 0.33, 0, 0.05));
+  }
   return group(g);
 }
 

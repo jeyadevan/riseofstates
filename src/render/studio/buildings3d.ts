@@ -641,6 +641,6 @@ const fort: Builder = (b, n) => {
 
 const BUILDERS: Record<BuildingKind, Builder> = {
   city, farm, woodcutter, mine, library, university, barracks, stable, siegeWorks, fort,
-  oilWell: Late.oilWell, airfield: Late.airfield, missileSilo: Late.missileSilo, samSite: fort, dock, market, wonder,
+  oilWell: Late.oilWell, airfield: Late.airfield, missileSilo: Late.missileSilo, samSite: Late.samSite, dock, market, wonder,
   tradingCamp,
 };

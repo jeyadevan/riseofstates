@@ -61,7 +61,7 @@ function paintUnit(ctx: CanvasRenderingContext2D, kind: UnitKind, owner: number,
   const pal = palette(owner);
   const k: Kit = { ctx, team: pal.fill, dark: pal.dark, light: pal.light, pose, age };
   const air = kind === 'fighter' || kind === 'bomber' || kind === 'helicopter' || kind === 'missile';
-  const wide = kind === 'cavalry' || kind === 'general' || kind === 'scout' || kind === 'siege' || kind === 'supply';
+  const wide = kind === 'cavalry' || kind === 'general' || kind === 'scout' || kind === 'siege' || kind === 'supply' || kind === 'antiAir';
   if (!air) groundShadow(ctx, wide ? 13 : 5.5, wide ? 4 : 2.3);
   if (kind === 'cavalry' && age >= 5) return tank(k);
   switch (kind) {
@@ -91,8 +91,34 @@ function paintUnit(ctx: CanvasRenderingContext2D, kind: UnitKind, owner: number,
       return;
     case 'siege':
       return engine(k);
+    case 'antiAir':
+      return flak(k);
     case 'supply':
       return wagon(k);
+  }
+}
+
+/** Anti-aircraft (painted stand-in): a twin gun raised high in a ring of sandbags. */
+function flak(k: Kit): void {
+  const { ctx, pose } = k;
+  ctx.fillStyle = '#a3926a';
+  for (let i = 0; i < 7; i++) {
+    ctx.beginPath();
+    ctx.ellipse(-10 + i * 3.4, -1.5 + Math.abs(i - 3) * -0.6, 2.4, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#4f5636';
+  ctx.fillRect(-4, -7, 8, 4);
+  ctx.fillStyle = k.team;
+  ctx.fillRect(-4, -8, 8, 1.4);
+  ctx.strokeStyle = '#2f3236';
+  ctx.lineWidth = 1.4;
+  const lift = pose === 3 ? 1 : 0;
+  for (const dx of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(dx, -7);
+    ctx.lineTo(8 + dx, -19 - lift);
+    ctx.stroke();
   }
 }
 

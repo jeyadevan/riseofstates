@@ -223,6 +223,9 @@ export function applyDemo(world: World, name: string): { x: number; y: number } 
     for (let i = 0; i < 6; i++) spawnUnit(world, 1, i % 2 ? 'ranged' : 'cavalry', ex - 4.5 + (i % 3), ey + 3.5 + Math.floor(i / 3), 6);
     placeBuilding(world, 1, 'barracks', ex + 3, ey - 4, true);
     placeBuilding(world, 1, 'airfield', ex - 6, ey + 3, true);
+    // air defence: a SAM site and the three anti-aircraft looks (Flak Gun, Flak Half-track, Missile Truck)
+    placeBuilding(world, 1, 'samSite', ex + 3, ey - 8, true);
+    [5, 6, 7].forEach((tier, i) => spawnUnit(world, 1, 'antiAir', ex - 1.5 + i * 1.6, ey - 3, tier));
     Borders.recompute(world);
     return { x: ex - 4, y: ey - 3 };
   }

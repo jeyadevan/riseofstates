@@ -540,11 +540,22 @@ const dock: Painter = (a, n) => {
   banner(a, 1.85, 1.85, 0);
 };
 
+/** SAM site: a pad, sandbags and a raised launcher with two missiles (painted stand-in). */
+const samSite: Painter = (a, n) => {
+  const { ctx } = a;
+  pad(ctx, 0.05, 0.05, n - 0.05, n - 0.05, '#8f8a63', shade('#8f8a63', -0.25));
+  pad(ctx, 0.35, 0.35, n - 0.35, n - 0.35, '#aaa79e');
+  box(ctx, 0.85, 0.85, 1.15, 1.15, 0, 6, { wall: '#5d6347' });
+  line(ctx, P(0.85, 0.87, 8), P(1.4, 0.87, 22), '#efede7', 2.4);
+  line(ctx, P(0.85, 1.13, 8), P(1.4, 1.13, 22), '#efede7', 2.4);
+  banner(a, 1.8, 1.8, 0);
+};
+
 const PAINTERS: Record<BuildingKind, Painter> = {
   city, farm, woodcutter, mine, library, university, barracks, stable, siegeWorks, fort, oilWell, airfield, missileSilo, dock,
   // without WebGL these two borrow the nearest painted look
   market: barracks,
-  samSite: fort,
+  samSite,
   wonder: university,
   tradingCamp: woodcutter,
 };
