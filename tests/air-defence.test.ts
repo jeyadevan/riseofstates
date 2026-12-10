@@ -98,6 +98,7 @@ describe('the SAM site', () => {
     const world = emptyWorld(flatMap());
     placeBuilding(world, 0, 'city', 40, 40, true);
     const worker = spawnUnit(world, 0, 'citizen', 45, 45);
+    run(world, 1); // the city's borders are drawn
     const build = { kind: 'build', workers: [worker.id], building: 'samSite', at: { tx: 46, ty: 40 } } as Command;
     atAge(world, 0, 5);
     const early = validateCommand(world, 0, build);
