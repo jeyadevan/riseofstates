@@ -169,13 +169,8 @@ export function validateCommand(world: World, player: PlayerId, cmd: Command): V
       if (!b || b.owner !== player) return fail('Not your building');
       if (b.progress < 1) return fail('Still under construction');
       if (b.reduced) return fail('City is reduced');
-      // a spy mission: the hideout trains spies, free, in any age and as many as there is room for
-      if (inSpyMission(world, player)) {
-        if (b.id !== world.battle!.camp || cmd.unit !== 'spy') return fail('The hideout trains only spies');
-        if (b.queue.length >= TRAIN_QUEUE_MAX) return fail('Queue is full');
-        if (p.pop + queuedCount(world, player) >= popLimit(world, player)) return fail('Population limit reached');
-        return OK;
-      }
+      // a spy mission: the spy side has the spies it started with, and trains nothing
+      if (inSpyMission(world, player)) return fail('No spies can be trained during a spy mission');
       const def = UNIT_DEFS[cmd.unit];
       if (!def || !trains(b.kind, cmd.unit)) return fail(`${BUILDING_DEFS[b.kind].name} cannot train that`);
       if (p.age < def.minAge) return fail(`Requires the ${AGE_NAMES[def.minAge]} Age`);
