@@ -174,6 +174,7 @@ export const BUILD_HOTKEYS: Record<BuildingKind, string> = {
   oilWell: 'O',
   airfield: 'A',
   missileSilo: 'N',
+  samSite: 'Y',
   dock: 'D',
   market: 'K',
   wonder: 'V',

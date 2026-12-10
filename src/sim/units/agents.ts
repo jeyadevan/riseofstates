@@ -140,7 +140,7 @@ function updateExplored(world: World): void {
     if (!grid) continue;
     if (e.type === 'unit') {
       if (!e.garrisonedIn) reveal(world, grid, e.x, e.y, UNIT_DEFS[e.kind].sight);
-    } else if (e.progress >= 1) reveal(world, grid, e.tx + e.size / 2, e.ty + e.size / 2, BUILDING_SIGHT + e.size / 2);
+    } else if (e.progress >= 1) reveal(world, grid, e.tx + e.size / 2, e.ty + e.size / 2, (BUILDING_DEFS[e.kind].sight ?? BUILDING_SIGHT) + e.size / 2);
   }
 }
 

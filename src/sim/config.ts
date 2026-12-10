@@ -394,7 +394,10 @@ export interface BuildingDef {
   slots: number;
   trains: readonly UnitKind[];
   /** Defensive fire. */
-  attack: { damage: number; range: number; period: number } | null;
+  /** Defensive fire; `airOnly` fires only at aircraft, and grows with the owner's age. */
+  attack: { damage: number; range: number; period: number; airOnly?: true } | null;
+  /** How far it sees (tiles from its edge), where that is more than a building's usual. */
+  sight?: number;
 }
 
 export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
@@ -450,6 +453,10 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
   missileSilo: {
     kind: 'missileSilo', name: 'Missile Silo', size: 2, hp: 1200, cost: { metal: 300, oil: 200 }, buildTime: 30,
     minAge: 6, resource: null, slots: 0, trains: ['missile'], attack: null,
+  },
+  samSite: {
+    kind: 'samSite', name: 'SAM Site', size: 2, hp: 900, cost: { metal: 150, oil: 100 }, buildTime: 24,
+    minAge: 6, resource: null, slots: 0, trains: [], attack: { damage: 30, range: 10, period: 2, airOnly: true }, sight: 11,
   },
   dock: {
     kind: 'dock', name: 'Dock', size: 2, hp: 800, cost: { timber: 120 }, buildTime: 18,

@@ -86,6 +86,8 @@ export type BuildingKind =
   | 'oilWell'
   | 'airfield'
   | 'missileSilo'
+  /** A SAM site: missiles that fire only at aircraft. */
+  | 'samSite'
   | 'dock'
   | 'market'
   | 'wonder'

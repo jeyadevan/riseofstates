@@ -544,6 +544,7 @@ const PAINTERS: Record<BuildingKind, Painter> = {
   city, farm, woodcutter, mine, library, university, barracks, stable, siegeWorks, fort, oilWell, airfield, missileSilo, dock,
   // without WebGL these two borrow the nearest painted look
   market: barracks,
+  samSite: fort,
   wonder: university,
   tradingCamp: woodcutter,
 };

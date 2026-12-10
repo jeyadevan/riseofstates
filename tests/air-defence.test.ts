@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { validateCommand } from '../src/sim/commands';
+import { validateCommand, type Command } from '../src/sim/commands';
 import { tick } from '../src/sim/tick';
 import { canHit, damageMultiplier } from '../src/sim/units/combat';
-import { unitName } from '../src/sim/units/kinds';
+import { tierScale, unitName } from '../src/sim/units/kinds';
+import { exploredAt } from '../src/sim/units/agents';
+import { BUILDING_DEFS } from '../src/sim/config';
 import { placeBuilding, spawnUnit, type World } from '../src/sim/world';
 import { emptyWorld, flatMap } from './helpers';
 
@@ -77,5 +79,69 @@ describe('anti-aircraft', () => {
     const aa = spawnUnit(world, 0, 'antiAir', 40, 40, 5);
     const light = spawnUnit(world, 1, 'light', 45, 40, 5);
     expect(validateCommand(world, 0, { kind: 'attack', units: [aa.id], target: light.id }).ok).toBe(false);
+  });
+});
+
+/** The damage of the first shot a player's finished SAM site lands on a bomber, its owner at `age`. */
+function firstSamShot(age: number): number {
+  const world = emptyWorld(flatMap());
+  atAge(world, 0, age);
+  atAge(world, 1, age);
+  placeBuilding(world, 0, 'samSite', 60, 60, true);
+  const bomber = spawnUnit(world, 1, 'bomber', 67, 61, 6);
+  for (let i = 0; i < 10 * SECOND && bomber.hp === bomber.maxHp; i++) tick(world, []);
+  return bomber.maxHp - bomber.hp;
+}
+
+describe('the SAM site', () => {
+  it('is built from the Modern age', () => {
+    const world = emptyWorld(flatMap());
+    placeBuilding(world, 0, 'city', 40, 40, true);
+    const worker = spawnUnit(world, 0, 'citizen', 45, 45);
+    const build = { kind: 'build', workers: [worker.id], building: 'samSite', at: { tx: 46, ty: 40 } } as Command;
+    atAge(world, 0, 5);
+    const early = validateCommand(world, 0, build);
+    expect(early.ok ? '' : early.reason).toBe('SAM Site requires the Modern Age');
+    atAge(world, 0, 6);
+    expect(validateCommand(world, 0, build).ok).toBe(true);
+  });
+
+  it('fires only at aircraft, never at a nuclear missile', () => {
+    const world = emptyWorld(flatMap());
+    atAge(world, 0, 6);
+    atAge(world, 1, 6);
+    placeBuilding(world, 0, 'samSite', 60, 60, true);
+    const light = spawnUnit(world, 1, 'light', 66, 61, 6);
+    const missile = spawnUnit(world, 1, 'missile', 61, 67, 6);
+    const bomber = spawnUnit(world, 1, 'bomber', 54, 61, 6);
+    run(world, 6);
+    expect(missile.hp).toBe(missile.maxHp);
+    expect(bomber.hp).toBeLessThan(bomber.maxHp);
+    expect(light.hp).toBe(light.maxHp);
+  });
+
+  it("hits harder as its owner's age rises", () => {
+    expect(firstSamShot(7) / firstSamShot(6)).toBeCloseTo(tierScale(7) / tierScale(6), 6);
+  });
+
+  it('sees as far as it fires', () => {
+    const def = BUILDING_DEFS.samSite;
+    expect(def.sight ?? 0).toBeGreaterThanOrEqual(def.attack!.range);
+    const world = emptyWorld(flatMap(), undefined, false);
+    atAge(world, 0, 6);
+    placeBuilding(world, 0, 'samSite', 60, 60, true);
+    run(world, 1);
+    expect(exploredAt(world, 0, 62 + 10, 61)).toBe(true);
+  });
+
+  it('does not fire while under construction', () => {
+    const world = emptyWorld(flatMap());
+    atAge(world, 0, 6);
+    atAge(world, 1, 6);
+    const site = placeBuilding(world, 0, 'samSite', 60, 60, true);
+    site.progress = 0.5;
+    const bomber = spawnUnit(world, 1, 'bomber', 66, 61, 6);
+    run(world, 6);
+    expect(bomber.hp).toBe(bomber.maxHp);
   });
 });
