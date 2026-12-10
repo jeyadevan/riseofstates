@@ -10,7 +10,7 @@ import { captureCity } from '../src/sim/buildings/cities';
 import { DT, EXPLORE_CELL, SPY_MISSION_SPIES, SPY_RAID_SPIES, TICK_RATE, UNIT_DEFS } from '../src/sim/config';
 import { hashWorld, loadGame, saveGame } from '../src/sim/save';
 import { suffersAttrition, updateAttrition } from '../src/sim/territory/attrition';
-import { visibleTo } from '../src/sim/units/agents';
+import { bribeBlocker, visibleTo } from '../src/sim/units/agents';
 import { Session } from '../src/sim/session';
 import { buildingCenter, createWorld, exploreCells, getBuilding, removeEntity, spawnUnit, type Building, type Unit, type World } from '../src/sim/world';
 import { battleSetup, spySetup } from './helpers';
@@ -213,6 +213,14 @@ describe("the spy mission's end", () => {
     captureCity(s.world, getBuilding(s.world, s.world.battle!.city)!, 0);
     s.step();
     expect(s.world.victory).toMatchObject({ winner: 0, reason: 'taken' });
+  });
+
+  it("a spy is never turned in a spy mission: the spy side's band stays fixed", () => {
+    const w = createWorld(spySetup({ attacker: 1, sides: [{ age: 2, army: { light: 6, ranged: 4 } }, { age: 2, army: {} }] }));
+    const city = getBuilding(w, w.battle!.city)!;
+    const mine = spawnUnit(w, 0, 'spy', city.tx + 6, city.ty + 6);
+    mine.seenBy = (mine.seenBy ?? 0) | (1 << 1);
+    expect(bribeBlocker(w, 1, mine)).toBe('A spy cannot be turned');
   });
 
   it('the last spy dying loses the mission, whatever the hideout and the turned soldiers', () => {
