@@ -455,7 +455,7 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
     minAge: 6, resource: null, slots: 0, trains: ['missile'], attack: null,
   },
   samSite: {
-    kind: 'samSite', name: 'SAM Site', size: 2, hp: 2000, cost: { metal: 150, oil: 100 }, buildTime: 24,
+    kind: 'samSite', name: 'SAM Site', size: 2, hp: 2000, cost: { metal: 300, oil: 200 }, buildTime: 24,
     minAge: 6, resource: null, slots: 0, trains: [], attack: { damage: 40, range: 12, period: 1.5, airOnly: true }, sight: 13,
   },
   dock: {

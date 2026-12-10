@@ -122,4 +122,12 @@ describe('the AI and air defence', () => {
     many(world, 0, 'antiAir', 4, 34, 44);
     expect(turn(world).some((c) => c.kind === 'attackMove')).toBe(false);
   });
+
+  it("does not take the enemy's anti-aircraft for an army: guns that cannot hit its troops do not hold it back", () => {
+    const world = aiWorld(6);
+    const target = AI_DIFFICULTY.normal.armyBase + AI_DIFFICULTY.normal.armyPerAge * 6;
+    many(world, 0, 'heavy', target, 34, 34);
+    many(world, 1, 'antiAir', 40, 96, 96);
+    expect(turn(world).some((c) => c.kind === 'attackMove')).toBe(true);
+  });
 });

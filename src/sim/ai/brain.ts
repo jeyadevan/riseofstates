@@ -373,7 +373,7 @@ function chooseFoe(ctx: Ctx): PlayerId {
     let strength = 0;
     let inMyLand = 0;
     for (const u of ctx.enemyMilitary) {
-      if (u.owner !== p.id) continue;
+      if (u.owner !== p.id || !countsTowardArmy(u)) continue;
       const v = unitValue(u);
       strength += v;
       if (world.owner[Math.floor(u.y) * width + Math.floor(u.x)] === ctx.id) inMyLand += v;
@@ -1236,7 +1236,7 @@ function attackTarget(ctx: Ctx, from: { x: number; y: number }): Building | Unit
   for (const c of ctx.foeCities) {
     const p = buildingCenter(c);
     let guard = 0;
-    for (const u of ctx.enemyMilitary) if ((u.x - p.x) ** 2 + (u.y - p.y) ** 2 < 144) guard += unitValue(u);
+    for (const u of ctx.enemyMilitary) if (countsTowardArmy(u) && (u.x - p.x) ** 2 + (u.y - p.y) ** 2 < 144) guard += unitValue(u);
     const score = Math.sqrt((p.x - from.x) ** 2 + (p.y - from.y) ** 2) + guard / 60 - (c.reduced ? 1000 : 0) + (c.kind === 'city' && c.tier === 1 ? 6 : 0);
     if (score < bestScore) {
       bestScore = score;
@@ -1285,7 +1285,7 @@ function commandArmy(ctx: Ctx): void {
   const fighting = army.filter(countsTowardArmy);
   const mine = fighting.reduce((s, u) => s + unitValue(u), 0);
   // measured against the foe alone: the others are not the ones being fought
-  const theirs = ctx.foeMilitary.reduce((s, u) => s + unitValue(u), 0);
+  const theirs = ctx.foeMilitary.filter(countsTowardArmy).reduce((s, u) => s + unitValue(u), 0);
   if (st.attacking) {
     const found = world.entities.get(st.target);
     // gone, taken (by me or by a third party), or the foe has changed

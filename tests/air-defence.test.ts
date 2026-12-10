@@ -3,8 +3,9 @@ import { validateCommand, type Command } from '../src/sim/commands';
 import { tick } from '../src/sim/tick';
 import { canHit, damageMultiplier } from '../src/sim/units/combat';
 import { tierScale, unitName } from '../src/sim/units/kinds';
-import { exploredAt } from '../src/sim/units/agents';
-import { BUILDING_DEFS } from '../src/sim/config';
+import { dangerZones, exploredAt } from '../src/sim/units/agents';
+import { Fog } from '../src/render/fog';
+import { BUILDING_DEFS, UNIT_DEFS } from '../src/sim/config';
 import { placeBuilding, spawnUnit, type World } from '../src/sim/world';
 import { hudSelection } from '../src/game/snapshot';
 import { emptyWorld, flatMap } from './helpers';
@@ -161,5 +162,27 @@ describe('air defence in the HUD', () => {
     expect(builds.type === 'units' && builds.builds.find((a) => a.key === 'samSite')?.note).toBe('Fires only at aircraft');
     const sel = hudSelection(world, 0, [site.id]);
     expect(sel.type === 'building' && sel.note).toBe('Fires only at aircraft');
+  });
+});
+
+describe('air defence: final review fixes', () => {
+  it('a SAM site puts no danger zone in the way of scouts and spies, which it cannot hurt', () => {
+    const world = emptyWorld(flatMap());
+    world.explored[0]?.fill(1);
+    placeBuilding(world, 1, 'samSite', 60, 60, true);
+    expect(dangerZones(world, 0)).toEqual([]);
+  });
+
+  it("the player's fog shows as far as their SAM site fires", () => {
+    const world = emptyWorld(flatMap());
+    placeBuilding(world, 0, 'samSite', 60, 60, true);
+    const fog = new Fog(world, 0);
+    fog.update(true);
+    expect(fog.sees(62 + BUILDING_DEFS.samSite.attack!.range - 0.5, 61)).toBe(true);
+  });
+
+  it('a SAM site costs at least as much as the two bombers it must stop', () => {
+    const sum = (c: Record<string, number | undefined>) => Object.values(c).reduce<number>((n, v) => n + (v ?? 0), 0);
+    expect(sum(BUILDING_DEFS.samSite.cost)).toBeGreaterThanOrEqual(2 * sum(UNIT_DEFS.bomber.cost));
   });
 });

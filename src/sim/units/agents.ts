@@ -428,7 +428,8 @@ export function dangerZones(world: World, player: PlayerId): number[] {
     const b = world.entities.get(id);
     if (!b || b.type !== 'building' || !hostile(player, b.owner) || b.progress < 1 || b.reduced) continue;
     const atk = BUILDING_DEFS[b.kind].attack;
-    if (!atk) continue;
+    // a SAM site fires only at aircraft: no danger to anyone on the ground
+    if (!atk || atk.airOnly) continue;
     const cx = b.tx + b.size / 2;
     const cy = b.ty + b.size / 2;
     if (!grid[Math.floor(cy / EXPLORE_CELL) * w + Math.floor(cx / EXPLORE_CELL)]) continue;
