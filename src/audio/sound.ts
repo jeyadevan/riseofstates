@@ -264,6 +264,18 @@ export class Sound {
       case 'mg':
         for (let k = 0; k < 4; k++) this.hiss(o, t + k * 0.075, 0.07, 'highpass', 1600, 800, 0.7, 0.45, 0.001);
         break;
+      case 'flak':
+        // two quick, sharp cracks
+        for (const d of [0, 0.12]) {
+          this.tone(o, t + d, 0.25, 'sine', 140, 60, 0.6, 0.002);
+          this.hiss(o, t + d, 0.3, 'lowpass', 2200, 300, 0.7, 0.6, 0.001);
+        }
+        break;
+      case 'launch':
+        // a thump, then a rising rush
+        this.tone(o, t, 0.3, 'sine', 90, 50, 0.4, 0.005);
+        this.hiss(o, t, 1.1, 'bandpass', 400, 2600, 1.2, 0.5, 0.08);
+        break;
       case 'cannon':
         this.tone(o, t, 0.9, 'sine', 80, 28, 0.9, 0.004);
         this.hiss(o, t, 0.9, 'lowpass', 1400, 90, 0.7, 0.9, 0.003);
@@ -309,7 +321,7 @@ export class Sound {
         const at = place(x, y);
         if (!at) continue;
         const age = world.players[a.owner]?.age ?? 0;
-        const name = attackSound(a.type === 'unit' ? a.kind : 'building', ev.ranged, age);
+        const name = attackSound(a.type === 'unit' ? a.kind : a.kind === 'samSite' ? 'samSite' : 'building', ev.ranged, age);
         if (this.allow(name, name === 'steel' ? 4 : 3)) this.play(name, at);
       } else if (ev.kind === 'death') {
         if (ev.aboard || !ev.unit) continue;
@@ -565,6 +577,9 @@ export class Sound {
 
 /** Which sound an attack makes, by the attacker, whether it shoots, and its age. */
 export function attackSound(kind: string, ranged: boolean, age: number): string {
+  // air defence: flak guns crack, missiles go up with a rush
+  if (kind === 'samSite') return 'launch';
+  if (kind === 'antiAir') return age >= 7 ? 'launch' : 'flak';
   if (kind === 'building') return age >= 3 ? 'cannon' : 'bow';
   if (kind === 'siege') return age >= 3 ? 'cannon' : 'stone';
   if (kind === 'battleship' || kind === 'warship') return age >= 3 ? 'cannon' : 'bow';

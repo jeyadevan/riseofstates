@@ -10,7 +10,7 @@
  *
  * Refreshed a few times a second, not every frame.
  */
-import { UNIT_DEFS } from '../sim/config';
+import { BUILDING_DEFS, UNIT_DEFS } from '../sim/config';
 import type { Building, Entity, World } from '../sim/world';
 import { visibleTo } from '../sim/units/agents';
 
@@ -65,7 +65,7 @@ export class Fog {
         if (e.garrisonedIn) continue;
         this.stamp(e.x, e.y, UNIT_DEFS[e.kind].sight, width, height);
       } else {
-        const r = (e.kind === 'city' ? CITY_SIGHT : BUILDING_SIGHT) + e.size / 2;
+        const r = (e.kind === 'city' ? CITY_SIGHT : (BUILDING_DEFS[e.kind].sight ?? BUILDING_SIGHT)) + e.size / 2;
         this.stamp(e.tx + e.size / 2, e.ty + e.size / 2, r, width, height);
       }
     }

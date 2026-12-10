@@ -13,7 +13,7 @@ import { AIR_ALT } from '../art/units';
 import { palette } from '../colors';
 import { ISO_HH, ISO_HW, tileToIso } from '../iso';
 
-type FxKind = 'shot' | 'stone' | 'hit' | 'death' | 'tracer' | 'shell' | 'bomb' | 'boom' | 'crash' | 'nuke' | 'scorch' | 'torpedo' | 'sink' | 'coin';
+type FxKind = 'shot' | 'stone' | 'hit' | 'death' | 'tracer' | 'shell' | 'bomb' | 'boom' | 'crash' | 'nuke' | 'scorch' | 'torpedo' | 'sink' | 'coin' | 'flak' | 'rocket';
 
 interface Fx {
   kind: FxKind;
@@ -29,10 +29,12 @@ interface Fx {
   seed: number;
   /** Trade: what was paid. */
   amount?: number;
+  /** Air defence: how high the target flies (iso pixels). */
+  rise?: number;
 }
 
 const LIFE: Record<FxKind, number> = {
-  shot: 360, stone: 700, hit: 200, death: 2600, tracer: 160, shell: 520, bomb: 700, boom: 900, crash: 1600, nuke: 9000, scorch: 60000, torpedo: 1100, sink: 3600, coin: 1800,
+  shot: 360, stone: 700, hit: 200, death: 2600, tracer: 160, shell: 520, bomb: 700, boom: 900, crash: 1600, nuke: 9000, scorch: 60000, torpedo: 1100, sink: 3600, coin: 1800, flak: 700, rocket: 1000,
 };
 
 /** Iso-pixel height a shot leaves from: aircraft fire from their altitude. */
@@ -62,6 +64,13 @@ export class EffectsLayer {
         const heavy = a.type === 'unit' && a.kind === 'siege';
         const uk = a.type === 'unit' ? a.kind : null;
         let kind: FxKind = ev.ranged ? (heavy ? 'stone' : 'shot') : 'hit';
+        // air defence: flak bursts at the aircraft; the missile truck and the SAM site send up missiles
+        if (uk === 'antiAir' || (a.type === 'building' && a.kind === 'samSite')) {
+          const rise = t.type === 'unit' ? muzzleHeight(world, t.id) : 14;
+          const missile = uk !== 'antiAir' || age >= 7;
+          this.fx.push({ kind: missile ? 'rocket' : 'flak', x0: ax, y0: ay, x1: tx, y1: ty, owner: a.owner, born: now, seed: this.seq++ + muzzleHeight(world, ev.from) * 1000, rise });
+          continue;
+        }
         if (uk === 'submarine') kind = 'torpedo';
         else if (uk === 'battleship' || (uk === 'warship' && age >= 3)) kind = 'shell'; // ships' guns
         else if (uk === 'bomber') kind = 'bomb';
@@ -263,6 +272,8 @@ export class EffectsLayer {
         }
       } else if (f.kind === 'tracer' || f.kind === 'shell' || f.kind === 'bomb') {
         this.drawGunfire(ctx, f, t, a, b);
+      } else if (f.kind === 'flak' || f.kind === 'rocket') {
+        drawAirDefence(ctx, f, t, a, b);
       } else if (f.kind === 'boom') {
         boom(ctx, b.x, b.y, t, 1);
       } else if (f.kind === 'crash') {
@@ -533,4 +544,70 @@ function drawSinking(ctx: CanvasRenderingContext2D, p: { x: number; y: number },
     ctx.arc(p.x + t * 10, p.y - 14 - t * 30, 8 + t * 14, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+/**
+ * Air defence fire, from the gun up to the aircraft (`f.rise` above its
+ * ground spot): flak is a quick streak and a dark puff that bursts and
+ * spreads; a missile climbs on a curve, trailing smoke, and bursts bright.
+ */
+function drawAirDefence(ctx: CanvasRenderingContext2D, f: Fx, t: number, a: { x: number; y: number }, b: { x: number; y: number }): void {
+  const ax = a.x;
+  const ay = a.y - (Math.floor(f.seed / 1000) || 14);
+  const bx = b.x;
+  const by = b.y - (f.rise ?? 14);
+  if (f.kind === 'flak') {
+    const p = Math.min(1, t / 0.3);
+    if (p < 1) {
+      const hx = ax + (bx - ax) * p;
+      const hy = ay + (by - ay) * p;
+      ctx.strokeStyle = 'rgba(255,226,150,0.85)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ax + (bx - ax) * Math.max(0, p - 0.3), ay + (by - ay) * Math.max(0, p - 0.3));
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      return;
+    }
+    const q = (t - 0.3) / 0.7;
+    for (let k = 0; k < 3; k++) {
+      const ox = ((f.seed * 13 + k * 29) % 9) - 4;
+      const oy = ((f.seed * 7 + k * 17) % 7) - 3;
+      ctx.fillStyle = `rgba(48,44,40,${0.7 * (1 - q)})`;
+      ctx.beginPath();
+      ctx.arc(bx + ox, by + oy, 2.5 + q * 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (q < 0.25) {
+      ctx.fillStyle = `rgba(255,190,90,${1 - q / 0.25})`;
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+  // a missile: up on a curve, its smoke left hanging behind it
+  const fly = 0.55;
+  const p = Math.min(1, t / fly);
+  const at = (s: number) => ({ x: ax + (bx - ax) * s, y: ay + (by - ay) * s - 18 * Math.sin(Math.PI * s) });
+  for (let k = 1; k <= 6; k++) {
+    const s = p - k * 0.06;
+    if (s <= 0) break;
+    const c = at(s);
+    ctx.fillStyle = `rgba(225,222,214,${0.5 * (1 - t) * (1 - k / 7)})`;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 1.5 + k * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (p < 1) {
+    const h = at(p);
+    ctx.fillStyle = '#f2efe8';
+    ctx.beginPath();
+    ctx.arc(h.x, h.y, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffb24a';
+    ctx.beginPath();
+    ctx.arc(h.x - (bx - ax) * 0.01, h.y - (by - ay) * 0.01, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  } else boom(ctx, bx, by, (t - fly) / (1 - fly), 0.8);
 }

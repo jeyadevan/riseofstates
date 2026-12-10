@@ -579,3 +579,67 @@ export const missileSilo: Builder = (b, n) => {
   return out;
 };
 
+/**
+ * SAM site: a concrete pad ringed with sandbags (open at one side), a
+ * turntable launcher with two missiles on their rails, raised, ammunition
+ * crates and a small radar dish on a post.
+ */
+export const samSite: Builder = (b, n) => {
+  const out: Parts = [block(M.dirt('#8f8a63'), 0.05, 0.05, n - 0.05, n - 0.05, 0, 0.01)];
+  out.push(block(M.concrete('#aaa79e'), 0.35, 0.35, n - 0.35, n - 0.35, 0, 0.05));
+  // sandbags along the edges, two rows high, with a gap on the near side
+  const bag = M.cloth('#a3926a');
+  for (let i = 0; i < 11; i++) {
+    const t = 0.18 + i * 0.152;
+    for (const row of [0, 1]) {
+      const y0 = row * 0.055;
+      const off = row ? 0.07 : 0;
+      out.push(cylinder(bag, t + off, 0.16, 0.065, y0, y0 + 0.06, 8), cylinder(bag, 0.16, t + off, 0.065, y0, y0 + 0.06, 8));
+      if (i < 4 || i > 6) out.push(cylinder(bag, t + off, n - 0.16, 0.065, y0, y0 + 0.06, 8));
+      out.push(cylinder(bag, n - 0.16, t + off, 0.065, y0, y0 + 0.06, 8));
+    }
+  }
+  // the turntable and its pedestal, team-coloured
+  const cx = 1;
+  const cz = 1;
+  out.push(cylinder(DARKSTEEL, cx, cz, 0.3, 0.05, 0.1, 20), cylinder(M.flat('#5d6347', 0.7), cx, cz, 0.12, 0.1, 0.32, 12), block(b.team, cx - 0.16, cz - 0.16, cx + 0.16, cz + 0.16, 0.18, 0.24));
+  // two rails raised at about 35°, a missile on each
+  const elev = 0.62;
+  for (const z of [cz - 0.13, cz + 0.13]) {
+    const rail = block(DARKSTEEL, -0.45, -0.02, 0.45, 0.02, -0.02, 0.02);
+    rail.geometry.rotateZ(elev);
+    rail.geometry.translate(cx, 0.4, z);
+    out.push(rail);
+    const body = cylinder(WHITE, 0, 0, 0.045, -0.42, 0.34, 12);
+    body.geometry.rotateZ(-Math.PI / 2 + elev);
+    body.geometry.translate(cx, 0.45, z);
+    out.push(body);
+    const nose = cone(WHITE, 0, 0, 0.045, 0, 0.12, 12);
+    nose.geometry.rotateZ(-Math.PI / 2 + elev);
+    nose.geometry.translate(cx + Math.cos(elev) * 0.34, 0.45 + Math.sin(elev) * 0.34, z);
+    out.push(nose);
+    const band = cylinder(b.team, 0, 0, 0.047, 0.1, 0.16, 12);
+    band.geometry.rotateZ(-Math.PI / 2 + elev);
+    band.geometry.translate(cx, 0.45, z);
+    out.push(band);
+    for (const fz of [-0.07, 0.07]) {
+      const fin = block(DARKSTEEL, -0.42, fz - 0.005, -0.32, fz + 0.005, -0.02, 0.07);
+      fin.geometry.rotateZ(elev);
+      fin.geometry.translate(cx, 0.45, z);
+      out.push(fin);
+    }
+  }
+  // ammunition crates, olive with stencilled lids
+  const crate = M.flat('#4f5636', 0.8);
+  out.push(block(crate, 0.4, 1.45, 0.66, 1.62, 0, 0.12), block(crate, 0.42, 1.47, 0.64, 1.6, 0.12, 0.22), block(crate, 0.7, 1.45, 0.9, 1.6, 0, 0.12));
+  out.push(block(STRIPE, 0.4, 1.45, 0.66, 1.62, 0.119, 0.123));
+  // the radar: a dish on a post
+  out.push(cylinder(STEEL, 1.55, 0.45, 0.018, 0.05, 0.55, 6));
+  const dish = dome(M.flat('#e6e4de', 0.4, 0.2), 0, 0, 0.13, 0, 0.35);
+  dish.geometry.rotateZ(1.1);
+  dish.geometry.translate(1.55, 0.6, 0.45);
+  out.push(dish);
+  out.push(...banner(b, 1.8, 1.8, 0, 0.55, 0.18));
+  return out;
+};
+

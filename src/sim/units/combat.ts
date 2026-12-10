@@ -22,6 +22,7 @@ import {
   HELI_VS_SIEGE,
   FIGHTER_VS_AIR,
   FIGHTER_VS_GROUND,
+  AA_VS_AIR,
   GROUND_VS_AIR,
   COUNTER_BONUS,
   COUNTER_PENALTY,
@@ -40,7 +41,7 @@ import {
 } from '../config';
 import type { EntityId, MilitaryRole, UnitKind } from '../types';
 import { distToBuilding, hostile, removeEntity, type Building, type Entity, type Unit, type World } from '../world';
-import { isAir, isNaval, roleOf, unitDamage } from './kinds';
+import { isAir, isNaval, roleOf, tierScale, unitDamage } from './kinds';
 import { unitRadius } from './movement';
 import { disabled, leadership, noticed, visibleTo } from './agents';
 import { hasWonder, W_FORTS } from '../economy/trade';
@@ -79,6 +80,8 @@ export function antiFocusMultiplier(n: number): number {
  */
 export function canHit(attacker: UnitKind | 'building', target: Entity): boolean {
   if (attacker === 'missile') return false;
+  // anti-aircraft: aircraft only, never a missile
+  if (attacker === 'antiAir') return target.type === 'unit' && isAir(target.kind) && target.kind !== 'missile';
   if (target.type === 'building') return attacker !== 'building' && attacker !== 'submarine';
   if (target.kind === 'missile') return false;
   if (target.kind === 'submarine') return attacker === 'warship' || attacker === 'submarine';
@@ -101,6 +104,7 @@ export function damageMultiplier(attacker: UnitKind, target: Entity): number {
     if (attacker === 'submarine') return target.kind === 'battleship' ? SUB_VS_BATTLESHIP : target.kind === 'warship' ? SUB_VS_WARSHIP : 1;
     return 1;
   }
+  if (attacker === 'antiAir') return AA_VS_AIR;
   if (attacker === 'helicopter') {
     if (target.type === 'building') return NON_SIEGE_VS_BUILDING;
     return roleOf(target.kind) === 'siege' ? HELI_VS_SIEGE : HELI_VS_GROUND;
@@ -170,6 +174,7 @@ export function acquireTarget(world: World, u: Unit, radius: number, includeBuil
     }
   }
   if (u.kind === 'fighter' && bestAir) return bestAir;
+  if (u.kind === 'antiAir') return bestAir;
   if (!includeBuildings) return bestUnit;
   let bestB = 0;
   let bestBD = Infinity;
@@ -225,7 +230,7 @@ export function updateCombat(world: World): void {
   buildingFire(world);
 }
 
-/** Cities and forts shoot the nearest hostile unit in range. */
+/** Cities and forts shoot the nearest hostile unit in range; a SAM site only the nearest aircraft. */
 function buildingFire(world: World): void {
   const near = world.cache.scratch2;
   for (const id of world.ids) {
@@ -245,6 +250,7 @@ function buildingFire(world: World): void {
     for (const uid of near) {
       const o = world.entities.get(uid);
       if (!o || o.type !== 'unit' || !hostile(b.owner, o.owner) || o.hp <= 0 || !canHit('building', o) || !visibleTo(o, b.owner)) continue;
+      if (atk.airOnly && !isAir(o.kind)) continue;
       const d = distToBuilding(b, o.x, o.y);
       if (d <= atk.range && d < bestD) {
         bestD = d;
@@ -254,7 +260,10 @@ function buildingFire(world: World): void {
     if (!best) continue;
     const shots = 1 + garrisonBonus(world, b);
     const walls = hasWonder(world, b.owner, W_FORTS) && (b.kind === 'city' || b.kind === 'fort') ? 1.5 : 1;
-    best.hp -= atk.damage * shots * walls * (isAir(best.kind) ? GROUND_VS_AIR : 1) * leadership(world, best);
+    const owner = world.players[b.owner];
+    // a SAM site's missiles keep up with the aircraft: its fire grows with its owner's tier, as a unit's does
+    const strength = atk.airOnly ? (owner ? tierScale(Math.min(owner.age, owner.research.military)) : 1) : isAir(best.kind) ? GROUND_VS_AIR : 1;
+    best.hp -= atk.damage * shots * walls * strength * leadership(world, best);
     b.cooldown = atk.period;
     world.events.push({ kind: 'attack', from: b.id, to: best.id, ranged: true });
   }

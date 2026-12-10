@@ -14,6 +14,14 @@ describe('sound', () => {
     expect(attackSound('building', true, 0)).toBe('bow');
   });
 
+  it('air defence: flak guns crack, missiles launch', () => {
+    expect(attackSound('antiAir', true, 5)).toBe('flak');
+    expect(attackSound('antiAir', true, 6)).toBe('flak');
+    expect(attackSound('antiAir', true, 7)).toBe('launch');
+    expect(attackSound('samSite', true, 6)).toBe('launch');
+    expect(attackSound('building', true, 6)).toBe('cannon');
+  });
+
   it('does nothing, and does not throw, before the player has unlocked audio', () => {
     const s = new Sound();
     const world = emptyWorld();

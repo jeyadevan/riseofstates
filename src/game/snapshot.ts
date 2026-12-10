@@ -174,12 +174,15 @@ export const BUILD_HOTKEYS: Record<BuildingKind, string> = {
   oilWell: 'O',
   airfield: 'A',
   missileSilo: 'N',
+  samSite: 'Y',
   dock: 'D',
   market: 'K',
   wonder: 'V',
   tradingCamp: '',
 };
 export const TRAIN_HOTKEYS = ['Q', 'W', 'E', 'R'];
+/** The help line for anti-aircraft and the SAM site. */
+const AIR_ONLY = 'Fires only at aircraft';
 
 export function hudPlayer(world: World, id: number): HudPlayer {
   const p = world.players[id];
@@ -251,6 +254,8 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
       note:
         first.kind === 'tradingCamp'
           ? campNote(world, first)
+          : first.kind === 'samSite'
+          ? AIR_ONLY
           : first.kind === 'wonder'
           ? `${AGE_NAMES[first.era] ?? ''} wonder: ${WONDERS[first.era]?.effect ?? ''}${first.progress < 1 ? ', once finished' : ''}`
           : animals
@@ -275,6 +280,7 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
               label: unitName(k, tier),
               hotkey: TRAIN_HOTKEYS[i] ?? '',
               cost: hideout(world, player, first) ? {} : p ? unitCost(p, k) : UNIT_DEFS[k].cost,
+              ...(k === 'antiAir' ? { note: AIR_ONLY } : {}),
               ...check(world, player, { kind: 'train', building: first.id, unit: k }),
             };
           })
@@ -327,7 +333,7 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
             else if (k === 'wonder' && raisedThisAge(world, p.id, p.age)) reason = 'One wonder an age, and this age has its wonder';
             else if (RESOURCES.some((r) => (cost[r] ?? 0) > p.stored[r] + 1e-9)) reason = 'Not enough resources';
             const label = k === 'wonder' ? `${buildingName(k, p.age)} (${WONDERS[p.age]?.effect ?? ''})` : buildingName(k, p.age);
-            return { key: k, label, hotkey: BUILD_HOTKEYS[k], cost, ok: reason === '', reason };
+            return { key: k, label, hotkey: BUILD_HOTKEYS[k], cost, ok: reason === '', reason, ...(k === 'samSite' ? { note: AIR_ONLY } : {}) };
           })
         : [],
   };

@@ -140,7 +140,7 @@ function updateExplored(world: World): void {
     if (!grid) continue;
     if (e.type === 'unit') {
       if (!e.garrisonedIn) reveal(world, grid, e.x, e.y, UNIT_DEFS[e.kind].sight);
-    } else if (e.progress >= 1) reveal(world, grid, e.tx + e.size / 2, e.ty + e.size / 2, BUILDING_SIGHT + e.size / 2);
+    } else if (e.progress >= 1) reveal(world, grid, e.tx + e.size / 2, e.ty + e.size / 2, (BUILDING_DEFS[e.kind].sight ?? BUILDING_SIGHT) + e.size / 2);
   }
 }
 
@@ -428,7 +428,8 @@ export function dangerZones(world: World, player: PlayerId): number[] {
     const b = world.entities.get(id);
     if (!b || b.type !== 'building' || !hostile(player, b.owner) || b.progress < 1 || b.reduced) continue;
     const atk = BUILDING_DEFS[b.kind].attack;
-    if (!atk) continue;
+    // a SAM site fires only at aircraft: no danger to anyone on the ground
+    if (!atk || atk.airOnly) continue;
     const cx = b.tx + b.size / 2;
     const cy = b.ty + b.size / 2;
     if (!grid[Math.floor(cy / EXPLORE_CELL) * w + Math.floor(cx / EXPLORE_CELL)]) continue;

@@ -173,6 +173,8 @@ export const HELI_VS_GROUND = 1;
 export const HELI_VS_SIEGE = 1.6;
 /** Ranged infantry and defensive buildings can shoot at aircraft, less effectively. */
 export const GROUND_VS_AIR = 0.7;
+/** Anti-aircraft fires only at aircraft, and hard. */
+export const AA_VS_AIR = 2.5;
 
 // ── Nuclear missiles ───────────────────────────────────────────────────────
 export const NUKE_RADIUS = 5; // tiles
@@ -230,7 +232,7 @@ export const SEPARATION_MAX = 3; // tiles/s
  */
 export const UNIT_ACCEL: Record<UnitKind, number> = {
   citizen: 14, light: 14, heavy: 12, ranged: 14, cavalry: 6, siege: 3.5, supply: 4, general: 7, scout: 7, spy: 14,
-  fighter: 6, bomber: 3.5, helicopter: 5, missile: 0, warship: 1.8, battleship: 1.1, submarine: 1.5, fishingBoat: 2.2, transport: 1.6, caravan: 5, merchant: 1.7, factor: 7,
+  fighter: 6, bomber: 3.5, helicopter: 5, antiAir: 4, missile: 0, warship: 1.8, battleship: 1.1, submarine: 1.5, fishingBoat: 2.2, transport: 1.6, caravan: 5, merchant: 1.7, factor: 7,
 };
 /** Gap between files and ranks of a formation, beyond the units' own size (tiles). */
 export const FORMATION_GAP = 0.3;
@@ -326,6 +328,11 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
     hp: 95, damage: 9, range: 2.5, period: 1.0, sight: 9, speed: 3.6, radius: 0.45,
     cost: { metal: 90, oil: 80 }, trainTime: 15, minAge: 6, trainedAt: 'airfield', military: true,
   },
+  antiAir: {
+    kind: 'antiAir', names: ['Flak Gun', 'Flak Gun', 'Flak Gun', 'Flak Gun', 'Flak Gun', 'Flak Gun', 'Flak Half-track', 'Missile Truck'],
+    hp: 120, damage: 10, range: 6, period: 1.2, sight: 9, speed: 2.4, radius: 0.45,
+    cost: { metal: 80, oil: 40 }, trainTime: 14, minAge: 5, trainedAt: 'siegeWorks', military: true,
+  },
   missile: {
     kind: 'missile', names: ['Nuclear Missile', 'Nuclear Missile', 'Nuclear Missile', 'Nuclear Missile', 'Nuclear Missile', 'Nuclear Missile', 'Nuclear Missile', 'ICBM'],
     hp: 50, damage: 0, range: 0, period: 1, sight: 4, speed: 7, radius: 0.35,
@@ -387,7 +394,10 @@ export interface BuildingDef {
   slots: number;
   trains: readonly UnitKind[];
   /** Defensive fire. */
-  attack: { damage: number; range: number; period: number } | null;
+  /** Defensive fire; `airOnly` fires only at aircraft, and grows with the owner's age. */
+  attack: { damage: number; range: number; period: number; airOnly?: true } | null;
+  /** How far it sees (tiles from its edge), where that is more than a building's usual. */
+  sight?: number;
 }
 
 export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
@@ -426,7 +436,7 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
   },
   siegeWorks: {
     kind: 'siegeWorks', name: 'Siege Works', size: 2, hp: 700, cost: { timber: 120, metal: 50 }, buildTime: 20,
-    minAge: 1, resource: null, slots: 0, trains: ['siege'], attack: null,
+    minAge: 1, resource: null, slots: 0, trains: ['siege', 'antiAir'], attack: null,
   },
   fort: {
     kind: 'fort', name: 'Fort', size: 2, hp: 1800, cost: { timber: 150, metal: 150 }, buildTime: 30,
@@ -443,6 +453,10 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
   missileSilo: {
     kind: 'missileSilo', name: 'Missile Silo', size: 2, hp: 1200, cost: { metal: 300, oil: 200 }, buildTime: 30,
     minAge: 6, resource: null, slots: 0, trains: ['missile'], attack: null,
+  },
+  samSite: {
+    kind: 'samSite', name: 'SAM Site', size: 2, hp: 2000, cost: { metal: 300, oil: 200 }, buildTime: 24,
+    minAge: 6, resource: null, slots: 0, trains: [], attack: { damage: 40, range: 12, period: 1.5, airOnly: true }, sight: 13,
   },
   dock: {
     kind: 'dock', name: 'Dock', size: 2, hp: 800, cost: { timber: 120 }, buildTime: 18,

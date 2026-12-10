@@ -373,7 +373,7 @@ function chooseFoe(ctx: Ctx): PlayerId {
     let strength = 0;
     let inMyLand = 0;
     for (const u of ctx.enemyMilitary) {
-      if (u.owner !== p.id) continue;
+      if (u.owner !== p.id || !countsTowardArmy(u)) continue;
       const v = unitValue(u);
       strength += v;
       if (world.owner[Math.floor(u.y) * width + Math.floor(u.x)] === ctx.id) inMyLand += v;
@@ -812,6 +812,8 @@ function wantedBuilding(ctx: Ctx): BuildingKind | null {
   // a wonder, when the treasury can stand it twice over (not on easy)
   if (p.ai !== 'easy' && n >= 22 && !wonderOfAge(ctx) && canAfford(p, doubled(buildCost(ctx.world, p, 'wonder')))) return 'wonder';
   if (p.age >= 5 && ctx.count('airfield') === 0 && n >= 22) return 'airfield';
+  // a SAM site once the enemy takes to the air (an aircraft or an airfield of theirs)
+  if (p.age >= BUILDING_DEFS.samSite.minAge && ctx.count('samSite') === 0 && enemyFlies(ctx)) return 'samSite';
   if (p.age >= 6 && ctx.count('missileSilo') === 0 && n >= 26 && p.stored.metal > 500 && p.stored.oil > 400) return 'missileSilo';
   return null;
 }
@@ -1024,8 +1026,9 @@ function trainArmy(ctx: Ctx): void {
     if (city) trainAt(ctx, city, 'supply');
   }
   const queuedMilitary = ctx.buildings.reduce((n, b) => n + b.queue.filter((k) => UNIT_DEFS[k].military).length, 0);
-  let room = armyTarget(ctx) + 4 - ctx.military.length - queuedMilitary;
+  let room = armyTarget(ctx) + 4 - ctx.military.filter(countsTowardArmy).length - queuedMilitary;
   trainAir(ctx);
+  trainAntiAir(ctx);
   trainTransports(ctx);
   trainFleet(ctx);
   // one missile in the silo when it can be afforded
@@ -1151,6 +1154,34 @@ function trainAir(ctx: Ctx): void {
   if (ctx.me.age >= UNIT_DEFS.bomber.minAge && have('bomber') < Math.max(1, Math.floor(ctx.military.length / 6))) trainAt(ctx, field, 'bomber');
 }
 
+const AA_MAX = 6;
+const AIR_PER_AA = 2;
+
+/** Does the enemy fly: an aircraft of theirs, or an airfield? */
+function enemyFlies(ctx: Ctx): boolean {
+  if (ctx.enemyMilitary.some((u) => isAir(u.kind))) return true;
+  for (const id of ctx.world.ids) {
+    const e = ctx.world.entities.get(id);
+    if (e && e.type === 'building' && e.kind === 'airfield' && hostile(ctx.id, e.owner)) return true;
+  }
+  return false;
+}
+
+/** Anti-aircraft at the Siege Works: about one for every two enemy aircraft, up to six. */
+function trainAntiAir(ctx: Ctx): void {
+  if (ctx.me.age < UNIT_DEFS.antiAir.minAge) return;
+  const works = ctx.buildings.find((b) => b.kind === 'siegeWorks' && b.progress >= 1 && queueLen(ctx, b) < 2);
+  if (!works) return;
+  const enemyAir = ctx.enemyMilitary.filter((u) => isAir(u.kind)).length;
+  const have = ctx.military.filter((u) => u.kind === 'antiAir').length + queuedOf(ctx, 'antiAir');
+  if (have < Math.min(AA_MAX, Math.ceil(enemyAir / AIR_PER_AA))) trainAt(ctx, works, 'antiAir');
+}
+
+/** Does a unit count toward the army the AI builds and weighs? Anti-aircraft cannot hit troops: it only escorts. */
+export function countsTowardArmy(u: Unit): boolean {
+  return u.kind !== 'antiAir';
+}
+
 /** Send a ready missile at the enemy city with the most soldiers around it (within range). */
 function launchMissiles(ctx: Ctx): void {
   const m = ctx.missiles.find((u) => u.order.type === 'idle');
@@ -1205,7 +1236,7 @@ function attackTarget(ctx: Ctx, from: { x: number; y: number }): Building | Unit
   for (const c of ctx.foeCities) {
     const p = buildingCenter(c);
     let guard = 0;
-    for (const u of ctx.enemyMilitary) if ((u.x - p.x) ** 2 + (u.y - p.y) ** 2 < 144) guard += unitValue(u);
+    for (const u of ctx.enemyMilitary) if (countsTowardArmy(u) && (u.x - p.x) ** 2 + (u.y - p.y) ** 2 < 144) guard += unitValue(u);
     const score = Math.sqrt((p.x - from.x) ** 2 + (p.y - from.y) ** 2) + guard / 60 - (c.reduced ? 1000 : 0) + (c.kind === 'city' && c.tier === 1 ? 6 : 0);
     if (score < bestScore) {
       bestScore = score;
@@ -1250,15 +1281,17 @@ function commandArmy(ctx: Ctx): void {
     return;
   }
 
-  const mine = army.reduce((s, u) => s + unitValue(u), 0);
+  // anti-aircraft march with the army but are not weighed or counted: they cannot hit troops
+  const fighting = army.filter(countsTowardArmy);
+  const mine = fighting.reduce((s, u) => s + unitValue(u), 0);
   // measured against the foe alone: the others are not the ones being fought
-  const theirs = ctx.foeMilitary.reduce((s, u) => s + unitValue(u), 0);
+  const theirs = ctx.foeMilitary.filter(countsTowardArmy).reduce((s, u) => s + unitValue(u), 0);
   if (st.attacking) {
     const found = world.entities.get(st.target);
     // gone, taken (by me or by a third party), or the foe has changed
     const target = found && found.owner === ctx.foe ? found : null;
     const lost = !target;
-    if (army.length < 3 || mine < theirs * AI_RETREAT_RATIO) {
+    if (fighting.length < 3 || mine < theirs * AI_RETREAT_RATIO) {
       // Retreat and regroup at home.
       st.attacking = false;
       st.readySince = -1;
@@ -1297,7 +1330,7 @@ function commandArmy(ctx: Ctx): void {
   }
 
   // Built up: attack when clearly stronger, or, having waited long enough, when not clearly weaker.
-  if (army.length < armyTarget(ctx)) {
+  if (fighting.length < armyTarget(ctx)) {
     st.readySince = -1;
     return;
   }

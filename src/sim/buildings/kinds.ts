@@ -19,7 +19,7 @@ export function trains(kind: BuildingKind, unit: UnitKind): boolean {
 
 /** Buildings a citizen can construct, in menu order. */
 export const BUILD_MENU: readonly BuildingKind[] = [
-  'farm', 'woodcutter', 'mine', 'library', 'university', 'barracks', 'stable', 'siegeWorks', 'fort', 'city', 'dock', 'market', 'oilWell', 'airfield', 'missileSilo', 'wonder',
+  'farm', 'woodcutter', 'mine', 'library', 'university', 'barracks', 'stable', 'siegeWorks', 'fort', 'city', 'dock', 'market', 'oilWell', 'airfield', 'missileSilo', 'samSite', 'wonder',
 ];
 
 /**
