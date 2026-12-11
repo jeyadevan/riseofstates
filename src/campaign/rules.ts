@@ -16,6 +16,8 @@ import {
   CONVOY_WAGONS,
   DIFFICULTY_INCOME,
   DISTRUST_TURNS,
+  GRACE_ROUNDS,
+  HUMAN_ATTACKS_PER_ROUND,
   FORT_PRICE,
   HELP_TURNS,
   INCOME,
@@ -344,6 +346,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       break;
     }
     case 'attack':
+      countRaid(c, power, cmd.to);
       launchAttack(c, power, { from: cmd.from, to: cmd.to, army: cmd.army });
       break;
     case 'propose': {
@@ -444,6 +447,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
     }
     case 'spy': {
       const to = c.provinces[cmd.to]!;
+      countRaid(c, power, to.id);
       me.treasury -= SPY_MISSION_PRICE;
       me.attacked = true;
       c.pending = { from: spyFrom(c, power, to.id), to: to.id, attacker: power, defender: to.owner, army: {}, kind: 'spy' };
@@ -470,6 +474,27 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       break;
   }
   return OK;
+}
+
+/**
+ * Whether an AI power may attack or send spies into the player's provinces
+ * now: not in the breathing period, nor once this round's attacks on the
+ * player are used up (easy and normal; hard has neither).
+ */
+export function mayRaidPlayer(c: Campaign): boolean {
+  if (humanPower(c) < 0) return true;
+  const d = c.setup.difficulty;
+  if (c.round < GRACE_ROUNDS[d]) return false;
+  const r = c.raidsOnPlayer;
+  return r.round !== c.round || r.count < HUMAN_ATTACKS_PER_ROUND[d];
+}
+
+/** Counts an AI power's attack or spy mission into a province of the player's, for this round's cap. */
+function countRaid(c: Campaign, power: number, to: number): void {
+  const human = humanPower(c);
+  if (human < 0 || power === human || c.provinces[to]?.owner !== human) return;
+  if (c.raidsOnPlayer.round !== c.round) c.raidsOnPlayer = { round: c.round, count: 0 };
+  c.raidsOnPlayer.count++;
 }
 
 /** Hands the turn to the next living power, starting a new round after the last. */
