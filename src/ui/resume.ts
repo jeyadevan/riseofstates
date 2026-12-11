@@ -44,16 +44,18 @@ export function clearResume(): void {
   }
 }
 
-/** Dev links (`?demo`, `?battle`, `?campaign`) open what they name, never the record. */
-const DEV_LINKS = ['demo', 'battle', 'campaign'];
+/** Dev links (`?demo`, `?battle`, `?campaign`) open what they name: they neither read the record nor write one. */
+export function devLink(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return ['demo', 'battle', 'campaign'].some((k) => params.has(k));
+}
 
 /**
  * The game to open at start-up from the tab's record, or null for the start
  * screen (a dev link, no record, or one that no longer loads, which is cleared).
  */
 export function resumeOpening(search: string): Opening | null {
-  const params = new URLSearchParams(search);
-  if (DEV_LINKS.some((k) => params.has(k))) return null;
+  if (devLink(search)) return null;
   const r = readResume();
   if (!r) {
     clearResume();
@@ -69,7 +71,12 @@ export function resumeOpening(search: string): Opening | null {
   }
 }
 
-/** Whether a match still worth coming back to: one not yet decided (`winner` of the world's victory). */
-export function keepResume(winner: number): boolean {
-  return winner < 0;
+/**
+ * What a battle in play does with the tab's record (`winner` of the world's
+ * victory): a match is kept until it is decided, then cleared; a campaign
+ * battle is kept decided too, so a refresh shows its end and the campaign
+ * takes it back from there (never an earlier moment to fight again).
+ */
+export function resumeStep(winner: number, inCampaign: boolean): 'write' | 'clear' {
+  return inCampaign || winner < 0 ? 'write' : 'clear';
 }

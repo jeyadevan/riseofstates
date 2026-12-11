@@ -10,7 +10,7 @@ import { EconomyPanel } from './EconomyPanel';
 import { ResearchPanel } from './ResearchPanel';
 import { ResourceBar } from './ResourceBar';
 import { Scoreboard } from './Scoreboard';
-import { clearResume, keepResume, writeResume } from './resume';
+import { clearResume, devLink, resumeStep, writeResume } from './resume';
 import { BattleClock, GameOver, TerritoryCountdown } from './VictoryUi';
 
 /** A fought campaign battle: its end goes back to the campaign, and its saves store the campaign with it. */
@@ -75,12 +75,11 @@ export function GameView({
   const hooks = useRef(campaign);
   hooks.current = campaign;
   useEffect(() => {
-    if (!game || demo) return;
+    if (!game || demo || devLink(window.location.search)) return;
     const keep = () => {
       const campaign = hooks.current;
-      if (!keepResume(game.world.victory.winner)) {
-        // a decided match is not come back to; a decided campaign battle goes back to the campaign, which keeps the tab's record
-        if (!campaign) clearResume();
+      if (resumeStep(game.world.victory.winner, !!campaign) === 'clear') {
+        clearResume();
         return;
       }
       const text = game.saveText();

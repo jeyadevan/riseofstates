@@ -7,7 +7,7 @@ import { openingStage, type Stage } from '../campaign/flow';
 import { saveCampaign } from '../campaign/save';
 import type { Campaign } from '../campaign/types';
 import { saveLine } from '../campaign/view';
-import { clearResume, writeResume } from './resume';
+import { clearResume, devLink, writeResume } from './resume';
 import { clearCampaignSave, writeCampaignSave } from './storage';
 
 /**
@@ -16,7 +16,7 @@ import { clearCampaignSave, writeCampaignSave } from './storage';
  */
 export function autosaveCampaign(c: Campaign): string | null {
   if (c.outcome !== 'playing') clearResume();
-  else writeResume({ kind: 'campaign', save: saveCampaign(c) });
+  else if (!(typeof window !== 'undefined' && devLink(window.location.search))) writeResume({ kind: 'campaign', save: saveCampaign(c) });
   try {
     if (c.outcome !== 'playing') clearCampaignSave();
     else writeCampaignSave(saveCampaign(c), saveLine(c));

@@ -4,7 +4,7 @@ import { newCampaign } from '../src/campaign/generate';
 import { saveCampaign } from '../src/campaign/save';
 import { hashWorld, saveGame } from '../src/sim/save';
 import { Session } from '../src/sim/session';
-import { clearResume, keepResume, readResume, resumeOpening, writeResume } from '../src/ui/resume';
+import { clearResume, devLink, readResume, resumeOpening, resumeStep, writeResume } from '../src/ui/resume';
 import { battleSetup, pendingCampaign } from './helpers';
 
 const KEY = 'rise-of-states/resume';
@@ -94,9 +94,17 @@ describe('resume on refresh', () => {
     expect(resumeOpening('')).toBeNull();
   });
 
-  it('a decided match keeps no record', () => {
-    expect(keepResume(-1)).toBe(true);
-    expect(keepResume(0)).toBe(false);
-    expect(keepResume(1)).toBe(false);
+  it('a decided match keeps no record; a decided campaign battle is kept, decided, for the campaign to take back', () => {
+    expect(resumeStep(-1, false)).toBe('write');
+    expect(resumeStep(0, false)).toBe('clear');
+    expect(resumeStep(1, false)).toBe('clear');
+    expect(resumeStep(-1, true)).toBe('write');
+    expect(resumeStep(0, true)).toBe('write');
+    expect(resumeStep(1, true)).toBe('write');
+  });
+
+  it('dev links are known, so they neither read nor write a record', () => {
+    for (const q of ['?demo=air', '?battle=3', '?battle=3&spy', '?campaign=2']) expect(devLink(q)).toBe(true);
+    for (const q of ['', '?', '?lang=en']) expect(devLink(q)).toBe(false);
   });
 });
