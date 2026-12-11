@@ -446,5 +446,6 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     convoy: null,
     treaties: [],
     peaceOffers: [],
+    raidsOnPlayer: { round: 0, count: 0 },
   };
 }

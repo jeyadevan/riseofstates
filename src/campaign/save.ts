@@ -9,13 +9,14 @@
  * alliances, the convoy on the road, province stores and the powers'
  * proposal and help counters. Version 4 adds the provinces' alert after a
  * caught spy. Version 5 adds the player's reports of other powers'
- * provinces. Version 6 adds the AI powers' spy counters. Older saves load,
- * with none of those.
+ * provinces. Version 6 adds the AI powers' spy counters. Version 8 adds the
+ * count of AI attacks on the player this round. Older saves load, with none
+ * of those.
  */
 import type { Campaign } from './types';
 
 const FORMAT = 'rise-of-states-campaign';
-const VERSION = 7;
+const VERSION = 8;
 
 interface CampaignFile {
   format: typeof FORMAT;
@@ -40,7 +41,7 @@ export function loadCampaignFile(text: string): { campaign: Campaign; battle: st
   if (file === null || typeof file !== 'object' || file.format !== FORMAT || typeof file.version !== 'number' || !file.campaign || typeof file.campaign !== 'object')
     throw new Error('Not a campaign save');
   if (file.version > VERSION) throw new Error('This campaign was saved by a newer version');
-  if (file.version < 7) upgradeCampaign(file.campaign);
+  if (file.version < 8) upgradeCampaign(file.campaign);
   const battle = file.battle ?? null;
   // a battle belongs to the attack the campaign has waiting
   if (battle !== null && (typeof battle !== 'string' || !file.campaign.pending)) throw new Error('This campaign save is damaged');
@@ -51,7 +52,7 @@ export function loadCampaign(text: string): Campaign {
   return loadCampaignFile(text).campaign;
 }
 
-/** Gives a campaign saved before version 7 the fields versions 3 to 7 added, at their starting values. */
+/** Gives a campaign saved before version 8 the fields versions 3 to 8 added, at their starting values. */
 function upgradeCampaign(c: Campaign): void {
   for (const p of c.provinces ?? []) {
     p.stores ??= 0;
@@ -71,4 +72,5 @@ function upgradeCampaign(c: Campaign): void {
   c.convoy ??= null;
   c.treaties ??= [];
   c.peaceOffers ??= [];
+  c.raidsOnPlayer ??= { round: 0, count: 0 };
 }

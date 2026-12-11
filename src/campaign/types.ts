@@ -198,4 +198,6 @@ export interface Campaign {
   treaties: Treaty[];
   /** AI powers whose offer of peace to the player stands, ascending. */
   peaceOffers: number[];
+  /** AI attacks and spy missions on the player in `round` (the cap on easy and normal). */
+  raidsOnPlayer: { round: number; count: number };
 }

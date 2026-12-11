@@ -9,6 +9,7 @@
  * player's rules; a refused command is counted (tests expect none).
  */
 import { CAPTURE_MIN_UNITS, UNIT_DEFS } from '../sim/config';
+import type { AiDifficulty } from '../sim/types';
 import { armySize, capOf } from './army';
 import { armyStrength, defenceStrength, odds, unitStrength } from './battle';
 import {
@@ -32,7 +33,7 @@ import {
   TRIBUTE_RATIO,
 } from './config';
 import { allied, atPeace, humanPower, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
-import { ageCost, applyCampaignCommand, fortCost, income, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
+import { ageCost, applyCampaignCommand, fortCost, income, mayRaidPlayer, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
 
 let refusals = 0;
@@ -80,7 +81,8 @@ function threat(c: Campaign, p: Province): number {
 /** Whether the province has an enemy next door (an ally's province is no threat). */
 export const isBorder = (c: Campaign, p: Province) => links(p).some((j) => !friendly(c, p, j));
 
-export function aiTurn(c: Campaign, power: number): void {
+/** A power's turn by the AI's rules, at `level`: its own difficulty (tests play the player's turn at one, too). */
+export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = c.powers[power]!.ai): void {
   const me = c.powers[power]!;
   const mine = () => c.provinces.filter((p) => p.owner === power);
 
@@ -99,7 +101,8 @@ export function aiTurn(c: Campaign, power: number): void {
   // spies, if the player has a province worth them next door: their price is set aside before anything is spent
   // a power that has just offered the player peace makes no move against it this turn
   const offering = c.peaceOffers.includes(power);
-  const spyAt = me.ai && !offering ? spyTarget(c, power, AI_SPY_ODDS[me.ai]) : -1;
+  // (the player's turn played by these rules, in tests, never spies on itself)
+  const spyAt = level && !offering && power !== humanPower(c) ? spyTarget(c, power, AI_SPY_ODDS[level]) : -1;
   if (spyAt >= 0) spend(SPY_MISSION_PRICE);
 
   // 2. forts: the capital to two, then the most threatened border to one
@@ -146,7 +149,7 @@ export function aiTurn(c: Campaign, power: number): void {
   }
 
   // 5. one attack, where the odds are best, if they are good enough
-  if (me.ai) {
+  if (level) {
     const hoard = me.treasury / Math.max(1, income(c, power));
     const stalled = HOARD_DARING * Math.min(1, Math.max(0, (hoard - HOARD_FROM) / (HOARD_FULL - HOARD_FROM)));
     let pick: { from: number; to: number; army: Army; score: number } | null = null;
@@ -162,10 +165,10 @@ export function aiTurn(c: Campaign, power: number): void {
       for (const j of links(p)) {
         const q = c.provinces[j]!;
         if (q.owner === power || allied(c, power, q.owner) || atPeace(c, power, q.owner)) continue;
-        if (offering && q.owner === humanPower(c)) continue;
+        if ((offering || !mayRaidPlayer(c)) && q.owner === humanPower(c)) continue;
         const o = odds(c, { from: p.id, to: q.id, attacker: power, defender: q.owner, army, kind: 'conquest' });
         const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
-        if (o < AI_ATTACK_ODDS[me.ai] - (rich ? AI_RICH_DARING : 0) - stalled) continue;
+        if (o < AI_ATTACK_ODDS[level] - (rich ? AI_RICH_DARING : 0) - stalled) continue;
         const held = c.provinces.filter((r) => r.owner === q.owner).length;
         const weak = 0.5 + mine().length / (mine().length + held); // the weaker the target power, the more it is wanted
         const score = o * (q.level === 3 ? AI_CAPITAL_WANT : 1) * (1 + AI_PUSH / (1 + hopsTo(c, q.id, c.powers[q.owner]!.capital))) * weak;
@@ -198,7 +201,7 @@ function peaceMoves(c: Campaign, power: number): void {
 /** The player's province beside `power`, with soldiers enough to take it with, with the best spy odds of at least `least` (then the lowest id), that it may send spies into now; -1 for none. */
 function spyTarget(c: Campaign, power: number, least: number): number {
   const human = humanPower(c);
-  if (human < 0) return -1;
+  if (human < 0 || !mayRaidPlayer(c)) return -1;
   let best = -1;
   let bestOdds = -1;
   // provinces in id order, so the first of equal odds stays

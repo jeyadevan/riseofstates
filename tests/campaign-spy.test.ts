@@ -198,7 +198,7 @@ describe('alert in saves', () => {
 
   it('a v3 campaign save loads with no province on alert', () => {
     const file = JSON.parse(saveCampaign(campaign())) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(7);
+    expect(file.version).toBe(8);
     for (const q of file.campaign.provinces) delete (q as Partial<Province>).alertUntil;
     file.version = 3;
     const c = loadCampaign(JSON.stringify(file));

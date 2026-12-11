@@ -75,6 +75,14 @@ export const SIEGE_PER_FORT = 3;
 
 /** The least auto-resolve odds an AI power attacks at, by difficulty. */
 export const AI_ATTACK_ODDS: Record<AiDifficulty, number> = { easy: 0.75, normal: 0.6, hard: 0.5 };
+/** The player's breathing period: before this round no AI power attacks or spies on the player (0: none). */
+export const GRACE_ROUNDS: Record<AiDifficulty, number> = { easy: 12, normal: 5, hard: 0 };
+/** The player's next age costs this share less for each age it is behind the most advanced power (0: no discount). */
+export const CATCH_UP_DISCOUNT: Record<AiDifficulty, number> = { easy: 0.3, normal: 0.2, hard: 0 };
+/** The most the catch-up discount takes off an age's price. */
+export const CATCH_UP_CAP = 0.6;
+/** At most this many AI attacks and spy missions on the player a round. */
+export const HUMAN_ATTACKS_PER_ROUND: Record<AiDifficulty, number> = { easy: 1, normal: 2, hard: Infinity };
 /** Share of its Treasury an AI power keeps back. */
 export const AI_RESERVE = 0.3;
 /** Share of the next age's price an AI power sets aside before it spends on troops and forts. */

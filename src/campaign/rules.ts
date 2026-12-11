@@ -13,9 +13,13 @@ import {
   AGE_PRICE_PER_AGE,
   AI_SPY_TURNS,
   BUILDERS_FORT,
+  CATCH_UP_CAP,
+  CATCH_UP_DISCOUNT,
   CONVOY_WAGONS,
   DIFFICULTY_INCOME,
   DISTRUST_TURNS,
+  GRACE_ROUNDS,
+  HUMAN_ATTACKS_PER_ROUND,
   FORT_PRICE,
   HELP_TURNS,
   INCOME,
@@ -100,11 +104,19 @@ export function fortCost(c: Campaign, power: number, province: number): number {
   return Math.round(FORT_PRICE * (q.forts + 1) * (c.powers[power]?.nation === 'builders' ? BUILDERS_FORT : 1));
 }
 
-/** What the power's next age costs, or null in the last age. */
+/**
+ * What the power's next age costs, or null in the last age. The player's is
+ * cheaper for each age it is behind the most advanced power still in the
+ * game (easy and normal).
+ */
 export function ageCost(c: Campaign, power: number): number | null {
   const p = c.powers[power];
   if (!p || p.age >= LAST_AGE) return null;
-  return AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age;
+  const base = AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age;
+  if (p.ai !== null) return base;
+  const leader = Math.max(...c.powers.filter((q) => q.alive).map((q) => q.age));
+  const off = Math.min(CATCH_UP_CAP, CATCH_UP_DISCOUNT[c.setup.difficulty] * Math.max(0, leader - p.age));
+  return Math.round(base * (1 - off));
 }
 
 /** The start of a power's turn: bank its income; its units may move again, and it may attack again. */
@@ -344,6 +356,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       break;
     }
     case 'attack':
+      countRaid(c, power, cmd.to);
       launchAttack(c, power, { from: cmd.from, to: cmd.to, army: cmd.army });
       break;
     case 'propose': {
@@ -444,6 +457,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
     }
     case 'spy': {
       const to = c.provinces[cmd.to]!;
+      countRaid(c, power, to.id);
       me.treasury -= SPY_MISSION_PRICE;
       me.attacked = true;
       c.pending = { from: spyFrom(c, power, to.id), to: to.id, attacker: power, defender: to.owner, army: {}, kind: 'spy' };
@@ -470,6 +484,27 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       break;
   }
   return OK;
+}
+
+/**
+ * Whether an AI power may attack or send spies into the player's provinces
+ * now: not in the breathing period, nor once this round's attacks on the
+ * player are used up (easy and normal; hard has neither).
+ */
+export function mayRaidPlayer(c: Campaign): boolean {
+  if (humanPower(c) < 0) return true;
+  const d = c.setup.difficulty;
+  if (c.round < GRACE_ROUNDS[d]) return false;
+  const r = c.raidsOnPlayer;
+  return r.round !== c.round || r.count < HUMAN_ATTACKS_PER_ROUND[d];
+}
+
+/** Counts an AI power's attack or spy mission into a province of the player's, for this round's cap. */
+function countRaid(c: Campaign, power: number, to: number): void {
+  const human = humanPower(c);
+  if (human < 0 || power === human || c.provinces[to]?.owner !== human) return;
+  if (c.raidsOnPlayer.round !== c.round) c.raidsOnPlayer = { round: c.round, count: 0 };
+  c.raidsOnPlayer.count++;
 }
 
 /** Hands the turn to the next living power, starting a new round after the last. */

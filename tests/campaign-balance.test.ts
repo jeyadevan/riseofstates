@@ -1,0 +1,91 @@
+/**
+ * Campaign balance: whole campaigns played out by the AI powers, the player
+ * either doing nothing ('passive') or playing its turns by the normal AI's
+ * rules ('ai-like'). Hard is pinned to how it played before easy and normal
+ * were made gentler; easy and normal are held to their targets.
+ */
+import { describe, expect, it } from 'vitest';
+import { aiTurn } from '../src/campaign/ai';
+import { resolvePending } from '../src/campaign/battle';
+import { newCampaign } from '../src/campaign/generate';
+import { applyCampaignCommand } from '../src/campaign/rules';
+import type { AiDifficulty } from '../src/sim/types';
+
+type Policy = 'passive' | 'ai-like';
+const SEEDS = [1, 2, 3, 4, 5, 6];
+
+/** How a campaign went: its end and round, and every 10 rounds the player's age, the leading AI's age and the player's provinces. */
+export function simulate(d: AiDifficulty, policy: Policy, seed: number): string {
+  const c = newCampaign({ seed, nation: 'traders', rivals: 5, difficulty: d, startAge: 0 });
+  const marks: string[] = [];
+  let lastRound = -1;
+  while (c.outcome === 'playing' && c.round <= 60) {
+    if (c.round !== lastRound && c.round % 10 === 0) {
+      lastRound = c.round;
+      const me = c.powers[0]!;
+      const others = c.powers.filter((p) => p.id !== 0 && p.alive);
+      const mine = c.provinces.filter((q) => q.owner === 0).length;
+      marks.push(`r${c.round}: age ${me.age} vs maxAI ${Math.max(...others.map((p) => p.age))} prov ${mine}`);
+    }
+    if (c.pending) resolvePending(c);
+    else if (c.powers[c.turn]!.ai === null) {
+      if (policy === 'passive') applyCampaignCommand(c, c.turn, { kind: 'endTurn' });
+      else {
+        const t = c.turn;
+        const r = c.round;
+        aiTurn(c, 0, 'normal');
+        if (c.turn === t && c.round === r && !c.pending) applyCampaignCommand(c, 0, { kind: 'endTurn' });
+      }
+    } else {
+      const p = c.powers[c.turn]!;
+      if (p.attacked) applyCampaignCommand(c, p.id, { kind: 'endTurn' });
+      else aiTurn(c, p.id);
+    }
+  }
+  return `${c.outcome} at round ${c.round} | ${marks.join(' | ')}`;
+}
+
+/** Hard, as it played before the gentler easy and normal: it must not change. */
+const HARD: Record<Policy, string[]> = {
+  passive: [
+    'lost at round 40 | r10: age 0 vs maxAI 4 prov 1 | r20: age 0 vs maxAI 7 prov 1 | r30: age 0 vs maxAI 7 prov 1 | r40: age 0 vs maxAI 7 prov 1',
+    'lost at round 8 | ',
+    'lost at round 22 | r10: age 0 vs maxAI 4 prov 5 | r20: age 0 vs maxAI 7 prov 3',
+    'lost at round 13 | r10: age 0 vs maxAI 7 prov 1',
+    'lost at round 26 | r10: age 0 vs maxAI 7 prov 4 | r20: age 0 vs maxAI 7 prov 1',
+    'lost at round 30 | r10: age 0 vs maxAI 4 prov 7 | r20: age 0 vs maxAI 7 prov 7 | r30: age 0 vs maxAI 7 prov 4',
+  ],
+  'ai-like': [
+    'lost at round 13 | r10: age 1 vs maxAI 5 prov 3',
+    'lost at round 52 | r10: age 5 vs maxAI 5 prov 15 | r20: age 7 vs maxAI 7 prov 16 | r30: age 7 vs maxAI 7 prov 16 | r40: age 7 vs maxAI 7 prov 16 | r50: age 7 vs maxAI 7 prov 15',
+    'won at round 52 | r10: age 4 vs maxAI 4 prov 12 | r20: age 7 vs maxAI 7 prov 13 | r30: age 7 vs maxAI 7 prov 18 | r40: age 7 vs maxAI 7 prov 21 | r50: age 7 vs maxAI 7 prov 28',
+    'lost at round 15 | r10: age 2 vs maxAI 5 prov 6',
+    'lost at round 18 | r10: age 3 vs maxAI 7 prov 7',
+    'playing at round 61 | r10: age 5 vs maxAI 5 prov 13 | r20: age 7 vs maxAI 7 prov 16 | r30: age 7 vs maxAI 7 prov 20 | r40: age 7 vs maxAI 7 prov 25 | r50: age 7 vs maxAI 7 prov 26 | r60: age 7 vs maxAI 7 prov 30',
+  ],
+};
+
+describe('campaign balance', () => {
+  it('hard plays out exactly as before', () => {
+    for (const policy of ['passive', 'ai-like'] as const) expect(SEEDS.map((s) => simulate('hard', policy, s))).toEqual(HARD[policy]);
+  }, 120000);
+
+  /** Seeds where the campaign was not lost by round `by`. */
+  const heldTo = (d: AiDifficulty, policy: Policy, by: number) =>
+    SEEDS.filter((s) => {
+      const m = /^lost at round (\d+)/.exec(simulate(d, policy, s));
+      return !m || Number(m[1]) > by;
+    }).length;
+
+  it('normal: a player who plays like the AI holds out to round 30 in at least 4 of 6', () => {
+    expect(heldTo('normal', 'ai-like', 30)).toBeGreaterThanOrEqual(4);
+  }, 120000);
+
+  it('easy: a player who plays like the AI holds out to round 30 in at least 5 of 6', () => {
+    expect(heldTo('easy', 'ai-like', 30)).toBeGreaterThanOrEqual(5);
+  }, 120000);
+
+  it('easy: a player who does nothing is not lost before round 15', () => {
+    expect(heldTo('easy', 'passive', 14)).toBe(6);
+  }, 120000);
+});

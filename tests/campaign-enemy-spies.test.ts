@@ -11,6 +11,7 @@ import { aiTurn } from '../src/campaign/ai';
 import { settleBattle } from '../src/campaign/flow';
 import { newCampaign } from '../src/campaign/generate';
 import { playUntil } from '../src/campaign/play';
+import { GRACE_ROUNDS } from '../src/campaign/config';
 import { applyCampaignCommand, validateCampaignCommand } from '../src/campaign/rules';
 import { loadCampaign, saveCampaign } from '../src/campaign/save';
 import type { Campaign, Power, Province } from '../src/campaign/types';
@@ -46,7 +47,7 @@ describe('AI powers send spies', () => {
       expect(Object.keys(w).indexOf('spyFrom')).toBe(Object.keys(w).indexOf('helpFrom') + 1);
     }
     const file = JSON.parse(saveCampaign(campaign())) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(7);
+    expect(file.version).toBe(8);
     for (const w of file.campaign.powers) delete (w as Partial<Power>).spyFrom;
     file.version = 5;
     expect(loadCampaign(JSON.stringify(file)).powers.every((w) => w.spyFrom === 0)).toBe(true);
@@ -82,6 +83,7 @@ describe('AI powers send spies', () => {
 
   it('aiTurn sends spies at the weakest neighbouring province when no attack is worth making', () => {
     const c = campaign();
+    c.round = GRACE_ROUNDS[c.setup.difficulty]; // past the player's breathing period
     const { p, a } = enemyBeside(c);
     a.treasury = 100000;
     // so weak a power would offer peace instead (and then send no spies)
@@ -129,6 +131,7 @@ describe('AI powers send spies', () => {
 
   it('a province whose odds land exactly on the threshold is a target (10 soldiers at normal: 0.5)', () => {
     const c = campaign();
+    c.round = GRACE_ROUNDS[c.setup.difficulty]; // past the player's breathing period
     const { p, a } = enemyBeside(c);
     a.treasury = 100000;
     // so weak a power would offer peace instead (and then send no spies)
