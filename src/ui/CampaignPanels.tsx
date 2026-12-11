@@ -64,6 +64,11 @@ export function CampaignTopBar({
       ) : (
         <span className="campaign-note">The last age</span>
       )}
+      {bar.nextAge && !bar.nextAge.ok && bar.nextAge.rounds !== null && (
+        <span className="campaign-note">
+          Next age in {bar.nextAge.rounds} {bar.nextAge.rounds === 1 ? 'round' : 'rounds'}
+        </span>
+      )}
       <span className="campaign-attack">{bar.attackUsed ? "This turn's attack is used" : 'One attack this turn'}</span>
       {bar.allies.length > 0 && (
         <span className="campaign-allies">

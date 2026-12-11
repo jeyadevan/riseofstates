@@ -8,10 +8,14 @@ import { aiTurn } from '../src/campaign/ai';
 import { resolvePending } from '../src/campaign/battle';
 import { GRACE_ROUNDS, HUMAN_ATTACKS_PER_ROUND } from '../src/campaign/config';
 import { newCampaign } from '../src/campaign/generate';
-import { applyCampaignCommand, mayRaidPlayer, validateCampaignCommand } from '../src/campaign/rules';
+import { ageCost, applyCampaignCommand, income, mayRaidPlayer, validateCampaignCommand } from '../src/campaign/rules';
+import { topBar } from '../src/campaign/view';
+import { CampaignTopBar } from '../src/ui/CampaignPanels';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { loadCampaign, saveCampaign } from '../src/campaign/save';
 import type { Campaign, Province } from '../src/campaign/types';
-import type { AiDifficulty } from '../src/sim/types';
+import { LAST_AGE, type Age, type AiDifficulty } from '../src/sim/types';
 
 const SEEDS = [1, 2, 3, 4, 5, 6];
 const campaign = (d: AiDifficulty, seed = 1, allAi = false): Campaign => newCampaign({ seed, nation: 'traders', rivals: 5, difficulty: d, startAge: 0, allAi });
@@ -105,5 +109,52 @@ describe('the breathing period and the cap on attacks', () => {
     file.version = 7;
     delete file.campaign.raidsOnPlayer;
     expect(loadCampaign(JSON.stringify(file)).raidsOnPlayer).toEqual({ round: 0, count: 0 });
+  });
+});
+
+describe('catch-up ages', () => {
+  const behind = (d: AiDifficulty, aiAge: number, mine = 0): Campaign => {
+    const c = campaign(d);
+    c.powers[0]!.age = mine as Age;
+    c.powers[1]!.age = aiAge as Age;
+    return c;
+  };
+
+  it("the player's next age is cheaper for each age behind", () => {
+    expect(ageCost(behind('easy', 3), 0)).toBe(Math.round(300 * (1 - 0.6)));
+    expect(ageCost(behind('easy', 1), 0)).toBe(Math.round(300 * 0.7));
+    expect(ageCost(behind('normal', 1), 0)).toBe(Math.round(300 * 0.8));
+    expect(ageCost(behind('hard', 3), 0)).toBe(300);
+    // an AI power's price is its own
+    expect(ageCost(behind('easy', 3), 2)).toBe(300);
+  });
+
+  it('no discount when the player leads or is in the last age', () => {
+    const c = behind('easy', 1, 2);
+    for (const p of c.powers) if (p.id !== 0) p.age = Math.min(p.age, 1) as Age;
+    expect(ageCost(c, 0)).toBe(300 + 150 * 2);
+    expect(ageCost(behind('easy', 3, LAST_AGE), 0)).toBeNull();
+  });
+
+  it('a power out of the game does not count as the leader', () => {
+    const c = behind('easy', 3);
+    c.powers[1]!.alive = false;
+    expect(ageCost(c, 0)).toBe(300);
+  });
+
+  it('the top bar says how many rounds to the next age', () => {
+    const c = campaign('hard');
+    const me = c.powers[0]!;
+    const inc = income(c, 0);
+    me.treasury = 300 - 2 * inc + 1;
+    const bar = topBar(c, 0);
+    expect(bar.nextAge).toMatchObject({ cost: 300, ok: false, rounds: 2 });
+    expect(renderToStaticMarkup(createElement(CampaignTopBar, { bar, onResearch: () => {}, onEndTurn: () => {}, onMenu: () => {} }))).toContain('Next age in 2 rounds');
+    me.treasury = 300 - inc;
+    const one = topBar(c, 0);
+    expect(one.nextAge?.rounds).toBe(1);
+    expect(renderToStaticMarkup(createElement(CampaignTopBar, { bar: one, onResearch: () => {}, onEndTurn: () => {}, onMenu: () => {} }))).toContain('Next age in 1 round');
+    me.treasury = 300;
+    expect(topBar(c, 0).nextAge?.rounds).toBe(0);
   });
 });

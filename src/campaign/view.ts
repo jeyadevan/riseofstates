@@ -16,7 +16,8 @@ export interface TopBar {
   treasury: number;
   income: number;
   ageName: string;
-  nextAge: { name: string; cost: number; ok: boolean } | null;
+  /** `rounds`: until the Treasury covers it at this income (0 now; null with no income). */
+  nextAge: { name: string; cost: number; ok: boolean; rounds: number | null } | null;
   attackUsed: boolean;
   allies: { id: number; name: string }[];
 }
@@ -96,6 +97,12 @@ const TERM_ORDER: readonly PeaceTerm[] = ['peace', 'demand', 'offer'];
 
 export type Mark = 'move' | 'attack';
 
+/** Rounds of `perRound` until `short` more is in hand: 0 when nothing is short, null when nothing comes in. */
+function roundsTo(short: number, perRound: number): number | null {
+  if (short <= 0) return 0;
+  return perRound > 0 ? Math.ceil(short / perRound) : null;
+}
+
 export function topBar(c: Campaign, power: number): TopBar {
   const p = c.powers[power]!;
   const cost = ageCost(c, power);
@@ -104,7 +111,7 @@ export function topBar(c: Campaign, power: number): TopBar {
     treasury: p.treasury,
     income: income(c, power),
     ageName: AGE_NAMES[p.age],
-    nextAge: cost === null ? null : { name: AGE_NAMES[p.age + 1]!, cost, ok: p.treasury >= cost },
+    nextAge: cost === null ? null : { name: AGE_NAMES[p.age + 1]!, cost, ok: p.treasury >= cost, rounds: roundsTo(cost - p.treasury, income(c, power)) },
     attackUsed: p.attacked,
     allies: c.allies.map((id) => ({ id, name: c.powers[id]!.name })),
   };

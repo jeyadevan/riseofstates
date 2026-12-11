@@ -13,6 +13,8 @@ import {
   AGE_PRICE_PER_AGE,
   AI_SPY_TURNS,
   BUILDERS_FORT,
+  CATCH_UP_CAP,
+  CATCH_UP_DISCOUNT,
   CONVOY_WAGONS,
   DIFFICULTY_INCOME,
   DISTRUST_TURNS,
@@ -102,11 +104,19 @@ export function fortCost(c: Campaign, power: number, province: number): number {
   return Math.round(FORT_PRICE * (q.forts + 1) * (c.powers[power]?.nation === 'builders' ? BUILDERS_FORT : 1));
 }
 
-/** What the power's next age costs, or null in the last age. */
+/**
+ * What the power's next age costs, or null in the last age. The player's is
+ * cheaper for each age it is behind the most advanced power still in the
+ * game (easy and normal).
+ */
 export function ageCost(c: Campaign, power: number): number | null {
   const p = c.powers[power];
   if (!p || p.age >= LAST_AGE) return null;
-  return AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age;
+  const base = AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age;
+  if (p.ai !== null) return base;
+  const leader = Math.max(...c.powers.filter((q) => q.alive).map((q) => q.age));
+  const off = Math.min(CATCH_UP_CAP, CATCH_UP_DISCOUNT[c.setup.difficulty] * Math.max(0, leader - p.age));
+  return Math.round(base * (1 - off));
 }
 
 /** The start of a power's turn: bank its income; its units may move again, and it may attack again. */
