@@ -9,6 +9,7 @@ import { beginCampaign } from './campaignSession';
 import { CampaignScreen } from './CampaignScreen';
 import { campaignSetupFrom } from './CampaignStart';
 import { GameView } from './GameView';
+import { clearResume, resumeOpening } from './resume';
 import { matchSetup, StartScreen, type StartTab } from './StartScreen';
 
 type Screen =
@@ -20,6 +21,10 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(() => {
     // Dev scenarios (?demo=…) skip the start screen; they script the rival, so it has no AI.
     const params = new URLSearchParams(window.location.search);
+    // a refresh: the game this tab was in
+    const resumed = resumeOpening(window.location.search);
+    if (resumed?.kind === 'match') return { kind: 'game', start: resumed.session, demo: null, id: 0 };
+    if (resumed?.kind === 'campaign') return { kind: 'campaign', c: resumed.c, battle: resumed.battle, ...beginCampaign(resumed.c, resumed.battle !== null), id: 0 };
     // ?battle=<seed> (and &defend, or &rescue / &rescue=troops, or &spy): a campaign battle on its own
     const battle = params.get('battle');
     if (battle !== null) return { kind: 'game', start: devBattle(Number(battle) || 1, params.has('defend'), params.get('rescue') === 'troops' ? 'troops' : params.has('rescue') ? 'supplies' : undefined, params.has('spy')), demo: null, id: 0 };
@@ -44,6 +49,12 @@ export function App() {
     setScreen((s) => ({ kind: 'campaign', c, battle, ...opened, id: next(s) }));
   };
 
+  // back to the start screen on purpose: a refresh opens it too
+  const quit = (tab: StartTab) => {
+    clearResume();
+    setScreen({ kind: 'start', tab });
+  };
+
   if (screen.kind === 'start') return <StartScreen tab={screen.tab} onStart={play} onContinue={play} onCampaign={campaign} />;
   if (screen.kind === 'campaign')
     return (
@@ -53,9 +64,9 @@ export function App() {
         battle={screen.battle}
         opening={screen.stage}
         warning={screen.warning}
-        onQuit={() => setScreen({ kind: 'start', tab: 'campaign' })}
-        onNew={() => setScreen({ kind: 'start', tab: 'campaign' })}
+        onQuit={() => quit('campaign')}
+        onNew={() => quit('campaign')}
       />
     );
-  return <GameView key={screen.id} start={screen.start} demo={screen.demo} onLoad={play} onQuit={() => setScreen({ kind: 'start', tab: 'match' })} />;
+  return <GameView key={screen.id} start={screen.start} demo={screen.demo} onLoad={play} onQuit={() => quit('match')} />;
 }
