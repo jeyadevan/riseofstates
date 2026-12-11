@@ -7,10 +7,16 @@ import { openingStage, type Stage } from '../campaign/flow';
 import { saveCampaign } from '../campaign/save';
 import type { Campaign } from '../campaign/types';
 import { saveLine } from '../campaign/view';
+import { clearResume, devLink, writeResume } from './resume';
 import { clearCampaignSave, writeCampaignSave } from './storage';
 
-/** Saves the campaign to its slot, or clears the slot if the campaign is over. Returns the failure, if any. */
+/**
+ * Saves the campaign to its slot, or clears the slot if the campaign is over;
+ * the tab's resume record follows it. Returns the failure, if any.
+ */
 export function autosaveCampaign(c: Campaign): string | null {
+  if (c.outcome !== 'playing') clearResume();
+  else if (!(typeof window !== 'undefined' && devLink(window.location.search))) writeResume({ kind: 'campaign', save: saveCampaign(c) });
   try {
     if (c.outcome !== 'playing') clearCampaignSave();
     else writeCampaignSave(saveCampaign(c), saveLine(c));

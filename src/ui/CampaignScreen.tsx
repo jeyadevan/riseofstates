@@ -12,6 +12,7 @@ import { CampaignMap } from './CampaignMap';
 import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, ProvincePanel, TurnReport } from './CampaignPanels';
 import { GameView } from './GameView';
 import { autosaveCampaign } from './campaignSession';
+import { writeResume } from './resume';
 import { campaignFileName, downloadText, writeCampaignSave } from './storage';
 
 /**
@@ -101,6 +102,7 @@ export function CampaignScreen({
             reach(next);
           },
           save: (b) => writeCampaignSave(saveCampaign(c, b), saveLine(c)),
+          resume: (b) => writeResume({ kind: 'campaign', save: saveCampaign(c, b) }),
           download: (b) => downloadText(campaignFileName(c), saveCampaign(c, b)),
         }}
       />
