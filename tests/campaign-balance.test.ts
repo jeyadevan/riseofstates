@@ -69,4 +69,23 @@ describe('campaign balance', () => {
   it('hard plays out exactly as before', () => {
     for (const policy of ['passive', 'ai-like'] as const) expect(SEEDS.map((s) => simulate('hard', policy, s))).toEqual(HARD[policy]);
   }, 120000);
+
+  /** Seeds where the campaign was not lost by round `by`. */
+  const heldTo = (d: AiDifficulty, policy: Policy, by: number) =>
+    SEEDS.filter((s) => {
+      const m = /^lost at round (\d+)/.exec(simulate(d, policy, s));
+      return !m || Number(m[1]) > by;
+    }).length;
+
+  it('normal: a player who plays like the AI holds out to round 30 in at least 4 of 6', () => {
+    expect(heldTo('normal', 'ai-like', 30)).toBeGreaterThanOrEqual(4);
+  }, 120000);
+
+  it('easy: a player who plays like the AI holds out to round 30 in at least 5 of 6', () => {
+    expect(heldTo('easy', 'ai-like', 30)).toBeGreaterThanOrEqual(5);
+  }, 120000);
+
+  it('easy: a player who does nothing is not lost before round 15', () => {
+    expect(heldTo('easy', 'passive', 14)).toBe(6);
+  }, 120000);
 });
