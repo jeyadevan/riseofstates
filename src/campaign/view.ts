@@ -79,6 +79,11 @@ export interface ProvinceView {
   /** Another power's province: sending a spy, its price, and the `reason` it cannot be done now ('' when it can). */
   spy: { price: number; ok: boolean; reason: string } | null;
   /**
+   * Another power's province: your provinces next to it (by land or sea)
+   * with units ready, and `why` it cannot be attacked now (null when it can).
+   */
+  attack: { from: { id: number; name: string; units: UnitRow[] }[]; why: string | null } | null;
+  /**
    * Another living AI power's province, not an ally's: at war, the three
    * peace terms (each with `why` it cannot be proposed now); at peace, the
    * tribute `line`, the break that is under way (`ending`), and `why` the
@@ -170,6 +175,30 @@ function rowsOf(army: Army, age: Age): UnitRow[] {
   return out;
 }
 
+/** What another power's province can be attacked from: the player's neighbouring provinces with ready units, or why not. */
+function attackFrom(c: Campaign, power: number, id: number): NonNullable<ProvinceView['attack']> {
+  const near = c.provinces.filter((q) => q.owner === power && (q.land.includes(id) || q.sea.includes(id)));
+  if (near.length === 0) return { from: [], why: 'None of your provinces borders it' };
+  const age = c.powers[power]!.age;
+  const from: NonNullable<ProvinceView['attack']>['from'] = [];
+  for (const q of near) {
+    const duty = onDuty(c, q.id);
+    const units: UnitRow[] = [];
+    for (const k of CAMPAIGN_UNITS) {
+      const n = q.garrison[k] ?? 0;
+      const d = duty[k] ?? 0;
+      const ready = Math.max(0, n - (q.fresh[k] ?? 0) - d);
+      if (ready > 0) units.push({ kind: k, name: UNIT_DEFS[k].names[age], count: n, ready, duty: d });
+    }
+    if (units.length > 0) from.push({ id: q.id, name: q.name, units });
+  }
+  const first = from[0];
+  if (!first) return { from, why: 'No units are ready next to it' };
+  // the rules' own refusal (attack used, an ally, at peace, a battle waiting), tried with one ready unit
+  const check = validateCampaignCommand(c, power, { kind: 'attack', from: first.id, to: id, army: { [first.units[0]!.kind]: 1 } });
+  return { from, why: check.ok ? null : check.reason };
+}
+
 export function provinceView(c: Campaign, power: number, id: number): ProvinceView {
   const q = c.provinces[id]!;
   const owner = c.powers[q.owner]!;
@@ -245,6 +274,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const convoy = c.convoy && c.convoy.province === id ? `${c.powers[c.convoy.ally]!.name}'s convoy arrives next turn.` : null;
     help = { allies, why, convoy };
   }
+  const attack = mine ? null : attackFrom(c, power, id);
   let spy: ProvinceView['spy'] = null;
   if (!mine) {
     const check = validateCampaignCommand(c, power, { kind: 'spy', to: id });
@@ -280,6 +310,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     offer,
     help,
     spy,
+    attack,
   };
 }
 
