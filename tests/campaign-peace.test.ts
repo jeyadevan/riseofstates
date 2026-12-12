@@ -389,6 +389,9 @@ const panel = (c: Campaign, id: number) =>
       onPeace: none,
       onBreakPeace: none,
       onAnswer: none,
+      attackFrom: -1,
+      setAttackFrom: none,
+      onAttack: none,
     }),
   );
 

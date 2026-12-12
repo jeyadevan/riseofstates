@@ -46,6 +46,7 @@ export function CampaignScreen({
   const [fight, setFight] = useState<{ start: WorldSetup | Session; id: number } | null>(() => (battle ? { start: battle, id: 1 } : null));
   const [selected, setSelected] = useState(() => c.powers[me]?.capital ?? -1);
   const [pick, setPick] = useState<Army>({});
+  const [attackFrom, setAttackFrom] = useState(-1);
   const [notice, setNotice] = useState<string | null>(warning);
   const [menu, setMenu] = useState(false);
   const fights = useRef(1);
@@ -124,6 +125,7 @@ export function CampaignScreen({
     }
     setSelected(id);
     setPick({});
+    setAttackFrom(-1);
   };
 
   return (
@@ -164,6 +166,13 @@ export function CampaignScreen({
             onPeace={(term) => order({ kind: 'makePeace', power: view.ownerId, term })}
             onBreakPeace={() => order({ kind: 'breakPeace', power: view.ownerId })}
             onAnswer={(accept) => order({ kind: 'answerOffer', power: view.ownerId, accept })}
+            attackFrom={attackFrom}
+            setAttackFrom={setAttackFrom}
+            onAttack={(from) => {
+              const army = pick;
+              setPick({});
+              order({ kind: 'attack', from, to: view.id, army });
+            }}
           />
         ) : (
           <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>
