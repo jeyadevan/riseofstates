@@ -107,6 +107,79 @@ function RecruitLine({ row, onRecruit }: { row: ProvinceView['recruit'][number];
   );
 }
 
+/** Another power's province: choose one of your neighbouring provinces and its ready units, then attack. */
+function AttackSection({
+  view,
+  attack,
+  pick,
+  setPick,
+  attackFrom,
+  setAttackFrom,
+  onAttack,
+}: {
+  view: ProvinceView;
+  attack: NonNullable<ProvinceView['attack']>;
+  pick: Army;
+  setPick: (a: Army | ((a: Army) => Army)) => void;
+  attackFrom: number;
+  setAttackFrom: (id: number) => void;
+  onAttack: (from: number) => void;
+}) {
+  // the chosen province, or the first when the choice is not (or no longer) among them
+  const from = attack.from.find((f) => f.id === attackFrom) ?? attack.from[0];
+  return (
+    <div className="province-attack">
+      <h3 className="province-head">Attack</h3>
+      {attack.why !== null || !from ? (
+        <p className="recruit-why">{attack.why}</p>
+      ) : (
+        <>
+          {attack.from.length > 1 ? (
+            <div className="attack-from">
+              <span className="province-line">From</span>
+              {attack.from.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className="cmd"
+                  aria-pressed={f.id === from.id}
+                  onClick={() => {
+                    if (f.id === from.id) return;
+                    setAttackFrom(f.id);
+                    setPick({});
+                  }}
+                >
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="province-line">From {from.name}</p>
+          )}
+          <ul className="garrison">
+            {from.units.map((u) => (
+              <li key={u.kind} className="garrison-row">
+                <span className="garrison-name">{u.name}</span>
+                <Stepper
+                  value={pick[u.kind] ?? 0}
+                  min={0}
+                  max={u.ready}
+                  label={u.name}
+                  onStep={(d) => setPick((p) => ({ ...p, [u.kind]: Math.max(0, Math.min(u.ready, (p[u.kind] ?? 0) + d)) }))}
+                />
+                <span className="garrison-ready">of {u.ready}</span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="primary" disabled={armySize(pick) === 0} onClick={() => onAttack(from.id)}>
+            Attack {view.name}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ProvincePanel({
   view,
   pick,
@@ -121,6 +194,9 @@ export function ProvincePanel({
   onPeace,
   onBreakPeace,
   onAnswer,
+  attackFrom,
+  setAttackFrom,
+  onAttack,
 }: {
   view: ProvinceView;
   pick: Army;
@@ -140,6 +216,11 @@ export function ProvincePanel({
   onBreakPeace: () => void;
   /** Accepts or declines the owner's standing offer of peace. */
   onAnswer: (accept: boolean) => void;
+  /** The province of yours chosen to attack this one from (another power's). */
+  attackFrom: number;
+  setAttackFrom: (id: number) => void;
+  /** Attacks this province from `from` with the units chosen (`pick`). */
+  onAttack: (from: number) => void;
 }) {
   const colour = powerColor(view.ownerId);
   return (
@@ -233,7 +314,7 @@ export function ProvincePanel({
         ))}
       </ul>
       {view.report && <ReportBlock report={view.report} />}
-      {view.mine && view.garrison.length > 0 && <p className="province-hint">Choose units, then click a neighbour: one of yours to move there, a marked one to attack.</p>}
+      {view.mine && view.garrison.length > 0 && <p className="province-hint">Choose units, then click a neighbour: one of yours to move there, a marked one to attack, or select an enemy province to attack it from there.</p>}
 
       {view.mine && (
         <>
@@ -245,6 +326,7 @@ export function ProvincePanel({
           </ul>
         </>
       )}
+      {view.attack && <AttackSection view={view} attack={view.attack} pick={pick} setPick={setPick} attackFrom={attackFrom} setAttackFrom={setAttackFrom} onAttack={onAttack} />}
       {view.help && <HelpForm help={view.help} escort={armySize(pick)} onAskHelp={onAskHelp} />}
       {view.look && (
         <div className="province-spy">

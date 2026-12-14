@@ -160,3 +160,72 @@ describe('alliances and help in the view', () => {
     expect(neighbourMarks(c, 0, p).has(q)).toBe(false);
   });
 });
+
+describe('the attack section', () => {
+  const campaign = (): Campaign => newCampaign({ seed: 5, nation: 'traders', rivals: 5, difficulty: 'normal', startAge: 0 });
+  const links = (id: number, c: Campaign) => [...c.provinces[id]!.land, ...c.provinces[id]!.sea];
+  /** An enemy province next to one of the player's. */
+  const target = (c: Campaign) => c.provinces.find((q) => q.owner !== 0 && links(q.id, c).some((j) => c.provinces[j]!.owner === 0))!;
+
+  it('an enemy province next to yours offers its neighbours with ready units', () => {
+    const c = campaign();
+    const v = provinceView(c, 0, target(c).id);
+    expect(v.attack?.why).toBeNull();
+    expect(v.attack!.from.length).toBeGreaterThan(0);
+    for (const f of v.attack!.from) {
+      expect(c.provinces[f.id]!.owner).toBe(0);
+      expect(links(f.id, c)).toContain(v.id);
+      expect(f.units.some((u) => u.ready > 0)).toBe(true);
+    }
+  });
+
+  it('your own province has none', () => {
+    const c = campaign();
+    expect(provinceView(c, 0, c.powers[0]!.capital).attack).toBeNull();
+  });
+
+  it("the reason when the turn's attack is used", () => {
+    const c = campaign();
+    c.powers[0]!.attacked = true;
+    const v = provinceView(c, 0, target(c).id);
+    expect(v.attack?.why).toBe('You have already attacked this turn');
+  });
+
+  it("an ally's province has no attack section", () => {
+    const c = campaign();
+    const t = target(c);
+    c.allies = [t.owner];
+    expect(provinceView(c, 0, t.id).attack).toBeNull();
+  });
+
+  it("a peace partner's province has no attack section", () => {
+    const c = campaign();
+    const t = target(c);
+    c.treaties = [{ power: t.owner, payer: -1, since: c.round, breaker: -1 }];
+    expect(provinceView(c, 0, t.id).attack).toBeNull();
+  });
+
+  it('the reason when a battle is waiting', () => {
+    const c = campaign();
+    const t = target(c);
+    const from = links(t.id, c).find((j) => c.provinces[j]!.owner === 0)!;
+    c.pending = { from, to: t.id, attacker: 0, defender: t.owner, army: { light: 1 }, kind: 'conquest' };
+    expect(provinceView(c, 0, t.id).attack?.why).toBe('A battle is waiting to be fought');
+  });
+
+  it('units that moved this turn are not ready', () => {
+    const c = campaign();
+    const t = target(c);
+    for (const j of links(t.id, c)) {
+      const q = c.provinces[j]!;
+      if (q.owner === 0) q.fresh = { ...q.garrison };
+    }
+    expect(provinceView(c, 0, t.id).attack?.why).toBe('No units are ready next to it');
+  });
+
+  it('a province with no border of yours', () => {
+    const c = campaign();
+    const far = c.provinces.find((q) => q.owner !== 0 && !links(q.id, c).some((j) => c.provinces[j]!.owner === 0))!;
+    expect(provinceView(c, 0, far.id).attack).toEqual({ from: [], why: 'None of your provinces borders it' });
+  });
+});
