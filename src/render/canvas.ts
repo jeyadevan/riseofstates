@@ -19,7 +19,7 @@ import { tileToIso } from './iso';
 import { BordersLayer } from './layers/borders';
 import { EffectsLayer } from './layers/effects';
 import { drawAttritionMarks, drawCaptureRings, drawCharges, drawSupplyRadius, type ViewBounds } from './layers/overlays';
-import { drawDestinations, drawGroundPings, drawShoalMarks, drawTargetMarks, type OrderPing } from './layers/orders';
+import { drawDestinations, drawGroundPings, drawSeepMarks, drawShoalMarks, drawTargetMarks, type OrderPing } from './layers/orders';
 import { RoadsLayer } from './layers/roads';
 import { TerrainLayer } from './layers/terrain';
 import { WaterLayer } from './layers/water';
@@ -139,6 +139,7 @@ export class Renderer {
     this.effects.drawGround(ctx, now);
     drawSites(ctx, world, this.fog, view.localPlayer, view.hoverSite, cam.zoom);
     drawShoalMarks(ctx, world, view.selection, view.localPlayer, view.hoverShoal, bounds, cam.zoom, now);
+    drawSeepMarks(ctx, world, this.fog, view.ghost, bounds, cam.zoom, now);
     drawDestinations(ctx, world, view.selection, view.localPlayer, cam.zoom);
     this.things.draw(ctx, cam.isoView(), alpha, now, view.selection);
     this.effects.draw(ctx, now);
