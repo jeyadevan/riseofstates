@@ -191,11 +191,26 @@ describe('the attack section', () => {
     expect(v.attack?.why).toBe('You have already attacked this turn');
   });
 
-  it("an ally's province is not attacked", () => {
+  it("an ally's province has no attack section", () => {
     const c = campaign();
     const t = target(c);
     c.allies = [t.owner];
-    expect(provinceView(c, 0, t.id).attack?.why).toEqual(expect.any(String));
+    expect(provinceView(c, 0, t.id).attack).toBeNull();
+  });
+
+  it("a peace partner's province has no attack section", () => {
+    const c = campaign();
+    const t = target(c);
+    c.treaties = [{ power: t.owner, payer: -1, since: c.round, breaker: -1 }];
+    expect(provinceView(c, 0, t.id).attack).toBeNull();
+  });
+
+  it('the reason when a battle is waiting', () => {
+    const c = campaign();
+    const t = target(c);
+    const from = links(t.id, c).find((j) => c.provinces[j]!.owner === 0)!;
+    c.pending = { from, to: t.id, attacker: 0, defender: t.owner, army: { light: 1 }, kind: 'conquest' };
+    expect(provinceView(c, 0, t.id).attack?.why).toBe('A battle is waiting to be fought');
   });
 
   it('units that moved this turn are not ready', () => {

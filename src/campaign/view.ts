@@ -79,8 +79,9 @@ export interface ProvinceView {
   /** Another power's province: sending a spy, its price, and the `reason` it cannot be done now ('' when it can). */
   spy: { price: number; ok: boolean; reason: string } | null;
   /**
-   * Another power's province: your provinces next to it (by land or sea)
-   * with units ready, and `why` it cannot be attacked now (null when it can).
+   * A province of a power at war with you: your provinces next to it (by land
+   * or sea) with units ready, and `why` it cannot be attacked now (null when
+   * it can). Null on your own, an ally's or a peace partner's.
    */
   attack: { from: { id: number; name: string; units: UnitRow[] }[]; why: string | null } | null;
   /**
@@ -274,7 +275,8 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const convoy = c.convoy && c.convoy.province === id ? `${c.powers[c.convoy.ally]!.name}'s convoy arrives next turn.` : null;
     help = { allies, why, convoy };
   }
-  const attack = mine ? null : attackFrom(c, power, id);
+  // only a power at war with you: an ally's or a peace partner's province offers no attack
+  const attack = relation === 'war' ? attackFrom(c, power, id) : null;
   let spy: ProvinceView['spy'] = null;
   if (!mine) {
     const check = validateCampaignCommand(c, power, { kind: 'spy', to: id });
