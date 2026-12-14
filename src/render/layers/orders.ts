@@ -6,14 +6,18 @@
  *    (gold corners on a site selected citizens are working);
  *  - where selected units are bound, a small mark on the ground;
  *  - with fishing boats selected, every fishing ground ringed, the one under
- *    the pointer lit and the ones they fish marked.
+ *    the pointer lit and the ones they fish marked;
+ *  - while an Oil Well is being placed, every oil seep ringed, the ones it
+ *    would draw from lit.
  * Reads world and view state only.
  */
-import { UNIT_DEFS } from '../../sim/config';
+import { BUILDING_DEFS, UNIT_DEFS } from '../../sim/config';
+import { oilSeeps, seepFeeds } from '../../sim/map/seeps';
 import { UNIT_HEIGHT } from '../art/units';
 import { groundEllipse, ISO_HH, tileToIso } from '../iso';
 import type { EntityId } from '../../sim/types';
 import type { Building, Entity, Shoal, Unit, World } from '../../sim/world';
+import type { Fog } from '../fog';
 import type { ViewBounds } from './overlays';
 
 export type PingKind = 'move' | 'attack' | 'work' | 'fish';
@@ -152,6 +156,46 @@ export function drawShoalMarks(
       // a small ring at the heart: the ground these boats are working
       groundRing(ctx, s.x, s.y, 0.45);
       edged(ctx, rgba('fish', 0.95), w, 1);
+    }
+  }
+}
+
+/** The ring round an oil seep, beyond its own size (tiles). */
+const SEEP_MARGIN = 0.8;
+const OIL_RGB = '240,150,60';
+
+/**
+ * While an Oil Well is being placed (`ghost`): every oil seep the player has
+ * seen ringed (dashed), and those the well where it stands would draw from
+ * lit, so the seeps are easy to find. Drawn under the buildings and units.
+ */
+export function drawSeepMarks(
+  ctx: CanvasRenderingContext2D,
+  world: World,
+  fog: Fog,
+  ghost: { kind: string; tx: number; ty: number } | null,
+  view: ViewBounds,
+  zoom: number,
+  now: number,
+): void {
+  if (!ghost || ghost.kind !== 'oilWell') return;
+  const size = BUILDING_DEFS.oilWell.size;
+  const w = Math.max(1.5, 2.2 / zoom);
+  const pulse = 0.5 + 0.5 * Math.sin(now / 220);
+  for (const s of oilSeeps(world.map)) {
+    const reach = s.r + SEEP_MARGIN;
+    if (s.x < view.x0 - reach || s.x > view.x1 + reach || s.y < view.y0 - reach || s.y > view.y1 + reach) continue;
+    if (fog.enabled && !s.tiles.some((i) => fog.explored[i])) continue;
+    const lit = seepFeeds(world.map, s, ghost.tx, ghost.ty, size);
+    groundRing(ctx, s.x, s.y, reach * (lit ? 1.08 : 1));
+    if (lit) {
+      ctx.fillStyle = `rgba(${OIL_RGB},${0.16 + 0.1 * pulse})`;
+      ctx.fill();
+      edged(ctx, `rgba(${OIL_RGB},${0.75 + 0.25 * pulse})`, w * 1.5, 1);
+    } else {
+      ctx.setLineDash([8, 6]);
+      edged(ctx, `rgba(${OIL_RGB},0.8)`, w, 0.7);
+      ctx.setLineDash([]);
     }
   }
 }
