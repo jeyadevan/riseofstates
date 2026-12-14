@@ -8,6 +8,7 @@ import { loadHudLayout, saveHudLayout, type HudLayout } from './HudTab';
 import { Console } from './Console';
 import { EconomyPanel } from './EconomyPanel';
 import { ResearchPanel } from './ResearchPanel';
+import { placingHint } from './placingHint';
 import { ResourceBar } from './ResourceBar';
 import { Scoreboard } from './Scoreboard';
 import { clearResume, devLink, resumeStep, writeResume } from './resume';
@@ -155,9 +156,7 @@ function Hud({
         </div>
       )}
       {snap.placing && (
-        <div className="placing-hint">
-          Placing {snap.placing}. Click to place, Shift-click to place several, right-click or Esc to cancel.
-        </div>
+        <div className="placing-hint">{placingHint(snap.placing)}</div>
       )}
       {/* steps aside, left of the Library, while it is open */}
       <Scoreboard scores={snap.scores} aside={snap.researchOpen} />
