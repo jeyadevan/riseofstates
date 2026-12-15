@@ -477,5 +477,6 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     raidsOnPlayer: { round: 0, count: 0 },
     skips: 0,
     regions,
+    wonders: [],
   };
 }

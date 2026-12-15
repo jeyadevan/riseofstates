@@ -31,6 +31,12 @@ export const BUILT_DEFENCE = 0.15;
 export const PROVINCES_PER_REGION = 4;
 export const SCORE_PER_REGION = 10;
 export const REGION_BONUS: Record<RegionKind, number> = { market: 0.5, recruiting: 0.1, highland: 0.2, learned: 0.1 };
+/** Wonders: the price of each, by its age; the turns it takes; its score (the last one's is higher); and the bonuses (shares, and the room for soldiers). */
+export const WONDER_PRICE = [500, 700, 900, 1100, 1300, 1500, 1700, 1900] as const;
+export const WONDER_TURNS = 3;
+export const SCORE_PER_WONDER = 15;
+export const SCORE_ELEVATOR = 40;
+export const WONDER_BONUS = { soldiers: 0.1, room: 10, ages: 0.2, defence: 0.15, income: 0.2, works: 0.25 } as const;
 /** The militia guarding a free province: more where there is a rare good. */
 export const MILITIA: Army = { light: 3, ranged: 2 };
 export const MILITIA_RARE: Army = { light: 4, ranged: 3 };

@@ -200,11 +200,11 @@ describe('a convoy arriving', () => {
     const { c, p } = arriving('troops');
     for (const q of enemiesNext(c, p)) q.garrison = { light: 10 };
     const q = c.provinces[p]!;
-    q.garrison = { light: capOf(q) - 1 };
+    q.garrison = { light: capOf(c, q) - 1 };
     convoyArrives(c);
     const b = c.pending!;
     applyBattleResult(c, b, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: { light: 4 }, fortsLeft: 0, arrived: { wagons: 0, troops: b.rescue!.troops } });
-    expect(armySize(q.garrison)).toBe(capOf(q));
+    expect(armySize(q.garrison)).toBe(capOf(c, q));
   });
 
   it("the convoy arrives at the start of the player's next turn", () => {
@@ -223,7 +223,7 @@ describe('a convoy arriving', () => {
     const { c, p, ally } = arriving('troops');
     for (const q of enemiesNext(c, p)) q.garrison = {};
     const q = c.provinces[p]!;
-    q.garrison = { light: capOf(q) };
+    q.garrison = { light: capOf(c, q) };
     convoyArrives(c);
     expect(q.garrison.general).toBeUndefined();
     expect(c.log.at(-1)!.text).toBe(`${c.powers[ally]!.name}'s general and soldiers reached ${q.name}, but ${q.name} had no room for them.`);
@@ -233,11 +233,11 @@ describe('a convoy arriving', () => {
     const { c, p } = arriving('troops');
     for (const q of enemiesNext(c, p)) q.garrison = { light: 10 };
     const q = c.provinces[p]!;
-    q.garrison = { light: capOf(q) - 1 };
+    q.garrison = { light: capOf(c, q) - 1 };
     convoyArrives(c);
     const b = c.pending!;
     applyBattleResult(c, b, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: { light: 3 }, fortsLeft: 0, arrived: { wagons: 0, troops: b.rescue!.troops } });
     expect(q.garrison.general).toBe(1);
-    expect(armySize(q.garrison)).toBe(capOf(q));
+    expect(armySize(q.garrison)).toBe(capOf(c, q));
   });
 });

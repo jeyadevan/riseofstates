@@ -18,6 +18,7 @@ import { buildingCenter, type World, type WorldSetup } from '../sim/world';
 import { MAX_FORTS, RESCUE_SHARE } from './config';
 import { inHeld } from './regions';
 import { RECRUITABLE, type Army, type BattleResult, type Campaign, type CampaignUnit, type PendingBattle } from './types';
+import { hasWonder, STAR_FORTRESS } from './wonders';
 
 /** A campaign army without its generals. */
 function soldiersOf(army: Army): BattleArmy {
@@ -50,8 +51,8 @@ export function battleSetup(c: Campaign, b: PendingBattle): WorldSetup {
     attackSide.supplied = true;
   }
   const defenceSide = sideOf(def.age, to.garrison);
-  // a highland region held whole stands a level higher on the field
-  const built = to.built + (inHeld(c, to.owner, to.id, 'highland') ? 1 : 0);
+  // a highland region held whole, and the Star Fortress, each stand a level higher on the field
+  const built = to.built + (inHeld(c, to.owner, to.id, 'highland') ? 1 : 0) + (hasWonder(c, to.owner, STAR_FORTRESS) ? 1 : 0);
   return {
     seed: to.seed,
     players: [

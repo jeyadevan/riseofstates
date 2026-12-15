@@ -1,6 +1,7 @@
 /** Counting and moving units in campaign armies. Armies never keep zero or negative counts. */
-import { CAPITAL_CAP, GARRISON_CAP } from './config';
-import { CAMPAIGN_UNITS, type Army, type Province } from './types';
+import { CAPITAL_CAP, GARRISON_CAP, WONDER_BONUS } from './config';
+import { CAMPAIGN_UNITS, type Army, type Campaign, type Province } from './types';
+import { AMPHITHEATRE, hasWonder } from './wonders';
 
 export function armySize(a: Army): number {
   let n = 0;
@@ -8,9 +9,9 @@ export function armySize(a: Army): number {
   return n;
 }
 
-/** Most units the province may hold. */
-export function capOf(p: Province): number {
-  return p.level === 3 ? CAPITAL_CAP : GARRISON_CAP;
+/** Most units the province may hold. One that held more when its owner lost the Grand Amphitheatre keeps them, but takes in no others. */
+export function capOf(c: Campaign, p: Province): number {
+  return (p.level === 3 ? CAPITAL_CAP : GARRISON_CAP) + (hasWonder(c, p.owner, AMPHITHEATRE) ? WONDER_BONUS.room : 0);
 }
 
 /** Adds `b` into `a`. */

@@ -37,7 +37,7 @@ export function troopOffer(c: Campaign, ally: number, to: number): { source: num
   for (const k of RECRUITABLE) if (UNIT_DEFS[k].minAge <= age && (source.garrison[k] ?? 0) > 0) fit[k] = source.garrison[k];
   const soldiers = trimArmy(fit, CONVOY_TROOPS);
   const sent = armySize(soldiers);
-  if (sent === 0 || armySize(source.garrison) - sent < capOf(source) * ALLY_KEEP) return null;
+  if (sent === 0 || armySize(source.garrison) - sent < capOf(c, source) * ALLY_KEEP) return null;
   return { source: source.id, soldiers };
 }
 
@@ -63,7 +63,7 @@ export function cancelConvoy(c: Campaign): void {
   if (src && src.owner === v.ally) {
     const soldiers: Army = { ...v.troops };
     delete soldiers.general;
-    addArmy(src.garrison, trimArmy(soldiers, capOf(src) - armySize(src.garrison)));
+    addArmy(src.garrison, trimArmy(soldiers, capOf(c, src) - armySize(src.garrison)));
     clampFresh(src);
   }
   const ally = c.powers[v.ally]!;

@@ -25,6 +25,7 @@ describe('campaign view', () => {
       skipBonus: 0,
       allies: [],
       regions: [],
+      wonders: [],
     });
   });
 
@@ -46,7 +47,7 @@ describe('campaign view', () => {
     expect(v.recruit.map((r) => r.kind)).toEqual(allowed);
     for (const r of v.recruit) {
       expect(r.cost).toBe(unitCost(c, 0, r.kind));
-      expect(r.most).toBe(Math.min(Math.floor(200 / r.cost), capOf(cap) - armySize(cap.garrison)));
+      expect(r.most).toBe(Math.min(Math.floor(200 / r.cost), capOf(c, cap) - armySize(cap.garrison)));
       expect(r.why).toBeNull();
     }
     expect(v.fortify).toEqual({ cost: fortCost(c, 0, cap.id), why: null });

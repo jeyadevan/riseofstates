@@ -1,7 +1,8 @@
 /**
  * An AI power's turn, by simple readable rules (difficulty changes the
  * amounts, not the rules): save for the next age and research it,
- * fortify the capital and the most threatened border, recruit where the
+ * fortify the capital and the most threatened border, raise a wonder when
+ * rich, recruit where the
  * danger is, march idle troops to the borders, then attack where the odds
  * are best, if they are good enough.
  *
@@ -9,7 +10,7 @@
  * player's rules; a refused command is counted (tests expect none).
  */
 import { CAPTURE_MIN_UNITS, UNIT_DEFS } from '../sim/config';
-import type { AiDifficulty } from '../sim/types';
+import type { Age, AiDifficulty } from '../sim/types';
 import { armySize, capOf } from './army';
 import { armyStrength, defenceStrength, odds, unitStrength } from './battle';
 import {
@@ -35,11 +36,13 @@ import {
   MIN_PEACE_TURNS,
   SPY_MISSION_PRICE,
   TRIBUTE_RATIO,
+  WONDER_PRICE,
 } from './config';
 import { allied, atPeace, humanPower, isFree, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
 import { ageCost, applyCampaignCommand, buildCost, fortCost, income, incomeFrom, mayRaidPlayer, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { regionOf } from './regions';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
+import { wonderAt } from './wonders';
 
 let refusals = 0;
 
@@ -126,6 +129,19 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
     issue(c, power, { kind: 'fortify', province: worst.id });
   }
 
+  // the cheapest wonder nobody has claimed, in the province least in danger
+  if (c.setup.wonders) {
+    const age = WONDER_PRICE.findIndex((_, k) => k <= me.age && !c.wonders.some((w) => w.age === k)) as Age;
+    const at = mine()
+      .filter((q) => q.level !== 3 && !wonderAt(c, q.id))
+      .sort((a, b) => threat(c, a) - threat(c, b) || a.id - b.id)[0];
+    const cmd: CampaignCommand | null = age >= 0 && at ? { kind: 'wonder', province: at.id, age } : null;
+    if (cmd && WONDER_PRICE[age]! <= budget && validateCampaignCommand(c, power, cmd).ok) {
+      spend(WONDER_PRICE[age]!);
+      issue(c, power, cmd);
+    }
+  }
+
   // the cheapest level to build, where it pays most: one province a turn, out of a share of the budget
   if (c.setup.growth) {
     const pays = (q: Province) => incomeFrom(c, power, [{ ...q, built: 0 }]);
@@ -146,7 +162,7 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
   for (const p of targets)
     for (const k of mix) {
       const cost = unitCost(c, power, k);
-      const n = Math.min(AI_BATCH, capOf(p) - armySize(p.garrison), Math.floor(budget / cost));
+      const n = Math.min(AI_BATCH, capOf(c, p) - armySize(p.garrison), Math.floor(budget / cost));
       if (n < 1) continue;
       spend(cost * n);
       issue(c, power, { kind: 'recruit', province: p.id, unit: k, count: n });
@@ -160,9 +176,9 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
     if (next === undefined) continue;
     const to = c.provinces[next]!;
     // an inland capital keeps half its room filled and sends the rest on
-    const spare = p.id === me.capital ? armySize(p.garrison) - Math.floor(capOf(p) / 2) : Infinity;
+    const spare = p.id === me.capital ? armySize(p.garrison) - Math.floor(capOf(c, p) / 2) : Infinity;
     if (spare <= 0) continue;
-    const army = trimTo(trimTo(movable(p), spare), capOf(to) - armySize(to.garrison));
+    const army = trimTo(trimTo(movable(p), spare), capOf(c, to) - armySize(to.garrison));
     if (armySize(army) > 0) issue(c, power, { kind: 'move', from: p.id, to: to.id, army });
   }
 

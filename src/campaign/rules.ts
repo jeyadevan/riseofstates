@@ -41,12 +41,16 @@ import {
   TRIBUTE_SHARE,
   UNIT_PRICE,
   UNIT_PRICE_PER_AGE,
+  WONDER_BONUS,
+  WONDER_PRICE,
+  WONDER_TURNS,
 } from './config';
 import { allianceAnswer, allied, atPeace, checkFinalWar, humanPower, isFree, neighbourPowers, treatyWith } from './diplomacy';
 import { peaceAnswer, wouldEndWar } from './peace';
 import { decideByScore } from './score';
 import { bonusShare, inHeld, reportRegions } from './regions';
 import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Help, type PeaceTerm, type Province } from './types';
+import { advanceWonder, CATHEDRAL, EXCHANGE, hasWonder, PALACE, RING, risingWonder, wonderAt, wonderName } from './wonders';
 
 export { armySize, capOf } from './army';
 
@@ -55,6 +59,8 @@ export type CampaignCommand =
   | { kind: 'fortify'; province: number }
   /** Raises a province a level: more income, defence and score. */
   | { kind: 'build'; province: number }
+  /** Starts the wonder of `age` in a province, which claims it. */
+  | { kind: 'wonder'; province: number; age: Age }
   | { kind: 'research' }
   | { kind: 'move'; from: number; to: number; army: Army }
   | { kind: 'attack'; from: number; to: number; army: Army }
@@ -96,7 +102,7 @@ export function incomeFrom(c: Campaign, power: number, provinces: readonly Pick<
   for (const q of provinces) sum += (q.level === 3 ? INCOME[3] : q.good && p.age >= RARE_GOODS[q.good].age ? INCOME[2] : INCOME[1]) * (1 + BUILT_INCOME * q.built) * (inHeld(c, power, q.id, 'market') ? 1 + REGION_BONUS.market : 1);
   const nation = p.nation === 'traders' ? TRADERS_INCOME : 1;
   const difficulty = p.ai ? DIFFICULTY_INCOME[p.ai] : 1;
-  return Math.round(sum * (1 + INCOME_PER_AGE * p.age) * nation * difficulty);
+  return Math.round(sum * (1 + INCOME_PER_AGE * p.age) * nation * difficulty * (hasWonder(c, power, EXCHANGE) ? 1 + WONDER_BONUS.income : 1));
 }
 
 /** What the player is paid for ending this turn now: a share of income, more the more turns in a row without an attack (0 once the attack is used). */
@@ -106,9 +112,14 @@ export function skipBonus(c: Campaign): number {
   return Math.round(income(c, me) * SKIP_BONUS[Math.min(c.skips, SKIP_BONUS.length - 1)]!);
 }
 
-/** What the province's next level costs; null at the highest. */
+/** Forts and levels are cheaper for the power with the Exhibition Palace. */
+const works = (c: Campaign, power: number) => (hasWonder(c, power, PALACE) ? 1 - WONDER_BONUS.works : 1);
+
+/** What the province's next level costs its owner; null at the highest. */
 export function buildCost(c: Campaign, province: number): number | null {
-  return BUILD_PRICE[c.provinces[province]?.built ?? 0] ?? null;
+  const q = c.provinces[province];
+  const price = BUILD_PRICE[q?.built ?? 0];
+  return price === undefined ? null : Math.round(price * works(c, q?.owner ?? -1));
 }
 
 /** The tribute `payer` pays each turn while a peace holds: a share of its income now. */
@@ -119,24 +130,25 @@ export function tributeFor(c: Campaign, payer: number): number {
 export function unitCost(c: Campaign, power: number, unit: CampaignUnit): number {
   const p = c.powers[power];
   if (!p) return 0;
-  return Math.round(UNIT_PRICE[unit] * (1 + UNIT_PRICE_PER_AGE * p.age) * (p.nation === 'legion' ? LEGION_UNIT : 1) * (1 - bonusShare(c, power, 'recruiting')));
+  return Math.round(UNIT_PRICE[unit] * (1 + UNIT_PRICE_PER_AGE * p.age) * (p.nation === 'legion' ? LEGION_UNIT : 1) * (1 - bonusShare(c, power, 'recruiting')) * (hasWonder(c, power, RING) ? 1 - WONDER_BONUS.soldiers : 1));
 }
 
 export function fortCost(c: Campaign, power: number, province: number): number {
   const q = c.provinces[province];
   if (!q) return 0;
-  return Math.round(FORT_PRICE * (q.forts + 1) * (c.powers[power]?.nation === 'builders' ? BUILDERS_FORT : 1));
+  return Math.round(FORT_PRICE * (q.forts + 1) * (c.powers[power]?.nation === 'builders' ? BUILDERS_FORT : 1) * works(c, power));
 }
 
 /**
  * What the power's next age costs, or null in the last age. The player's is
  * cheaper for each age it is behind the most advanced power still in the
- * game (easy and normal), and any power's for each learned region it holds.
+ * game (easy and normal), and any power's for each learned region it
+ * holds and for the Great Cathedral.
  */
 export function ageCost(c: Campaign, power: number): number | null {
   const p = c.powers[power];
   if (!p || p.age >= LAST_AGE) return null;
-  const base = (AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age) * (1 - bonusShare(c, power, 'learned'));
+  const base = (AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age) * (1 - bonusShare(c, power, 'learned')) * (hasWonder(c, power, CATHEDRAL) ? 1 - WONDER_BONUS.ages : 1);
   if (p.ai !== null) return Math.round(base);
   const leader = Math.max(...c.powers.filter((q) => q.alive).map((q) => q.age));
   const off = Math.min(CATCH_UP_CAP, CATCH_UP_DISCOUNT[c.setup.difficulty] * Math.max(0, leader - p.age));
@@ -154,6 +166,8 @@ export function startTurn(c: Campaign, power: number): void {
     c.treaties = c.treaties.filter((u) => u !== t);
     c.log.push({ round: c.round, power: t.power, kind: 'peace', province: c.powers[t.power]!.capital, text: `The peace between you and ${c.powers[t.power]!.name} is over.` });
   }
+  // a wonder finished now pays at once
+  advanceWonder(c, power);
   p.treasury += income(c, power);
   // tribute comes out of the income just banked, so it can always be paid
   for (const t of c.treaties) {
@@ -208,7 +222,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (!Number.isInteger(cmd.count) || cmd.count < 1) return no('Choose how many to recruit');
       const def = UNIT_DEFS[cmd.unit];
       if (me.age < def.minAge) return no(`${def.names[def.minAge]}s need the ${AGE_NAMES[def.minAge]} Age`);
-      if (armySize(q.garrison) + cmd.count > capOf(q)) return no(`${q.name} can hold no more than ${capOf(q)} units`);
+      if (armySize(q.garrison) + cmd.count > capOf(c, q)) return no(`${q.name} can hold no more than ${capOf(c, q)} units`);
       if (unitCost(c, power, cmd.unit) * cmd.count > me.treasury) return no('Not enough Treasury');
       return OK;
     }
@@ -228,6 +242,21 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (buildCost(c, q.id)! > me.treasury) return no('Not enough Treasury');
       return OK;
     }
+    case 'wonder': {
+      const q = c.provinces[cmd.province];
+      const price = WONDER_PRICE[cmd.age];
+      if (!c.setup.wonders) return no('There are no wonders in this campaign');
+      if (price === undefined) return no('No such wonder');
+      if (!q || q.owner !== power) return no('Not your province');
+      if (q.level === 3) return no('A wonder cannot stand in a capital');
+      if (c.wonders.some((w) => w.age === cmd.age)) return no(`The ${wonderName(cmd.age)} has been claimed`);
+      if (me.age < cmd.age) return no(`The ${wonderName(cmd.age)} needs the ${AGE_NAMES[cmd.age]} Age`);
+      const rising = risingWonder(c, power);
+      if (rising) return no(`You are still building the ${wonderName(rising.age)} in ${c.provinces[rising.province]!.name}`);
+      if (wonderAt(c, q.id)) return no(`${q.name} already has a wonder`);
+      if (price > me.treasury) return no('Not enough Treasury');
+      return OK;
+    }
     case 'research': {
       const cost = ageCost(c, power);
       if (cost === null) return no('Already in the last age');
@@ -242,7 +271,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (!leaving.ok) return leaving;
       if (!isNeighbour(from, to.id)) return no('Not a neighbouring province');
       if (to.owner !== power) return no('You can only move into your own provinces');
-      if (armySize(to.garrison) + armySize(cmd.army) > capOf(to)) return no(`${to.name} can hold no more than ${capOf(to)} units`);
+      if (armySize(to.garrison) + armySize(cmd.army) > capOf(c, to)) return no(`${to.name} can hold no more than ${capOf(c, to)} units`);
       return OK;
     }
     case 'attack': {
@@ -380,6 +409,13 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       me.treasury -= buildCost(c, q.id)!;
       q.built++;
       q.builtRound = c.round;
+      break;
+    }
+    case 'wonder': {
+      const q = c.provinces[cmd.province]!;
+      me.treasury -= WONDER_PRICE[cmd.age]!;
+      c.wonders.push({ age: cmd.age, province: q.id, left: WONDER_TURNS });
+      c.log.push({ round: c.round, power, kind: 'wonder', province: q.id, text: `${me.ai === null ? 'You' : me.name} began the ${wonderName(cmd.age)} in ${q.name}.` });
       break;
     }
     case 'research': {
