@@ -20,6 +20,7 @@ import {
   MAX_FORTS,
   MAX_STORES,
   OVERPOWER,
+  REGION_BONUS,
   SHARPNESS,
   SIEGE_PER_FORT,
   SPY_KEEP_LOST,
@@ -28,6 +29,7 @@ import {
   STORES_BONUS,
   WINNER_LOSS,
 } from './config';
+import { inHeld } from './regions';
 import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle, type Province } from './types';
 
 /** One unit's fighting worth: hit points against damage dealt, at the age's tier. */
@@ -54,11 +56,12 @@ export function fortsAgainst(forts: number, attack?: Army): number {
   return Math.max(0, forts - Math.floor((attack?.siege ?? 0) / SIEGE_PER_FORT));
 }
 
-/** A province's defence against `attack` (or any attack without siege): its garrison under its owner, with forts, the level it is built up to and the capital's walls. */
+/** A province's defence against `attack` (or any attack without siege): its garrison under its owner, with forts, the level it is built up to, a highland region held whole and the capital's walls. */
 export function defenceStrength(c: Campaign, province: number, attack?: Army): number {
   const q = c.provinces[province];
   if (!q) return 0;
-  return armyStrength(c, q.owner, q.garrison) * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (1 + BUILT_DEFENCE * q.built) * (q.level === 3 ? CAPITAL_BONUS : 1);
+  const ground = inHeld(c, q.owner, q.id, 'highland') ? 1 + REGION_BONUS.highland : 1;
+  return armyStrength(c, q.owner, q.garrison) * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (1 + BUILT_DEFENCE * q.built) * ground * (q.level === 3 ? CAPITAL_BONUS : 1);
 }
 
 /** A rescue's defending side: the escort and the convoy's troops. */

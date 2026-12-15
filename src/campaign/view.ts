@@ -10,7 +10,8 @@ import { onDuty } from './convoy';
 import { allied, atPeace, isFree, treatyWith } from './diplomacy';
 import { scoreOf, standings, type Standing } from './score';
 import { ageCost, armySize, buildCost, capOf, fortCost, income, incomeFrom, skipBonus, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
-import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type PeaceTerm } from './types';
+import { bonusText, holderOf, regionOf } from './regions';
+import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type PeaceTerm, type Region } from './types';
 
 export interface TopBar {
   turn: number;
@@ -25,6 +26,17 @@ export interface TopBar {
   /** What ending the turn without an attack pays (0: nothing). */
   skipBonus: number;
   allies: { id: number; name: string }[];
+  /** The world's regions (empty without them). */
+  regions: RegionView[];
+}
+
+/** A region: its bonus, how many `of` its provinces you hold, and the power holding them all. */
+export interface RegionView {
+  name: string;
+  bonus: string;
+  held: number;
+  of: number;
+  holder: { id: number; name: string; you: boolean } | null;
 }
 
 /** `ready`: how many may move or attack this turn; `duty`: how many guard a convoy on the road. */
@@ -77,6 +89,8 @@ export interface ProvinceView {
     earns: number | null;
     next: { cost: number; income: number; defence: number; score: number; why: string | null } | null;
   } | null;
+  /** The region it is in; null without regions. */
+  region: RegionView | null;
   relation: 'yours' | 'ally' | 'peace' | 'war';
   /** Supply wagons stored here. */
   stores: number;
@@ -135,6 +149,18 @@ export function topBar(c: Campaign, power: number): TopBar {
     attackUsed: p.attacked,
     skipBonus: p.ai === null ? skipBonus(c) : 0,
     allies: c.allies.map((id) => ({ id, name: c.powers[id]!.name })),
+    regions: c.regions.map((r) => regionView(c, power, r)),
+  };
+}
+
+function regionView(c: Campaign, power: number, r: Region): RegionView {
+  const id = holderOf(c, r);
+  return {
+    name: r.name,
+    bonus: bonusText(r.kind),
+    held: r.provinces.filter((p) => c.provinces[p]!.owner === power).length,
+    of: r.provinces.length,
+    holder: id < 0 ? null : { id, name: c.powers[id]!.name, you: id === power },
   };
 }
 
@@ -260,6 +286,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     }
     growth = { level: q.built + 1, most: MAX_BUILT + 1, earns: mine ? earns : null, next };
   }
+  const region = regionOf(c, id);
   const relation = mine ? 'yours' : allied(c, power, owner.id) ? 'ally' : atPeace(c, power, owner.id) ? 'peace' : 'war';
   let diplomacy: ProvinceView['diplomacy'] = null;
   if (!mine && owner.alive && owner.ai !== null) {
@@ -334,6 +361,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     recruit,
     fortify,
     growth,
+    region: region && regionView(c, power, region),
     relation,
     stores: q.stores,
     diplomacy,

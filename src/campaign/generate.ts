@@ -16,6 +16,7 @@ import { createRng, nextFloat, nextInt, nextU32, pick, type Rng } from '../sim/r
 import { RARE_GOODS_LIST, type NationKind, type RareGood } from '../sim/types';
 import { MILITIA, MILITIA_RARE, PROVINCES_PER_POWER, START_TREASURY, WORLD_H, WORLD_W, startGarrison } from './config';
 import { powerName, provinceName } from './names';
+import { makeRegions } from './regions';
 import type { Campaign, CampaignSetup, Power, Province } from './types';
 
 const NATIONS: readonly NationKind[] = ['traders', 'builders', 'legion'];
@@ -451,6 +452,9 @@ export function newCampaign(setup: CampaignSetup): Campaign {
       offerFrom: 0,
     });
 
+  // drawn last, so a world is the same with and without regions
+  const regions = setup.regions ? makeRegions(rng, provinces, capitals) : [];
+
   return {
     version: 1,
     setup: { ...setup },
@@ -472,5 +476,6 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     peaceOffers: [],
     raidsOnPlayer: { round: 0, count: 0 },
     skips: 0,
+    regions,
   };
 }

@@ -4,7 +4,7 @@
  */
 import { UNIT_DEFS } from '../sim/config';
 import type { Age, AiDifficulty } from '../sim/types';
-import { CAMPAIGN_UNITS, type Army, type CampaignUnit } from './types';
+import { CAMPAIGN_UNITS, type Army, type CampaignUnit, type RegionKind } from './types';
 
 // ── The world ───────────────────────────────────────────────────────────────
 
@@ -27,6 +27,10 @@ export const BUILD_PRICE = [120, 240, 360] as const;
 export const MAX_BUILT = BUILD_PRICE.length;
 export const BUILT_INCOME = 0.5;
 export const BUILT_DEFENCE = 0.15;
+/** Regions: about how many provinces make one, the score for holding all of one, and each kind's bonus (a share). */
+export const PROVINCES_PER_REGION = 4;
+export const SCORE_PER_REGION = 10;
+export const REGION_BONUS: Record<RegionKind, number> = { market: 0.5, recruiting: 0.1, highland: 0.2, learned: 0.1 };
 /** The militia guarding a free province: more where there is a rare good. */
 export const MILITIA: Army = { light: 3, ranged: 2 };
 export const MILITIA_RARE: Army = { light: 4, ranged: 3 };
@@ -111,6 +115,8 @@ export const AI_AGE_SAVING = 0.45;
 export const AI_CAPITAL_WANT = 1.5;
 /** How much an AI power wants a free province (another power's ordinary one is about 1.2). */
 export const AI_FREE_WANT = 1.4;
+/** How much more an AI power wants a province the more of its region it holds (this share at all of it); never the player's. */
+export const AI_REGION_WANT = 0.2;
 /** How much more an AI power wants a province one step from the enemy's capital than one far from it (falls off with each step). */
 export const AI_PUSH = 0.5;
 /** Share of the movable units an attack leaves behind (more from a capital). */

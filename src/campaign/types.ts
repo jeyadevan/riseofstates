@@ -50,6 +50,19 @@ export interface Province {
   seen: Report | null;
 }
 
+/** What a region gives the power that holds all of it: its provinces earn more, cheaper soldiers, its provinces defend better, or a cheaper next age. */
+export type RegionKind = 'market' | 'recruiting' | 'highland' | 'learned';
+
+/** A named group of neighbouring provinces (see regions.ts). */
+export interface Region {
+  name: string;
+  kind: RegionKind;
+  /** Ascending. */
+  provinces: number[];
+  /** The holder the player was last told of in a turn report (-1 for none). */
+  told: number;
+}
+
 /** What the player last saw in another power's province, and the round it was seen. */
 export interface Report {
   round: number;
@@ -108,6 +121,8 @@ export interface CampaignSetup {
   realm?: number;
   /** Provinces can be built up, and the player is paid for turns without an attack (absent: neither). */
   growth?: true;
+  /** Provinces are grouped into regions with a bonus for holding all of one (absent: no regions). */
+  regions?: true;
   /** The last turn: when it ends the highest score wins (absent: no limit). */
   turns?: number;
   /** Tests: the player's power is played by the AI too. */
@@ -175,7 +190,7 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region';
   province: number;
   text: string;
 }
@@ -213,4 +228,6 @@ export interface Campaign {
   raidsOnPlayer: { round: number; count: number };
   /** The player's turns in a row ended without an attack. */
   skips: number;
+  /** The world's regions; empty without them. */
+  regions: Region[];
 }

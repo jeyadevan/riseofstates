@@ -6,6 +6,7 @@
  * borders and labels are drawn over it at screen scale.
  */
 import { armySize } from '../campaign/army';
+import { regionOf } from '../campaign/regions';
 import type { Campaign } from '../campaign/types';
 import type { Mark } from '../campaign/view';
 import type { MapView } from '../ui/campaignMapView';
@@ -202,6 +203,17 @@ export function drawCampaignMap(
     ctx.setLineDash([5, 4]);
     stroke(ctx, v, edges, (e) => allied.has(e.a) !== allied.has(e.b));
     ctx.setLineDash([]);
+  }
+
+  // the selected province's region
+  const region = marks.selected >= 0 ? regionOf(c, marks.selected) : null;
+  if (region) {
+    const inside = new Set(region.provinces);
+    for (const [style, width] of [[INK, 6], [BRASS, 3]] as const) {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      stroke(ctx, v, edges, (e) => inside.has(e.a) !== inside.has(e.b));
+    }
   }
 
   // where the selected army can go, then the selection itself

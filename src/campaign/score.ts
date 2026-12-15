@@ -1,8 +1,9 @@
 /**
  * The score, for a campaign with a turn limit: provinces by what they are
- * and how far they are built up, and the ages reached. When the last turn ends the highest score wins.
+ * and how far they are built up, whole regions, and the ages reached. When the last turn ends the highest score wins.
  */
-import { SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PROVINCE } from './config';
+import { SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PER_REGION, SCORE_PROVINCE } from './config';
+import { holderOf } from './regions';
 import type { Campaign } from './types';
 
 export interface Standing {
@@ -16,6 +17,7 @@ export interface Standing {
 export function scoreOf(c: Campaign, power: number): number {
   let s = SCORE_PER_AGE * (c.powers[power]?.age ?? 0);
   for (const q of c.provinces) if (q.owner === power) s += SCORE_PROVINCE[q.level] + SCORE_PER_BUILT * q.built;
+  for (const r of c.regions) if (holderOf(c, r) === power) s += SCORE_PER_REGION;
   return s;
 }
 

@@ -24,6 +24,7 @@ describe('campaign view', () => {
       attackUsed: false,
       skipBonus: 0,
       allies: [],
+      regions: [],
     });
   });
 
