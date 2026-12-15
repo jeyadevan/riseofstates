@@ -20,6 +20,7 @@ import {
   AI_CAPITAL_WANT,
   AI_FREE_WANT,
   AI_PUSH,
+  AI_REGION_WANT,
   AI_KEEP,
   AI_KEEP_CAPITAL,
   AI_RESERVE,
@@ -37,6 +38,7 @@ import {
 } from './config';
 import { allied, atPeace, humanPower, isFree, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
 import { ageCost, applyCampaignCommand, buildCost, fortCost, income, incomeFrom, mayRaidPlayer, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
+import { regionOf } from './regions';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
 
 let refusals = 0;
@@ -186,13 +188,13 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
         const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
         if (o < AI_ATTACK_ODDS[level] - (rich ? AI_RICH_DARING : 0) - stalled) continue;
         if (isFree(c, q.owner)) {
-          const score = o * AI_FREE_WANT;
+          const score = o * AI_FREE_WANT * regionPull(c, power, q.id);
           if (!pick || score > pick.score) pick = { from: p.id, to: q.id, army, score };
           continue;
         }
         const held = c.provinces.filter((r) => r.owner === q.owner).length;
         const weak = 0.5 + mine().length / (mine().length + held); // the weaker the target power, the more it is wanted
-        const score = o * (q.level === 3 ? AI_CAPITAL_WANT : 1) * (1 + AI_PUSH / (1 + hopsTo(c, q.id, c.powers[q.owner]!.capital))) * weak;
+        const score = o * (q.level === 3 ? AI_CAPITAL_WANT : 1) * (1 + AI_PUSH / (1 + hopsTo(c, q.id, c.powers[q.owner]!.capital))) * weak * regionPull(c, power, q.id);
         if (!pick || score > pick.score) pick = { from: p.id, to: q.id, army, score };
       }
     }
@@ -203,6 +205,12 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
 
   // 6. done, unless the attack waits for the player
   if (!c.pending && c.outcome === 'playing' && c.turn === power) issue(c, power, { kind: 'endTurn' });
+}
+
+/** How much more a power wants a province for its region: the more of the region it already holds (1 without regions, and for the player's provinces, so rivals do not gang up on the player for them). */
+export function regionPull(c: Campaign, power: number, province: number): number {
+  const r = c.provinces[province]!.owner === humanPower(c) ? null : regionOf(c, province);
+  return r ? 1 + (AI_REGION_WANT * r.provinces.filter((p) => c.provinces[p]!.owner === power).length) / r.provinces.length : 1;
 }
 
 /** An AI power's peace moves towards the player, issued only when the rules allow them. */

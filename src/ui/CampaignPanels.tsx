@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { rescueSide } from '../campaign/battle';
-import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PROVINCE } from '../campaign/config';
+import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PER_REGION, SCORE_PROVINCE } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
 import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
 import { armySize } from '../campaign/army';
 import { humanPower, treatyWith } from '../campaign/diplomacy';
 import { validateCampaignCommand } from '../campaign/rules';
 import type { Standing } from '../campaign/score';
-import type { ProvinceView, TopBar } from '../campaign/view';
+import type { ProvinceView, RegionView, TopBar } from '../campaign/view';
 import { powerColor } from '../render/colors';
 import { AGE_NAMES, SPY_MISSION_SIGHT, SPY_MISSION_SPIES, SPY_RAID_SPIES, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
@@ -60,6 +60,14 @@ function Standings({ rows }: { rows: Standing[] }) {
   );
 }
 
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "Amber Vale: you hold 3 of 4.", or who holds it all. */
+function regionLine(r: RegionView): string {
+  if (!r.holder) return `${r.name}: you hold ${r.held} of ${r.of}.`;
+  return `${r.name}: ${r.holder.you ? 'you hold' : `${r.holder.name} holds`} all ${r.of}.`;
+}
+
 export function CampaignTopBar({
   bar,
   inert = false,
@@ -76,58 +84,79 @@ export function CampaignTopBar({
 }) {
   return (
     <header className="campaign-bar" inert={inert}>
-      <div className="campaign-turn">{bar.limit ? `Turn ${bar.turn} of ${bar.limit.turns}` : `Turn ${bar.turn}`}</div>
-      {bar.limit && (
-        <details className="campaign-score">
-          <summary>{`Score ${bar.limit.score}, ${ordinal(bar.limit.place)} of ${bar.limit.standings.length}`}</summary>
-          <div className="campaign-score-card">
-            <Standings rows={bar.limit.standings} />
-            <p className="province-hint">
-              The highest score after turn {bar.limit.turns} wins. A province scores {SCORE_PROVINCE[1]}, one with a rare good {SCORE_PROVINCE[2]}, a capital {SCORE_PROVINCE[3]}, and each age
-              you reach {SCORE_PER_AGE}. Each level a province is built up adds {SCORE_PER_BUILT}.
-            </p>
-          </div>
-        </details>
-      )}
-      <div className="campaign-treasury" title="Treasury, and what your provinces pay at the start of each turn">
-        <span className="campaign-treasury-sum">{bar.treasury}</span> Treasury <span className="campaign-income">+{bar.income}</span>
+      <div className="campaign-bar-info">
+        <div className="campaign-turn">{bar.limit ? `Turn ${bar.turn} of ${bar.limit.turns}` : `Turn ${bar.turn}`}</div>
+        {bar.limit && (
+          <details className="campaign-score">
+            <summary>{`Score ${bar.limit.score}, ${ordinal(bar.limit.place)} of ${bar.limit.standings.length}`}</summary>
+            <div className="campaign-score-card">
+              <Standings rows={bar.limit.standings} />
+              <p className="province-hint">
+                The highest score after turn {bar.limit.turns} wins. A province scores {SCORE_PROVINCE[1]}, one with a rare good {SCORE_PROVINCE[2]}, a capital {SCORE_PROVINCE[3]}, and each age
+                you reach {SCORE_PER_AGE}. Each level a province is built up adds {SCORE_PER_BUILT}
+                {bar.regions.length > 0 && `, and holding a whole region ${SCORE_PER_REGION}`}.
+              </p>
+            </div>
+          </details>
+        )}
+        {bar.regions.length > 0 && (
+          <details className="campaign-score">
+            <summary>{`Regions ${bar.regions.filter((r) => r.holder?.you).length} of ${bar.regions.length}`}</summary>
+            <div className="campaign-score-card">
+              <ul className="regions">
+                {bar.regions.map((r) => (
+                  <li key={r.name} className={r.holder?.you ? 'you' : undefined}>
+                    <span className="region-name">{r.name}</span>
+                    <span className="region-held">{r.holder && !r.holder.you ? `${r.holder.name} holds it` : `${r.held} of ${r.of}`}</span>
+                    <span className="region-bonus">{sentence(r.bonus)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="province-hint">Hold every province of a region for its bonus. Select a province to see its region on the map.</p>
+            </div>
+          </details>
+        )}
+        <div className="campaign-treasury" title="Treasury, and what your provinces pay at the start of each turn">
+          <span className="campaign-treasury-sum">{bar.treasury}</span> Treasury <span className="campaign-income">+{bar.income}</span>
+        </div>
+        <div className="campaign-age">{bar.ageName} Age</div>
+        {bar.nextAge ? (
+          <button className="cmd" onClick={onResearch} disabled={!bar.nextAge.ok} title={bar.nextAge.ok ? undefined : 'Not enough Treasury'}>
+            Research the {bar.nextAge.name} Age ({bar.nextAge.cost})
+          </button>
+        ) : (
+          <span className="campaign-note">The last age</span>
+        )}
+        {bar.nextAge && !bar.nextAge.ok && bar.nextAge.rounds !== null && (
+          <span className="campaign-note">
+            Next age in {bar.nextAge.rounds} {bar.nextAge.rounds === 1 ? 'round' : 'rounds'}
+          </span>
+        )}
+        <span className="campaign-attack">{bar.attackUsed ? "This turn's attack is used" : 'One attack this turn'}</span>
+        {bar.skipBonus > 0 && (
+          <span className="campaign-note" title="Paid if you end the turn without attacking. It grows for up to three turns in a row.">
+            {`No attack: +${bar.skipBonus}`}
+          </span>
+        )}
+        {bar.allies.length > 0 && (
+          <span className="campaign-allies">
+            Allies:
+            {bar.allies.map((a) => (
+              <span key={a.id} className="campaign-ally">
+                <span className="power-dot" style={{ background: powerColor(a.id).fill }} /> {a.name}
+              </span>
+            ))}
+          </span>
+        )}
       </div>
-      <div className="campaign-age">{bar.ageName} Age</div>
-      {bar.nextAge ? (
-        <button className="cmd" onClick={onResearch} disabled={!bar.nextAge.ok} title={bar.nextAge.ok ? undefined : 'Not enough Treasury'}>
-          Research the {bar.nextAge.name} Age ({bar.nextAge.cost})
+      <div className="campaign-bar-actions">
+        <button className="primary" onClick={onEndTurn}>
+          End Turn
         </button>
-      ) : (
-        <span className="campaign-note">The last age</span>
-      )}
-      {bar.nextAge && !bar.nextAge.ok && bar.nextAge.rounds !== null && (
-        <span className="campaign-note">
-          Next age in {bar.nextAge.rounds} {bar.nextAge.rounds === 1 ? 'round' : 'rounds'}
-        </span>
-      )}
-      <span className="campaign-attack">{bar.attackUsed ? "This turn's attack is used" : 'One attack this turn'}</span>
-      {bar.skipBonus > 0 && (
-        <span className="campaign-note" title="Paid if you end the turn without attacking. It grows for up to three turns in a row.">
-          {`No attack: +${bar.skipBonus}`}
-        </span>
-      )}
-      {bar.allies.length > 0 && (
-        <span className="campaign-allies">
-          Allies:
-          {bar.allies.map((a) => (
-            <span key={a.id} className="campaign-ally">
-              <span className="power-dot" style={{ background: powerColor(a.id).fill }} /> {a.name}
-            </span>
-          ))}
-        </span>
-      )}
-      <span className="campaign-bar-gap" />
-      <button className="primary" onClick={onEndTurn}>
-        End Turn
-      </button>
-      <button className="cmd" onClick={onMenu}>
-        Menu
-      </button>
+        <button className="cmd" onClick={onMenu}>
+          Menu
+        </button>
+      </div>
     </header>
   );
 }
@@ -277,6 +306,12 @@ export function ProvincePanel({
       </p>
       {view.ownerId < 0 && <p className="province-line">No power rules it. A local militia guards it, and never attacks.</p>}
       {view.growth && <p className="province-line">{`Level ${view.growth.level} of ${view.growth.most}${view.growth.earns === null ? '' : `, earns ${view.growth.earns} a turn`}`}</p>}
+      {view.region && (
+        <p className="province-line">
+          <span className="region-line">{regionLine(view.region)}</span> {sentence(view.region.bonus)}
+          {view.region.holder?.you ? '.' : ' for whoever holds it all.'}
+        </p>
+      )}
       {view.good && <p className="province-line">Rare good: {view.good}</p>}
       <p className="province-line">{view.forts === null ? 'Forts unknown' : view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}{view.mine && ', at most 3'}</p>
       {view.stores > 0 && <p className="province-line">Stores: {plural(view.stores, 'supply wagon')}, for the next attack from here</p>}

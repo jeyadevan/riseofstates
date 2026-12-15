@@ -102,9 +102,9 @@ describe('campaign balance', () => {
   }, 120000);
 });
 
-/** As the start screen sets it up: free land, province levels, the bonus for not attacking and a turn limit. */
+/** As the start screen sets it up: free land, province levels, regions, the bonus for not attacking and a turn limit. */
 describe('campaign balance with free land', () => {
-  const play = (d: AiDifficulty, policy: Policy) => SEEDS.map((s) => simulate(d, policy, s, campaignSetupFrom('traders', 5, d, 0, s)));
+  const play = (d: AiDifficulty, policy: Policy, seeds = SEEDS) => seeds.map((s) => simulate(d, policy, s, campaignSetupFrom('traders', 5, d, 0, s)));
   const lostAt = (line: string) => Number(/^lost at round (\d+)/.exec(line)?.[1] ?? Infinity);
 
   it('easy: a player who plays like the AI wins at least 4 of 6; one who does nothing wins none', () => {
@@ -112,12 +112,13 @@ describe('campaign balance with free land', () => {
     expect(play('easy', 'passive').filter((l) => l.startsWith('won'))).toEqual([]);
   }, 120000);
 
-  it('normal: a player who plays like the AI wins some, not all, and never falls before round 25', () => {
-    const out = play('normal', 'ai-like');
+  // over 336 campaigns: about half won, 3 in 100 lost before round 25
+  it('normal: a player who plays like the AI wins about half of 48, and seldom falls before round 25', () => {
+    const out = play('normal', 'ai-like', [...Array(48).keys()].map((i) => i + 1));
     const won = out.filter((l) => l.startsWith('won')).length;
-    expect(won).toBeGreaterThanOrEqual(2);
-    expect(won).toBeLessThan(6);
-    for (const l of out) expect(lostAt(l), l).toBeGreaterThanOrEqual(25);
+    expect(won).toBeGreaterThanOrEqual(17);
+    expect(won).toBeLessThanOrEqual(33);
+    expect(out.filter((l) => lostAt(l) < 25).length).toBeLessThanOrEqual(4);
   }, 120000);
 
   it('easy and normal: a player who builds up every turn but never attacks wins none', () => {

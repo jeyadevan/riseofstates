@@ -12,12 +12,13 @@
  * provinces. Version 6 adds the AI powers' spy counters. Version 8 adds the
  * count of AI attacks on the player this round. Version 9 may hold free land
  * and a turn limit. Version 10 adds how far provinces are built up and the
- * player's turns without an attack. Older saves load, with none of those.
+ * player's turns without an attack. Version 11 adds regions. Older saves load,
+ * with none of those.
  */
 import type { Campaign } from './types';
 
 const FORMAT = 'rise-of-states-campaign';
-const VERSION = 10;
+const VERSION = 11;
 
 interface CampaignFile {
   format: typeof FORMAT;
@@ -42,7 +43,7 @@ export function loadCampaignFile(text: string): { campaign: Campaign; battle: st
   if (file === null || typeof file !== 'object' || file.format !== FORMAT || typeof file.version !== 'number' || !file.campaign || typeof file.campaign !== 'object')
     throw new Error('Not a campaign save');
   if (file.version > VERSION) throw new Error('This campaign was saved by a newer version');
-  if (file.version < 10) upgradeCampaign(file.campaign);
+  if (file.version < 11) upgradeCampaign(file.campaign);
   const battle = file.battle ?? null;
   // a battle belongs to the attack the campaign has waiting
   if (battle !== null && (typeof battle !== 'string' || !file.campaign.pending)) throw new Error('This campaign save is damaged');
@@ -53,7 +54,7 @@ export function loadCampaign(text: string): Campaign {
   return loadCampaignFile(text).campaign;
 }
 
-/** Gives a campaign saved before version 10 the fields versions 3 to 10 added, at their starting values. */
+/** Gives a campaign saved before version 11 the fields versions 3 to 11 added, at their starting values. */
 function upgradeCampaign(c: Campaign): void {
   for (const p of c.provinces ?? []) {
     p.stores ??= 0;
@@ -77,4 +78,5 @@ function upgradeCampaign(c: Campaign): void {
   c.peaceOffers ??= [];
   c.raidsOnPlayer ??= { round: 0, count: 0 };
   c.skips ??= 0;
+  c.regions ??= [];
 }

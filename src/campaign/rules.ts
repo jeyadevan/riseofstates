@@ -33,6 +33,7 @@ import {
   MAX_FORTS,
   PEACE_REFUSAL_TURNS,
   REFUSAL_TURNS,
+  REGION_BONUS,
   LOOK_PRICE,
   SKIP_BONUS,
   SPY_MISSION_PRICE,
@@ -44,6 +45,7 @@ import {
 import { allianceAnswer, allied, atPeace, checkFinalWar, humanPower, isFree, neighbourPowers, treatyWith } from './diplomacy';
 import { peaceAnswer, wouldEndWar } from './peace';
 import { decideByScore } from './score';
+import { bonusShare, inHeld, reportRegions } from './regions';
 import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Help, type PeaceTerm, type Province } from './types';
 
 export { armySize, capOf } from './army';
@@ -87,11 +89,11 @@ export function income(c: Campaign, power: number): number {
 }
 
 /** What these provinces pay `power` each turn. */
-export function incomeFrom(c: Campaign, power: number, provinces: readonly Pick<Province, 'level' | 'good' | 'built'>[]): number {
+export function incomeFrom(c: Campaign, power: number, provinces: readonly Pick<Province, 'id' | 'level' | 'good' | 'built'>[]): number {
   const p = c.powers[power];
   if (!p) return 0;
   let sum = 0;
-  for (const q of provinces) sum += (q.level === 3 ? INCOME[3] : q.good && p.age >= RARE_GOODS[q.good].age ? INCOME[2] : INCOME[1]) * (1 + BUILT_INCOME * q.built);
+  for (const q of provinces) sum += (q.level === 3 ? INCOME[3] : q.good && p.age >= RARE_GOODS[q.good].age ? INCOME[2] : INCOME[1]) * (1 + BUILT_INCOME * q.built) * (inHeld(c, power, q.id, 'market') ? 1 + REGION_BONUS.market : 1);
   const nation = p.nation === 'traders' ? TRADERS_INCOME : 1;
   const difficulty = p.ai ? DIFFICULTY_INCOME[p.ai] : 1;
   return Math.round(sum * (1 + INCOME_PER_AGE * p.age) * nation * difficulty);
@@ -117,7 +119,7 @@ export function tributeFor(c: Campaign, payer: number): number {
 export function unitCost(c: Campaign, power: number, unit: CampaignUnit): number {
   const p = c.powers[power];
   if (!p) return 0;
-  return Math.round(UNIT_PRICE[unit] * (1 + UNIT_PRICE_PER_AGE * p.age) * (p.nation === 'legion' ? LEGION_UNIT : 1));
+  return Math.round(UNIT_PRICE[unit] * (1 + UNIT_PRICE_PER_AGE * p.age) * (p.nation === 'legion' ? LEGION_UNIT : 1) * (1 - bonusShare(c, power, 'recruiting')));
 }
 
 export function fortCost(c: Campaign, power: number, province: number): number {
@@ -129,13 +131,13 @@ export function fortCost(c: Campaign, power: number, province: number): number {
 /**
  * What the power's next age costs, or null in the last age. The player's is
  * cheaper for each age it is behind the most advanced power still in the
- * game (easy and normal).
+ * game (easy and normal), and any power's for each learned region it holds.
  */
 export function ageCost(c: Campaign, power: number): number | null {
   const p = c.powers[power];
   if (!p || p.age >= LAST_AGE) return null;
-  const base = AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age;
-  if (p.ai !== null) return base;
+  const base = (AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age) * (1 - bonusShare(c, power, 'learned'));
+  if (p.ai !== null) return Math.round(base);
   const leader = Math.max(...c.powers.filter((q) => q.alive).map((q) => q.age));
   const off = Math.min(CATCH_UP_CAP, CATCH_UP_DISCOUNT[c.setup.difficulty] * Math.max(0, leader - p.age));
   return Math.round(base * (1 - off));
@@ -165,6 +167,7 @@ export function startTurn(c: Campaign, power: number): void {
   }
   p.attacked = false;
   for (const q of c.provinces) if (q.owner === power) q.fresh = {};
+  if (power === me) reportRegions(c, me);
 }
 
 const isNeighbour = (a: Province, b: number) => a.land.includes(b) || a.sea.includes(b);

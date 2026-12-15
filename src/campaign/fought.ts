@@ -16,6 +16,7 @@ import { BATTLE_LIMIT, type BattleArmy, type BattleSide } from '../sim/battle';
 import { borderRadius } from '../sim/territory/borders';
 import { buildingCenter, type World, type WorldSetup } from '../sim/world';
 import { MAX_FORTS, RESCUE_SHARE } from './config';
+import { inHeld } from './regions';
 import { RECRUITABLE, type Army, type BattleResult, type Campaign, type CampaignUnit, type PendingBattle } from './types';
 
 /** A campaign army without its generals. */
@@ -49,6 +50,8 @@ export function battleSetup(c: Campaign, b: PendingBattle): WorldSetup {
     attackSide.supplied = true;
   }
   const defenceSide = sideOf(def.age, to.garrison);
+  // a highland region held whole stands a level higher on the field
+  const built = to.built + (inHeld(c, to.owner, to.id, 'highland') ? 1 : 0);
   return {
     seed: to.seed,
     players: [
@@ -63,7 +66,7 @@ export function battleSetup(c: Campaign, b: PendingBattle): WorldSetup {
       ground: to.coastal ? 'coastal' : 'inland',
       level: to.level,
       forts: to.forts,
-      ...(to.built > 0 ? { built: to.built } : {}),
+      ...(built > 0 ? { built } : {}),
       good: to.good,
       sides: attacker === 0 ? [attackSide, defenceSide] : [defenceSide, attackSide],
     },
