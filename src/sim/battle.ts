@@ -46,6 +46,8 @@ export interface BattleSetup {
   level: 1 | 2 | 3;
   /** 0..3 fort buildings for the defender. */
   forts: number;
+  /** How far the province is built up (0 or absent: not at all): more farms, workers and stockpiles for the defender. */
+  built?: number;
   good: RareGood | null;
   /** Indexed by player id. In a rescue the escort is the defender's side and the ambush the attacker's army. */
   sides: [BattleSide, BattleSide];
@@ -134,6 +136,9 @@ const ECONOMY: Record<1 | 2 | 3, { farms: number; citizens: number; extra: Build
   2: { farms: 3, citizens: 6, extra: [] },
   3: { farms: 4, citizens: 8, extra: ['library'] },
 };
+/** What each level a province is built up adds: a farm, these workers and this share of the stockpiles. */
+const BUILT_CITIZENS = 2;
+const BUILT_STOCK = 0.15;
 const CAMP_CITIZENS = 3;
 /** How far from its city the defender's buildings may go (tiles). */
 const BUILD_REACH = 16;
@@ -248,6 +253,7 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
     const bare = b.goal === 'rescue' || (b.goal === 'spy' && i === att);
     const stock = bare ? { food: 0, timber: 0, metal: 0, knowledge: 0, oil: 0 } : battleStock(side.age);
     if (side.supplied) for (const r of Object.keys(stock) as ResourceKind[]) stock[r] = Math.floor(stock[r] * 1.5);
+    if (i === def && b.built) for (const r of Object.keys(stock) as ResourceKind[]) stock[r] = Math.floor(stock[r] * (1 + BUILT_STOCK * b.built));
     p.stored = stock;
   });
   if (b.goal === 'rescue') return createRescue(world, gen, b);
@@ -281,7 +287,9 @@ export function createBattle(world: World, gen: GeneratedMap, b: BattleSetup): v
   }
 
   // the defender's economy, each building on the nearest spot the rules accept
-  const eco = ECONOMY[b.level];
+  const base = ECONOMY[b.level];
+  const built = b.built ?? 0;
+  const eco = { ...base, farms: base.farms + built, citizens: base.citizens + BUILT_CITIZENS * built };
   const kinds: BuildingKind[] = [...Array.from({ length: eco.farms }, () => 'farm' as const), 'woodcutter', 'mine', ...eco.extra];
   const work: Building[] = [];
   for (const kind of kinds) {

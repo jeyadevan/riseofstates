@@ -12,7 +12,9 @@ import {
   AGE_PRICE_BASE,
   AGE_PRICE_PER_AGE,
   AI_SPY_TURNS,
+  BUILD_PRICE,
   BUILDERS_FORT,
+  BUILT_INCOME,
   CATCH_UP_CAP,
   CATCH_UP_DISCOUNT,
   CONVOY_WAGONS,
@@ -27,10 +29,12 @@ import {
   INCOME_PER_AGE,
   LEGION_UNIT,
   MAX_ALLIES,
+  MAX_BUILT,
   MAX_FORTS,
   PEACE_REFUSAL_TURNS,
   REFUSAL_TURNS,
   LOOK_PRICE,
+  SKIP_BONUS,
   SPY_MISSION_PRICE,
   TRADERS_INCOME,
   TRIBUTE_SHARE,
@@ -47,6 +51,8 @@ export { armySize, capOf } from './army';
 export type CampaignCommand =
   | { kind: 'recruit'; province: number; unit: CampaignUnit; count: number }
   | { kind: 'fortify'; province: number }
+  /** Raises a province a level: more income, defence and score. */
+  | { kind: 'build'; province: number }
   | { kind: 'research' }
   | { kind: 'move'; from: number; to: number; army: Army }
   | { kind: 'attack'; from: number; to: number; army: Army }
@@ -77,16 +83,30 @@ const turns = (n: number, more = '') => `${n} ${more}${n === 1 ? 'turn' : 'turns
 
 /** Treasury a power banks at the start of its turn. */
 export function income(c: Campaign, power: number): number {
+  return incomeFrom(c, power, c.provinces.filter((q) => q.owner === power));
+}
+
+/** What these provinces pay `power` each turn. */
+export function incomeFrom(c: Campaign, power: number, provinces: readonly Pick<Province, 'level' | 'good' | 'built'>[]): number {
   const p = c.powers[power];
   if (!p) return 0;
   let sum = 0;
-  for (const q of c.provinces) {
-    if (q.owner !== power) continue;
-    sum += q.level === 3 ? INCOME[3] : q.good && p.age >= RARE_GOODS[q.good].age ? INCOME[2] : INCOME[1];
-  }
+  for (const q of provinces) sum += (q.level === 3 ? INCOME[3] : q.good && p.age >= RARE_GOODS[q.good].age ? INCOME[2] : INCOME[1]) * (1 + BUILT_INCOME * q.built);
   const nation = p.nation === 'traders' ? TRADERS_INCOME : 1;
   const difficulty = p.ai ? DIFFICULTY_INCOME[p.ai] : 1;
   return Math.round(sum * (1 + INCOME_PER_AGE * p.age) * nation * difficulty);
+}
+
+/** What the player is paid for ending this turn now: a share of income, more the more turns in a row without an attack (0 once the attack is used). */
+export function skipBonus(c: Campaign): number {
+  const me = humanPower(c);
+  if (!c.setup.growth || me < 0 || c.powers[me]!.attacked) return 0;
+  return Math.round(income(c, me) * SKIP_BONUS[Math.min(c.skips, SKIP_BONUS.length - 1)]!);
+}
+
+/** What the province's next level costs; null at the highest. */
+export function buildCost(c: Campaign, province: number): number | null {
+  return BUILD_PRICE[c.provinces[province]?.built ?? 0] ?? null;
 }
 
 /** The tribute `payer` pays each turn while a peace holds: a share of its income now. */
@@ -194,6 +214,15 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (!q || q.owner !== power) return no('Not your province');
       if (q.forts >= MAX_FORTS) return no(`${q.name} has all the forts it can hold`);
       if (fortCost(c, power, q.id) > me.treasury) return no('Not enough Treasury');
+      return OK;
+    }
+    case 'build': {
+      const q = c.provinces[cmd.province];
+      if (!c.setup.growth) return no('Provinces cannot be built up in this campaign');
+      if (!q || q.owner !== power) return no('Not your province');
+      if (q.built >= MAX_BUILT) return no(`${q.name} is at the highest level`);
+      if (q.builtRound === c.round) return no(`${q.name} has already been built up this turn`);
+      if (buildCost(c, q.id)! > me.treasury) return no('Not enough Treasury');
       return OK;
     }
     case 'research': {
@@ -343,6 +372,13 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       q.forts++;
       break;
     }
+    case 'build': {
+      const q = c.provinces[cmd.province]!;
+      me.treasury -= buildCost(c, q.id)!;
+      q.built++;
+      q.builtRound = c.round;
+      break;
+    }
     case 'research': {
       me.treasury -= ageCost(c, power)!;
       me.age = (me.age + 1) as Age;
@@ -482,6 +518,14 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
         c.peaceOffers = [];
       }
       if (power === 0) c.log = [];
+      if (me.ai === null) {
+        const bonus = skipBonus(c);
+        c.skips = me.attacked ? 0 : c.skips + 1;
+        if (bonus > 0) {
+          me.treasury += bonus;
+          c.log.push({ round: c.round, power, kind: 'bonus', province: me.capital, text: `You held back your attack and saved ${bonus} for the Treasury.` });
+        }
+      }
       endTurn(c);
       break;
   }

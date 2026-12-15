@@ -401,6 +401,9 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 .province-help .choice-name { font-size: 15px; }
 .province-help > .cmd { margin-top: 8px; }
 .province-fortify { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ink-line); }
+/* the Fortify button sits under Build up, without a second rule between them */
+.province-fortify + .province-fortify { margin-top: 8px; padding-top: 0; border-top: 0; }
+.province-gain { font-size: 12px; color: var(--parchment-dim); }
 .province-spy { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ink-line); }
 .province-spy .province-hint { flex-basis: 100%; margin: 0; }
 .campaign-card { width: min(560px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow-y: auto; }

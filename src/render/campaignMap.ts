@@ -37,6 +37,8 @@ interface Layers {
   edges: Edge[];
 }
 
+const LEVELS = ['I', 'II', 'III', 'IV'];
+
 let cache: { c: Campaign; layers: Layers } | null = null;
 
 function rgb(hex: string): [number, number, number] {
@@ -271,9 +273,11 @@ export function drawCampaignMap(
       const ny = y + bh / 2 + (forts > 0 ? 20 : 12);
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(16,21,29,0.8)';
-      ctx.strokeText(p.name, x, ny);
+      // a province built up shows its level after its name
+      const name = p.built > 0 ? `${p.name} ${LEVELS[p.built]}` : p.name;
+      ctx.strokeText(name, x, ny);
       ctx.fillStyle = PARCHMENT;
-      ctx.fillText(p.name, x, ny);
+      ctx.fillText(name, x, ny);
     }
   }
   ctx.restore();

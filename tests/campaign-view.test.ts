@@ -22,6 +22,7 @@ describe('campaign view', () => {
       ageName: 'Ancient',
       nextAge: { name: 'Classical', cost, ok: c.powers[0]!.treasury >= cost, rounds: Math.ceil(Math.max(0, cost - c.powers[0]!.treasury) / income(c, 0)) },
       attackUsed: false,
+      skipBonus: 0,
       allies: [],
     });
   });

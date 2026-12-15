@@ -192,13 +192,13 @@ describe('alert in saves', () => {
   it('a new campaign has no province on alert, alertUntil just before the report', () => {
     for (const q of campaign().provinces) {
       expect(q.alertUntil).toBe(0);
-      expect(Object.keys(q).at(-2)).toBe('alertUntil');
+      expect(Object.keys(q).slice(-4, -2)).toEqual(['alertUntil', 'seen']);
     }
   });
 
   it('a v3 campaign save loads with no province on alert', () => {
     const file = JSON.parse(saveCampaign(campaign())) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(9);
+    expect(file.version).toBe(10);
     for (const q of file.campaign.provinces) delete (q as Partial<Province>).alertUntil;
     file.version = 3;
     const c = loadCampaign(JSON.stringify(file));

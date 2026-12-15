@@ -47,7 +47,7 @@ describe('AI powers send spies', () => {
       expect(Object.keys(w).indexOf('spyFrom')).toBe(Object.keys(w).indexOf('helpFrom') + 1);
     }
     const file = JSON.parse(saveCampaign(campaign())) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(9);
+    expect(file.version).toBe(10);
     for (const w of file.campaign.powers) delete (w as Partial<Power>).spyFrom;
     file.version = 5;
     expect(loadCampaign(JSON.stringify(file)).powers.every((w) => w.spyFrom === 0)).toBe(true);
