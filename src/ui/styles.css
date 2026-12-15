@@ -362,6 +362,17 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 .campaign-age { color: var(--brass); }
 .campaign-attack, .campaign-note { font-family: var(--sans); font-size: 12.5px; color: var(--parchment-dim); }
 .campaign-bar-gap { flex: 1; }
+.campaign-score { position: relative; }
+.campaign-score summary { cursor: pointer; color: var(--parchment); font-variant-numeric: tabular-nums; }
+.campaign-score summary:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+.campaign-score-card { position: absolute; z-index: 5; left: 0; top: calc(100% + 10px); width: min(340px, calc(100vw - 40px)); padding: 10px 14px 12px; white-space: normal; background: var(--ink); border: 1px solid var(--ink-line); border-radius: 3px; font-family: var(--sans); }
+.standings { margin: 0; padding: 0; list-style: none; text-align: left; font-size: 13.5px; }
+.standings li { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; color: var(--parchment-dim); }
+.standings .you { color: var(--parchment); font-weight: 600; }
+.standings-name { flex: 1; }
+.standings-land, .standings-score { font-variant-numeric: tabular-nums; font-weight: 400; }
+.standings-score { min-width: 3ch; text-align: right; color: var(--parchment); }
+.gameover-card .standings { margin: 0 0 18px; }
 .campaign-bar .primary { padding: 6px 18px; }
 .campaign-notice { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 60ch; padding: 7px 14px; background: rgba(16,21,29,0.92); border: 1px solid var(--ink-line); border-left: 3px solid var(--brass); border-radius: 3px; pointer-events: none; }
 .campaign-help { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--parchment-dim); pointer-events: none; }

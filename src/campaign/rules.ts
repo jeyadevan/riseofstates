@@ -18,6 +18,7 @@ import {
   CONVOY_WAGONS,
   DIFFICULTY_INCOME,
   DISTRUST_TURNS,
+  GRACE_FREE_LAND,
   GRACE_ROUNDS,
   HUMAN_ATTACKS_PER_ROUND,
   FORT_PRICE,
@@ -36,8 +37,9 @@ import {
   UNIT_PRICE,
   UNIT_PRICE_PER_AGE,
 } from './config';
-import { allianceAnswer, allied, atPeace, checkFinalWar, humanPower, neighbourPowers, treatyWith } from './diplomacy';
+import { allianceAnswer, allied, atPeace, checkFinalWar, humanPower, isFree, neighbourPowers, treatyWith } from './diplomacy';
 import { peaceAnswer, wouldEndWar } from './peace';
+import { decideByScore } from './score';
 import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Help, type PeaceTerm, type Province } from './types';
 
 export { armySize, capOf } from './army';
@@ -296,7 +298,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       const to = c.provinces[cmd.to];
       // an AI power sends spies only into the player's provinces
       if (me.ai !== null && (!to || to.owner !== humanPower(c))) return no('Only you send spies');
-      if (!to || to.owner === power) return no("You can only send a spy into another power's province");
+      if (!to || to.owner === power || isFree(c, to.owner)) return no("You can only send a spy into another power's province");
       if (me.ai !== null && c.round < me.spyFrom) return no(`Its spies are not ready for ${turns(me.spyFrom - c.round, 'more ')}`);
       if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
       if (spyFrom(c, power, to.id) < 0) return no('Not a neighbouring province');
@@ -310,7 +312,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
     case 'look': {
       const to = c.provinces[cmd.to];
       if (me.ai !== null) return no('Only you send spies');
-      if (!to || to.owner === power) return no("You can only spy on another power's province");
+      if (!to || to.owner === power || isFree(c, to.owner)) return no("You can only spy on another power's province");
       if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
       if (spyFrom(c, power, to.id) < 0) return no('Not a neighbouring province');
       if (c.round < to.alertUntil) return no(`${to.name} is on alert for ${turns(to.alertUntil - c.round, 'more ')}`);
@@ -494,7 +496,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
 export function mayRaidPlayer(c: Campaign): boolean {
   if (humanPower(c) < 0) return true;
   const d = c.setup.difficulty;
-  if (c.round < GRACE_ROUNDS[d]) return false;
+  if (c.round < Math.max(GRACE_ROUNDS[d], c.setup.realm === undefined ? 0 : GRACE_FREE_LAND)) return false;
   const r = c.raidsOnPlayer;
   return r.round !== c.round || r.count < HUMAN_ATTACKS_PER_ROUND[d];
 }
@@ -507,13 +509,17 @@ function countRaid(c: Campaign, power: number, to: number): void {
   c.raidsOnPlayer.count++;
 }
 
-/** Hands the turn to the next living power, starting a new round after the last. */
+/** Hands the turn to the next living power, starting a new round after the last (or ending the campaign after its last turn). */
 function endTurn(c: Campaign): void {
   const n = c.powers.length;
   let next = c.turn;
   for (let step = 0; step < n; step++) {
     next = (next + 1) % n;
-    if (next === 0) c.round++;
+    if (next === 0) {
+      // the last turn is over: the score decides
+      if (c.setup.turns !== undefined && c.round >= c.setup.turns) return decideByScore(c);
+      c.round++;
+    }
     if (c.powers[next]?.alive) break;
   }
   c.turn = next;

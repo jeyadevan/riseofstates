@@ -55,7 +55,7 @@ function layersOf(c: Campaign): Layers {
   const img = g.createImageData(w, h);
   const sea = rgb(SEA);
   const tones = c.powers.map((p) => {
-    const f = rgb(powerColor(p.id).fill);
+    const f = rgb(powerColor(p.free ? -1 : p.id).fill);
     return f.map((v, i) => Math.round(v * LAND_TONE + (EARTH[i] as number) * (1 - LAND_TONE)));
   });
   for (let i = 0; i < w * h; i++) {

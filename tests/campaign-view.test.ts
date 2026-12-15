@@ -16,6 +16,7 @@ describe('campaign view', () => {
     const cost = ageCost(c, 0)!;
     expect(bar).toEqual({
       turn: 1,
+      limit: null,
       treasury: c.powers[0]!.treasury,
       income: income(c, 0),
       ageName: 'Ancient',

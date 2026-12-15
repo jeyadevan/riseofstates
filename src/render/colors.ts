@@ -21,7 +21,12 @@ const CAMPAIGN_EXTRA: readonly PlayerPalette[] = [
   { fill: '#d9782f', dark: '#6e3a12', light: '#f3c094', tint: 'rgba(217,120,47,0.20)', line: '#ffb87a' },
 ];
 
+/** Free land and its militia: no power's colour. */
+const FREE_LAND: PlayerPalette = { fill: '#a89f8a', dark: '#4e493d', light: '#ddd6c6', tint: 'rgba(168,159,138,0.20)', line: '#e6dfcf' };
+
+/** A campaign power's colour; -1 for free land. */
 export function powerColor(power: number): PlayerPalette {
+  if (power < 0) return FREE_LAND;
   return PLAYER_COLORS[power] ?? CAMPAIGN_EXTRA[power - PLAYER_COLORS.length] ?? palette(-1);
 }
 

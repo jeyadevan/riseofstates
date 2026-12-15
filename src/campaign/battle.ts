@@ -263,7 +263,8 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
   const att = c.powers[b.attacker]!;
   const def = c.powers[b.defender]!;
   if (r.winner === 'attacker') {
-    if (r.retreat === 'defender') withdraw(c, b.defender, to.id, r.defenderSurvivors);
+    // a beaten militia goes home
+    if (r.retreat === 'defender' && !def.free) withdraw(c, b.defender, to.id, r.defenderSurvivors);
     to.owner = b.attacker;
     to.seen = null;
     to.stores = 0;
@@ -279,7 +280,7 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
     }
     to.forts = r.fortsLeft;
     if (how === 'surrender') log(c, b.attacker, 'surrender', to.id, `${to.name} surrendered to ${att.name}`);
-    else log(c, b.attacker, 'captured', to.id, `${att.name} took ${to.name} from ${def.name}`);
+    else log(c, b.attacker, 'captured', to.id, def.free ? `${att.name} took ${to.name}.` : `${att.name} took ${to.name} from ${def.name}`);
     if (def.capital === to.id) eliminate(c, b.defender, b.attacker);
   } else {
     if (from.owner === b.attacker) {
@@ -290,7 +291,7 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
     to.garrison = trimArmy(r.defenderSurvivors, capOf(to));
     clampFresh(to);
     to.forts = r.fortsLeft;
-    log(c, b.defender, 'held', to.id, `${def.name} held ${to.name} against ${att.name}`);
+    log(c, b.defender, 'held', to.id, def.free ? `The militia held ${to.name} against ${att.name}.` : `${def.name} held ${to.name} against ${att.name}`);
   }
 }
 
