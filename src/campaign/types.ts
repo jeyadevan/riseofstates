@@ -26,6 +26,9 @@ export interface Province {
   level: 1 | 2 | 3;
   good: RareGood | null;
   forts: number;
+  /** How many times it has been built up, 0 to MAX_BUILT (the level the player reads is one more), and the round it last was. */
+  built: number;
+  builtRound: number;
   garrison: Army;
   /** Part of the garrison recruited or moved in this turn: it cannot move or attack until its owner's next turn. */
   fresh: Army;
@@ -103,6 +106,8 @@ export interface CampaignSetup {
   startAge: 0 | 2 | 5;
   /** Provinces each power starts with; the rest is free land (absent: the powers share out the whole world). */
   realm?: number;
+  /** Provinces can be built up, and the player is paid for turns without an attack (absent: neither). */
+  growth?: true;
   /** The last turn: when it ends the highest score wins (absent: no limit). */
   turns?: number;
   /** Tests: the player's power is played by the AI too. */
@@ -170,7 +175,7 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus';
   province: number;
   text: string;
 }
@@ -206,4 +211,6 @@ export interface Campaign {
   peaceOffers: number[];
   /** AI attacks and spy missions on the player in `round` (the cap on easy and normal). */
   raidsOnPlayer: { round: number; count: number };
+  /** The player's turns in a row ended without an attack. */
+  skips: number;
 }

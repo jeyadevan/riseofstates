@@ -11,6 +11,7 @@ import { tierScale } from '../sim/units/kinds';
 import { addArmy, armySize, capOf, clampFresh, subtractArmy, trimArmy } from './army';
 import {
   ALERT_TURNS,
+  BUILT_DEFENCE,
   CAPITAL_BONUS,
   FORT_BONUS,
   GENERAL_BONUS,
@@ -27,7 +28,7 @@ import {
   STORES_BONUS,
   WINNER_LOSS,
 } from './config';
-import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle } from './types';
+import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle, type Province } from './types';
 
 /** One unit's fighting worth: hit points against damage dealt, at the age's tier. */
 export function unitStrength(unit: CampaignUnit, age: Age): number {
@@ -53,11 +54,11 @@ export function fortsAgainst(forts: number, attack?: Army): number {
   return Math.max(0, forts - Math.floor((attack?.siege ?? 0) / SIEGE_PER_FORT));
 }
 
-/** A province's defence against `attack` (or any attack without siege): its garrison under its owner, with forts and the capital's walls. */
+/** A province's defence against `attack` (or any attack without siege): its garrison under its owner, with forts, the level it is built up to and the capital's walls. */
 export function defenceStrength(c: Campaign, province: number, attack?: Army): number {
   const q = c.provinces[province];
   if (!q) return 0;
-  return armyStrength(c, q.owner, q.garrison) * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (q.level === 3 ? CAPITAL_BONUS : 1);
+  return armyStrength(c, q.owner, q.garrison) * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (1 + BUILT_DEFENCE * q.built) * (q.level === 3 ? CAPITAL_BONUS : 1);
 }
 
 /** A rescue's defending side: the escort and the convoy's troops. */
@@ -256,6 +257,11 @@ export function applyBattleResult(c: Campaign, b: PendingBattle, r: BattleResult
   return applied;
 }
 
+/** A province taken from its power loses a level of what was built there. */
+function sacked(q: Province): void {
+  q.built = Math.max(0, q.built - 1);
+}
+
 function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender' | null): void {
   c.pending = null;
   const from = c.provinces[b.from]!;
@@ -266,6 +272,7 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
     // a beaten militia goes home
     if (r.retreat === 'defender' && !def.free) withdraw(c, b.defender, to.id, r.defenderSurvivors);
     to.owner = b.attacker;
+    sacked(to);
     to.seen = null;
     to.stores = 0;
     to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
@@ -311,6 +318,7 @@ function settleSpy(c: Campaign, b: PendingBattle, r: BattleResult): void {
     // a defender who retreated takes its survivors next door
     if (r.retreat === 'defender') withdraw(c, b.defender, to.id, r.defenderSurvivors);
     to.owner = b.attacker;
+    sacked(to);
     to.seen = null;
     to.stores = 0;
     to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
@@ -398,6 +406,7 @@ function eliminate(c: Campaign, loser: number, captor: number): void {
   for (const q of c.provinces) {
     if (q.owner !== loser) continue;
     q.owner = captor;
+    sacked(q);
     q.seen = null;
     q.garrison = {};
     q.fresh = {};

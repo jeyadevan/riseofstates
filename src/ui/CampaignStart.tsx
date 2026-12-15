@@ -28,13 +28,14 @@ const PREVIEW_W = 480;
 const PREVIEW_H = 300;
 
 /**
- * A new campaign's setup. Easy and normal have free land to grow into and,
- * with `limit`, a last turn; hard has neither.
+ * A new campaign's setup. Easy and normal have free land to grow into,
+ * provinces to build up and, with `limit`, a last turn; hard has none of them.
  */
 export function campaignSetupFrom(nation: NationKind, rivals: 4 | 5 | 6, difficulty: AiDifficulty, startAge: 0 | 2 | 5, seed: number, limit = true): CampaignSetup {
   const setup: CampaignSetup = { seed, nation, rivals, difficulty, startAge };
   if (difficulty === 'hard') return setup;
   setup.realm = REALM_PROVINCES;
+  setup.growth = true;
   if (limit) setup.turns = CAMPAIGN_TURNS;
   return setup;
 }

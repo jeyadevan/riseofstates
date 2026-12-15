@@ -412,6 +412,8 @@ export function newCampaign(setup: CampaignSetup): Campaign {
       stores: 0,
       alertUntil: 0,
       seen: null,
+      built: 0,
+      builtRound: 0,
     };
   });
   const powerList: Power[] = capitals.map((capital, k) => ({
@@ -469,5 +471,6 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     treaties: [],
     peaceOffers: [],
     raidsOnPlayer: { round: 0, count: 0 },
+    skips: 0,
   };
 }

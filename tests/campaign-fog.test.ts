@@ -29,16 +29,16 @@ function beside(c: Campaign): { from: Province; to: Province } {
 }
 
 describe('reports in the data', () => {
-  it('a new campaign has no reports, seen the last key', () => {
+  it('a new campaign has no reports, seen just before the levels', () => {
     for (const q of campaign().provinces) {
       expect(q.seen).toBeNull();
-      expect(Object.keys(q).at(-1)).toBe('seen');
+      expect(Object.keys(q).slice(-3)).toEqual(['seen', 'built', 'builtRound']);
     }
   });
 
   it('a version 4 save loads with no reports', () => {
     const file = JSON.parse(saveCampaign(campaign())) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(9);
+    expect(file.version).toBe(10);
     for (const q of file.campaign.provinces) delete (q as Partial<Province>).seen;
     file.version = 4;
     const c = loadCampaign(JSON.stringify(file));

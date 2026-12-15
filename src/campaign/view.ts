@@ -5,11 +5,11 @@
  */
 import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
-import { LOOK_PRICE, SPY_MISSION_PRICE, STRENGTH_BANDS } from './config';
+import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS } from './config';
 import { onDuty } from './convoy';
 import { allied, atPeace, isFree, treatyWith } from './diplomacy';
 import { scoreOf, standings, type Standing } from './score';
-import { ageCost, armySize, capOf, fortCost, income, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
+import { ageCost, armySize, buildCost, capOf, fortCost, income, incomeFrom, skipBonus, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type PeaceTerm } from './types';
 
 export interface TopBar {
@@ -22,6 +22,8 @@ export interface TopBar {
   /** `rounds`: until the Treasury covers it at this income (0 now; null with no income). */
   nextAge: { name: string; cost: number; ok: boolean; rounds: number | null } | null;
   attackUsed: boolean;
+  /** What ending the turn without an attack pays (0: nothing). */
+  skipBonus: number;
   allies: { id: number; name: string }[];
 }
 
@@ -68,6 +70,13 @@ export interface ProvinceView {
   recruit: RecruitRow[];
   /** null on another power's province. */
   fortify: { cost: number; why: string | null } | null;
+  /** How far it is built up: its level of `most`, what it pays you, and the next level (yours only; null at the highest). null where provinces cannot be built up. */
+  growth: {
+    level: number;
+    most: number;
+    earns: number | null;
+    next: { cost: number; income: number; defence: number; score: number; why: string | null } | null;
+  } | null;
   relation: 'yours' | 'ally' | 'peace' | 'war';
   /** Supply wagons stored here. */
   stores: number;
@@ -124,6 +133,7 @@ export function topBar(c: Campaign, power: number): TopBar {
     ageName: AGE_NAMES[p.age],
     nextAge: cost === null ? null : { name: AGE_NAMES[p.age + 1]!, cost, ok: p.treasury >= cost, rounds: roundsTo(cost - p.treasury, income(c, power)) },
     attackUsed: p.attacked,
+    skipBonus: p.ai === null ? skipBonus(c) : 0,
     allies: c.allies.map((id) => ({ id, name: c.powers[id]!.name })),
   };
 }
@@ -238,6 +248,18 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const check = validateCampaignCommand(c, power, { kind: 'fortify', province: id });
     fortify = { cost: fortCost(c, power, id), why: check.ok ? null : check.reason };
   }
+  let growth: ProvinceView['growth'] = null;
+  if (c.setup.growth) {
+    const earns = incomeFrom(c, power, [q]);
+    const cost = buildCost(c, id);
+    let next: NonNullable<ProvinceView['growth']>['next'] = null;
+    if (mine && cost !== null) {
+      const check = validateCampaignCommand(c, power, { kind: 'build', province: id });
+      const more = incomeFrom(c, power, [{ ...q, built: q.built + 1 }]) - earns;
+      next = { cost, income: more, defence: Math.round(100 * BUILT_DEFENCE), score: SCORE_PER_BUILT, why: check.ok ? null : check.reason };
+    }
+    growth = { level: q.built + 1, most: MAX_BUILT + 1, earns: mine ? earns : null, next };
+  }
   const relation = mine ? 'yours' : allied(c, power, owner.id) ? 'ally' : atPeace(c, power, owner.id) ? 'peace' : 'war';
   let diplomacy: ProvinceView['diplomacy'] = null;
   if (!mine && owner.alive && owner.ai !== null) {
@@ -311,6 +333,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     look,
     recruit,
     fortify,
+    growth,
     relation,
     stores: q.stores,
     diplomacy,

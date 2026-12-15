@@ -16,6 +16,7 @@ import {
   AI_AGE_SAVING,
   AI_ATTACK_ODDS,
   AI_BATCH,
+  AI_BUILD_SHARE,
   AI_CAPITAL_WANT,
   AI_FREE_WANT,
   AI_PUSH,
@@ -28,13 +29,14 @@ import {
   HOARD_DARING,
   HOARD_FROM,
   HOARD_FULL,
+  MAX_BUILT,
   MAX_FORTS,
   MIN_PEACE_TURNS,
   SPY_MISSION_PRICE,
   TRIBUTE_RATIO,
 } from './config';
 import { allied, atPeace, humanPower, isFree, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
-import { ageCost, applyCampaignCommand, fortCost, income, mayRaidPlayer, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
+import { ageCost, applyCampaignCommand, buildCost, fortCost, income, incomeFrom, mayRaidPlayer, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
 
 let refusals = 0;
@@ -120,6 +122,18 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
   if (worst && worst.forts < 1 && worst.forts < MAX_FORTS && fortCost(c, power, worst.id) <= budget) {
     spend(fortCost(c, power, worst.id));
     issue(c, power, { kind: 'fortify', province: worst.id });
+  }
+
+  // the cheapest level to build, where it pays most: one province a turn, out of a share of the budget
+  if (c.setup.growth) {
+    const pays = (q: Province) => incomeFrom(c, power, [{ ...q, built: 0 }]);
+    const next = mine()
+      .filter((q) => q.built < MAX_BUILT)
+      .sort((a, b) => a.built - b.built || pays(b) - pays(a) || a.id - b.id)[0];
+    if (next && buildCost(c, next.id)! <= budget * AI_BUILD_SHARE) {
+      spend(buildCost(c, next.id)!);
+      issue(c, power, { kind: 'build', province: next.id });
+    }
   }
 
   // 3. recruits: the capital, then the most threatened borders; the strongest kind, then the cheap ones

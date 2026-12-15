@@ -1,7 +1,8 @@
 /**
  * Campaign balance: whole campaigns played out by the AI powers, the player
- * either doing nothing ('passive') or playing its turns by the normal AI's
- * rules ('ai-like'). Hard is pinned to how it played before easy and normal
+ * either doing nothing ('passive'), never attacking but buying ages, province
+ * levels, forts and troops ('builder'), or playing its turns by the normal
+ * AI's rules ('ai-like'). Hard is pinned to how it played before easy and normal
  * were made gentler; easy and normal are held to their targets.
  */
 import { describe, expect, it } from 'vitest';
@@ -9,11 +10,11 @@ import { aiTurn } from '../src/campaign/ai';
 import { resolvePending } from '../src/campaign/battle';
 import { newCampaign } from '../src/campaign/generate';
 import { applyCampaignCommand } from '../src/campaign/rules';
-import type { CampaignSetup } from '../src/campaign/types';
+import { RECRUITABLE, type CampaignSetup } from '../src/campaign/types';
 import type { AiDifficulty } from '../src/sim/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
 
-type Policy = 'passive' | 'ai-like';
+type Policy = 'passive' | 'builder' | 'ai-like';
 const SEEDS = [1, 2, 3, 4, 5, 6];
 
 /** How a campaign went: its end and round, and every 10 rounds the player's age, the leading AI's age and the player's provinces. */
@@ -32,7 +33,16 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
     if (c.pending) resolvePending(c);
     else if (c.powers[c.turn]!.ai === null) {
       if (policy === 'passive') applyCampaignCommand(c, c.turn, { kind: 'endTurn' });
-      else {
+      else if (policy === 'builder') {
+        applyCampaignCommand(c, 0, { kind: 'research' });
+        for (const q of c.provinces.filter((p) => p.owner === 0)) {
+          applyCampaignCommand(c, 0, { kind: 'build', province: q.id });
+          if (c.round <= 8) continue;
+          applyCampaignCommand(c, 0, { kind: 'fortify', province: q.id });
+          for (const unit of [...RECRUITABLE].reverse()) applyCampaignCommand(c, 0, { kind: 'recruit', province: q.id, unit, count: 4 });
+        }
+        applyCampaignCommand(c, 0, { kind: 'endTurn' });
+      } else {
         const t = c.turn;
         const r = c.round;
         aiTurn(c, 0, 'normal');
@@ -48,7 +58,7 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
 }
 
 /** Hard, as it played before the gentler easy and normal: it must not change. */
-const HARD: Record<Policy, string[]> = {
+const HARD: Record<Exclude<Policy, 'builder'>, string[]> = {
   passive: [
     'lost at round 40 | r10: age 0 vs maxAI 4 prov 1 | r20: age 0 vs maxAI 7 prov 1 | r30: age 0 vs maxAI 7 prov 1 | r40: age 0 vs maxAI 7 prov 1',
     'lost at round 8 | ',
@@ -92,7 +102,7 @@ describe('campaign balance', () => {
   }, 120000);
 });
 
-/** As the start screen sets it up: free land and a turn limit. */
+/** As the start screen sets it up: free land, province levels, the bonus for not attacking and a turn limit. */
 describe('campaign balance with free land', () => {
   const play = (d: AiDifficulty, policy: Policy) => SEEDS.map((s) => simulate(d, policy, s, campaignSetupFrom('traders', 5, d, 0, s)));
   const lostAt = (line: string) => Number(/^lost at round (\d+)/.exec(line)?.[1] ?? Infinity);
@@ -108,5 +118,9 @@ describe('campaign balance with free land', () => {
     expect(won).toBeGreaterThanOrEqual(2);
     expect(won).toBeLessThan(6);
     for (const l of out) expect(lostAt(l), l).toBeGreaterThanOrEqual(25);
+  }, 120000);
+
+  it('easy and normal: a player who builds up every turn but never attacks wins none', () => {
+    for (const d of ['easy', 'normal'] as const) expect(play(d, 'builder').filter((l) => l.startsWith('won'))).toEqual([]);
   }, 120000);
 });

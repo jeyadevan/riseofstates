@@ -155,6 +155,7 @@ export function CampaignScreen({
             setPick={setPick}
             onRecruit={(unit, count) => order({ kind: 'recruit', province: view.id, unit, count })}
             onFortify={() => order({ kind: 'fortify', province: view.id })}
+            onBuild={() => order({ kind: 'build', province: view.id })}
             onPropose={() => view.diplomacy && order({ kind: 'propose', power: view.diplomacy.power })}
             onBreak={() => view.diplomacy && order({ kind: 'breakAlliance', power: view.diplomacy.power })}
             onAskHelp={(ally, help) => {

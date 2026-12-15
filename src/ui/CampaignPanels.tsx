@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { rescueSide } from '../campaign/battle';
-import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE, SCORE_PER_AGE, SCORE_PROVINCE } from '../campaign/config';
+import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PROVINCE } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
 import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
 import { armySize } from '../campaign/army';
@@ -84,7 +84,7 @@ export function CampaignTopBar({
             <Standings rows={bar.limit.standings} />
             <p className="province-hint">
               The highest score after turn {bar.limit.turns} wins. A province scores {SCORE_PROVINCE[1]}, one with a rare good {SCORE_PROVINCE[2]}, a capital {SCORE_PROVINCE[3]}, and each age
-              you reach {SCORE_PER_AGE}.
+              you reach {SCORE_PER_AGE}. Each level a province is built up adds {SCORE_PER_BUILT}.
             </p>
           </div>
         </details>
@@ -106,6 +106,11 @@ export function CampaignTopBar({
         </span>
       )}
       <span className="campaign-attack">{bar.attackUsed ? "This turn's attack is used" : 'One attack this turn'}</span>
+      {bar.skipBonus > 0 && (
+        <span className="campaign-note" title="Paid if you end the turn without attacking. It grows for up to three turns in a row.">
+          {`No attack: +${bar.skipBonus}`}
+        </span>
+      )}
       {bar.allies.length > 0 && (
         <span className="campaign-allies">
           Allies:
@@ -222,6 +227,7 @@ export function ProvincePanel({
   setPick,
   onRecruit,
   onFortify,
+  onBuild,
   onPropose,
   onBreak,
   onAskHelp,
@@ -239,6 +245,8 @@ export function ProvincePanel({
   setPick: (a: Army | ((a: Army) => Army)) => void;
   onRecruit: (k: CampaignUnit, n: number) => void;
   onFortify: () => void;
+  /** Raises this province of yours a level. */
+  onBuild: () => void;
   onPropose: () => void;
   onBreak: () => void;
   /** Asks the chosen ally for help; the escort is the units chosen in the garrison (`pick`). */
@@ -268,6 +276,7 @@ export function ProvincePanel({
         {view.relation === 'peace' && ', at peace with you'}
       </p>
       {view.ownerId < 0 && <p className="province-line">No power rules it. A local militia guards it, and never attacks.</p>}
+      {view.growth && <p className="province-line">{`Level ${view.growth.level} of ${view.growth.most}${view.growth.earns === null ? '' : `, earns ${view.growth.earns} a turn`}`}</p>}
       {view.good && <p className="province-line">Rare good: {view.good}</p>}
       <p className="province-line">{view.forts === null ? 'Forts unknown' : view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}{view.mine && ', at most 3'}</p>
       {view.stores > 0 && <p className="province-line">Stores: {plural(view.stores, 'supply wagon')}, for the next attack from here</p>}
@@ -381,6 +390,15 @@ export function ProvincePanel({
           </button>
           {!view.spy.ok && <span className="recruit-why">{view.spy.reason}</span>}
           <span className="province-hint">Your one attack this turn. A won mission makes {view.name} yours.</span>
+        </div>
+      )}
+      {view.growth?.next && (
+        <div className="province-fortify">
+          <button type="button" className="cmd" disabled={view.growth.next.why !== null} onClick={onBuild}>
+            {`Build up (${view.growth.next.cost})`}
+          </button>
+          <span className="province-gain">{`+${view.growth.next.income} a turn, +${view.growth.next.defence}% defence, +${view.growth.next.score} score`}</span>
+          {view.growth.next.why && <span className="recruit-why">{view.growth.next.why}</span>}
         </div>
       )}
       {view.fortify && (

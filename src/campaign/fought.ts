@@ -63,6 +63,7 @@ export function battleSetup(c: Campaign, b: PendingBattle): WorldSetup {
       ground: to.coastal ? 'coastal' : 'inland',
       level: to.level,
       forts: to.forts,
+      ...(to.built > 0 ? { built: to.built } : {}),
       good: to.good,
       sides: attacker === 0 ? [attackSide, defenceSide] : [defenceSide, attackSide],
     },

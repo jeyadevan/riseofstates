@@ -18,6 +18,15 @@ export const CAMPAIGN_TURNS = 40;
 /** The score of a province, by level (as INCOME), and of each age reached. */
 export const SCORE_PROVINCE: Record<1 | 2 | 3, number> = { 1: 10, 2: 15, 3: 30 };
 export const SCORE_PER_AGE = 5;
+/** The score of each level a province is built up above the first. */
+export const SCORE_PER_BUILT = 3;
+/** The player's bonus for a turn without an attack, as a share of income: the first in a row, the second, the third and on. */
+export const SKIP_BONUS = [0.15, 0.3, 0.45] as const;
+/** Building up a province: the price of each level above the first, and what each adds to its income (a share of its own) and defence. */
+export const BUILD_PRICE = [120, 240, 360] as const;
+export const MAX_BUILT = BUILD_PRICE.length;
+export const BUILT_INCOME = 0.5;
+export const BUILT_DEFENCE = 0.15;
 /** The militia guarding a free province: more where there is a rare good. */
 export const MILITIA: Army = { light: 3, ranged: 2 };
 export const MILITIA_RARE: Army = { light: 4, ranged: 3 };
@@ -113,6 +122,8 @@ export const AI_RICH_DARING = 0.2;
 export const HOARD_FROM = 10;
 export const HOARD_FULL = 50;
 export const HOARD_DARING = 0.25;
+/** The most of what it has to spend that an AI power puts into building up a province in one turn. */
+export const AI_BUILD_SHARE = 0.5;
 /** Most units an AI power recruits of one kind in one province in one turn. */
 export const AI_BATCH = 4;
 
