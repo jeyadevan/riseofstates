@@ -4,6 +4,7 @@ import { autoBattle, currentStage, foughtBattle, humanPower, playerOrder, procee
 import { battleSetup } from '../campaign/fought';
 import type { CampaignCommand } from '../campaign/rules';
 import { saveCampaign } from '../campaign/save';
+import { endedByScore, standings } from '../campaign/score';
 import type { Army, Campaign } from '../campaign/types';
 import { neighbourMarks, orderFor, provinceView, saveLine, topBar, type Mark } from '../campaign/view';
 import type { Session } from '../sim/session';
@@ -193,7 +194,7 @@ export function CampaignScreen({
         />
       )}
       {stage.kind === 'result' && <BattleResultCard report={stage.report} onContinue={() => reach(proceed(c))} />}
-      {stage.kind === 'over' && <CampaignOver outcome={stage.outcome} onNew={onNew} onQuit={onQuit} />}
+      {stage.kind === 'over' && <CampaignOver outcome={stage.outcome} standings={endedByScore(c) ? standings(c) : null} onNew={onNew} onQuit={onQuit} />}
       {menu && <CampaignMenu c={c} onClose={() => setMenu(false)} onQuit={onQuit} />}
     </div>
   );

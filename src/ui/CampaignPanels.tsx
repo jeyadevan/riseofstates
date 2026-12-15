@@ -1,17 +1,22 @@
 import { useState } from 'react';
 import { rescueSide } from '../campaign/battle';
-import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE } from '../campaign/config';
+import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE, SCORE_PER_AGE, SCORE_PROVINCE } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
 import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
 import { armySize } from '../campaign/army';
 import { humanPower, treatyWith } from '../campaign/diplomacy';
 import { validateCampaignCommand } from '../campaign/rules';
+import type { Standing } from '../campaign/score';
 import type { ProvinceView, TopBar } from '../campaign/view';
 import { powerColor } from '../render/colors';
 import { AGE_NAMES, SPY_MISSION_SIGHT, SPY_MISSION_SPIES, SPY_RAID_SPIES, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** "1st", "2nd", "3rd", "4th": a place in the standings (at most seven powers). */
+const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n] ?? 'th'}`;
+/** The colour of `power`, or of free land when it is the militia. */
+const colourIn = (c: Campaign, power: number) => powerColor(c.powers[power]?.free ? -1 : power).fill;
 /** The spy side's count, spelled out for the prompt (a figure past the list reads as one). */
 const SPY_COUNT_WORDS: Record<number, string> = { 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven', 8: 'Eight', 9: 'Nine', 10: 'Ten' };
 
@@ -36,6 +41,25 @@ function Stepper({ value, min, max, label, onStep }: { value: number; min: numbe
   );
 }
 
+/** Every living power's score, best first. */
+function Standings({ rows }: { rows: Standing[] }) {
+  return (
+    <ol className="standings">
+      {rows.map((r) => (
+        <li key={r.id} className={r.you ? 'you' : undefined}>
+          <span className="power-dot" style={{ background: powerColor(r.id).fill }} />
+          <span className="standings-name">
+            {r.name}
+            {r.you && ' (you)'}
+          </span>
+          <span className="standings-land">{plural(r.provinces, 'province')}</span>
+          <span className="standings-score">{r.score}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function CampaignTopBar({
   bar,
   inert = false,
@@ -52,7 +76,19 @@ export function CampaignTopBar({
 }) {
   return (
     <header className="campaign-bar" inert={inert}>
-      <div className="campaign-turn">Turn {bar.turn}</div>
+      <div className="campaign-turn">{bar.limit ? `Turn ${bar.turn} of ${bar.limit.turns}` : `Turn ${bar.turn}`}</div>
+      {bar.limit && (
+        <details className="campaign-score">
+          <summary>{`Score ${bar.limit.score}, ${ordinal(bar.limit.place)} of ${bar.limit.standings.length}`}</summary>
+          <div className="campaign-score-card">
+            <Standings rows={bar.limit.standings} />
+            <p className="province-hint">
+              The highest score after turn {bar.limit.turns} wins. A province scores {SCORE_PROVINCE[1]}, one with a rare good {SCORE_PROVINCE[2]}, a capital {SCORE_PROVINCE[3]}, and each age
+              you reach {SCORE_PER_AGE}.
+            </p>
+          </div>
+        </details>
+      )}
       <div className="campaign-treasury" title="Treasury, and what your provinces pay at the start of each turn">
         <span className="campaign-treasury-sum">{bar.treasury}</span> Treasury <span className="campaign-income">+{bar.income}</span>
       </div>
@@ -231,6 +267,7 @@ export function ProvincePanel({
         {view.relation === 'ally' && ', your ally'}
         {view.relation === 'peace' && ', at peace with you'}
       </p>
+      {view.ownerId < 0 && <p className="province-line">No power rules it. A local militia guards it, and never attacks.</p>}
       {view.good && <p className="province-line">Rare good: {view.good}</p>}
       <p className="province-line">{view.forts === null ? 'Forts unknown' : view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}{view.mine && ', at most 3'}</p>
       {view.stores > 0 && <p className="province-line">Stores: {plural(view.stores, 'supply wagon')}, for the next attack from here</p>}
@@ -474,7 +511,7 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
             </section>
             <section>
               <h2>
-                <span className="power-dot" style={{ background: powerColor(def.id).fill }} /> {def.name}
+                <span className="power-dot" style={{ background: colourIn(c, def.id) }} /> {def.name}
               </h2>
               <p className="province-line">
                 Defending, {AGE_NAMES[def.age]} Age, {to.forts === 0 ? 'no forts' : plural(to.forts, 'fort')}
@@ -516,7 +553,7 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
             </section>
             <section>
               <h2>
-                <span className="power-dot" style={{ background: powerColor(def.id).fill }} /> {def.name}
+                <span className="power-dot" style={{ background: colourIn(c, def.id) }} /> {def.name}
               </h2>
               <p className="province-line">
                 Escorting {c.powers[cargo.ally]!.name}'s convoy{cargo.help === 'supplies' ? ` of ${plural(cargo.wagons, 'wagon')}` : ''}, {AGE_NAMES[def.age]} Age
@@ -552,7 +589,7 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
           </section>
           <section>
             <h2>
-              <span className="power-dot" style={{ background: powerColor(def.id).fill }} /> {def.name}
+              <span className="power-dot" style={{ background: colourIn(c, def.id) }} /> {def.name}
             </h2>
             <p className="province-line">
               Defending, {AGE_NAMES[def.age]} Age, {to.forts === 0 ? 'no forts' : plural(to.forts, 'fort')}
@@ -680,7 +717,7 @@ export function TurnReport({
         <ul className="report-list">
           {events.map((e, i) => (
             <li key={i}>
-              <span className="power-dot" style={{ background: powerColor(e.power).fill }} /> {e.text}
+              <span className="power-dot" style={{ background: colourIn(c, e.power) }} /> {e.text}
               {e.kind === 'peaceOffer' &&
                 (c.peaceOffers.includes(e.power) ? (
                   <OfferAnswer c={c} power={e.power} onAnswer={onAnswer} />
@@ -699,12 +736,20 @@ export function TurnReport({
   );
 }
 
-export function CampaignOver({ outcome, onNew, onQuit }: { outcome: 'won' | 'lost'; onNew: () => void; onQuit: () => void }) {
+/** `standings`: given when the score after the last turn decided it. */
+export function CampaignOver({ outcome, standings = null, onNew, onQuit }: { outcome: 'won' | 'lost'; standings?: Standing[] | null; onNew: () => void; onQuit: () => void }) {
   return (
     <div className="gameover" role="dialog" aria-modal="true" aria-labelledby="over-title">
       <div className="gameover-card">
         <h1 id="over-title">{outcome === 'won' ? 'Victory' : 'Defeat'}</h1>
-        <p>{outcome === 'won' ? 'Every rival power has fallen. The world is yours.' : 'Your capital has fallen. The campaign is lost.'}</p>
+        {standings ? (
+          <>
+            <p>The last turn is over. {outcome === 'won' ? 'You have the highest score.' : `${standings[0]?.name} has the highest score.`}</p>
+            <Standings rows={standings} />
+          </>
+        ) : (
+          <p>{outcome === 'won' ? 'Every rival power has fallen. The world is yours.' : 'Your capital has fallen. The campaign is lost.'}</p>
+        )}
         <button className="primary" onClick={onNew} autoFocus>
           New campaign
         </button>

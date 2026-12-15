@@ -7,12 +7,15 @@ import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
 import { LOOK_PRICE, SPY_MISSION_PRICE, STRENGTH_BANDS } from './config';
 import { onDuty } from './convoy';
-import { allied, atPeace, treatyWith } from './diplomacy';
+import { allied, atPeace, isFree, treatyWith } from './diplomacy';
+import { scoreOf, standings, type Standing } from './score';
 import { ageCost, armySize, capOf, fortCost, income, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type PeaceTerm } from './types';
 
 export interface TopBar {
   turn: number;
+  /** With a turn limit: the last turn, your score and everyone's, best first. */
+  limit: { turns: number; score: number; place: number; standings: Standing[] } | null;
   treasury: number;
   income: number;
   ageName: string;
@@ -112,8 +115,10 @@ function roundsTo(short: number, perRound: number): number | null {
 export function topBar(c: Campaign, power: number): TopBar {
   const p = c.powers[power]!;
   const cost = ageCost(c, power);
+  const table = standings(c);
   return {
     turn: c.round,
+    limit: c.setup.turns === undefined ? null : { turns: c.setup.turns, score: scoreOf(c, power), place: table.findIndex((r) => r.id === power) + 1, standings: table },
     treasury: p.treasury,
     income: income(c, power),
     ageName: AGE_NAMES[p.age],
@@ -204,6 +209,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
   const q = c.provinces[id]!;
   const owner = c.powers[q.owner]!;
   const mine = q.owner === power;
+  const free = isFree(c, q.owner);
   const sight = sightOf(c, power, id);
   const garrison: UnitRow[] = [];
   const duty = mine ? onDuty(c, id) : {};
@@ -278,7 +284,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
   // only a power at war with you: an ally's or a peace partner's province offers no attack
   const attack = relation === 'war' ? attackFrom(c, power, id) : null;
   let spy: ProvinceView['spy'] = null;
-  if (!mine) {
+  if (!mine && !free) {
     const check = validateCampaignCommand(c, power, { kind: 'spy', to: id });
     spy = { price: SPY_MISSION_PRICE, ok: check.ok, reason: check.ok ? '' : check.reason };
   }
@@ -286,14 +292,14 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
   let report: ProvinceView['report'] = null;
   if (sight !== 'full') {
     const check = validateCampaignCommand(c, power, { kind: 'look', to: id });
-    look = { price: LOOK_PRICE, ok: check.ok, reason: check.ok ? '' : check.reason };
+    if (!free) look = { price: LOOK_PRICE, ok: check.ok, reason: check.ok ? '' : check.reason };
     if (q.seen) report = { round: q.seen.round, ago: c.round - q.seen.round, units: rowsOf(q.seen.garrison, owner.age), forts: q.seen.forts };
   }
   return {
     id,
     name: q.name,
-    owner: owner.name,
-    ownerId: owner.id,
+    owner: free ? 'Free land' : owner.name,
+    ownerId: free ? -1 : owner.id,
     mine,
     level: LEVEL[q.level],
     good,

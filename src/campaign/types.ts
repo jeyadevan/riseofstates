@@ -58,6 +58,8 @@ export interface Power {
   id: number;
   name: string;
   nation: NationKind;
+  /** The local militia that holds the free land: always last in `powers`, never alive, no capital (-1); it takes no turn. */
+  free?: true;
   /** null for the human player. */
   ai: AiDifficulty | null;
   capital: number;
@@ -99,6 +101,10 @@ export interface CampaignSetup {
   rivals: 4 | 5 | 6;
   difficulty: AiDifficulty;
   startAge: 0 | 2 | 5;
+  /** Provinces each power starts with; the rest is free land (absent: the powers share out the whole world). */
+  realm?: number;
+  /** The last turn: when it ends the highest score wins (absent: no limit). */
+  turns?: number;
   /** Tests: the player's power is played by the AI too. */
   allAi?: boolean;
 }

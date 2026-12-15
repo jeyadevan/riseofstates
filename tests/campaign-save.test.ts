@@ -74,7 +74,7 @@ describe('campaign saves', () => {
     const match = saveGame(new Session({ seed: 1, players: [] }, emptyWorld()));
     expect(() => loadCampaign(match)).toThrow('Not a campaign save');
     const newer = JSON.parse(saveCampaign(newCampaign(setup(1)))) as { version: number };
-    newer.version = 9;
+    newer.version = 10;
     expect(() => loadCampaign(JSON.stringify(newer))).toThrow('This campaign was saved by a newer version');
   });
   it('a new campaign starts with no allies, convoy, stores or cooldowns', () => {

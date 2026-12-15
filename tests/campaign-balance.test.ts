@@ -9,14 +9,16 @@ import { aiTurn } from '../src/campaign/ai';
 import { resolvePending } from '../src/campaign/battle';
 import { newCampaign } from '../src/campaign/generate';
 import { applyCampaignCommand } from '../src/campaign/rules';
+import type { CampaignSetup } from '../src/campaign/types';
 import type { AiDifficulty } from '../src/sim/types';
+import { campaignSetupFrom } from '../src/ui/CampaignStart';
 
 type Policy = 'passive' | 'ai-like';
 const SEEDS = [1, 2, 3, 4, 5, 6];
 
 /** How a campaign went: its end and round, and every 10 rounds the player's age, the leading AI's age and the player's provinces. */
-export function simulate(d: AiDifficulty, policy: Policy, seed: number): string {
-  const c = newCampaign({ seed, nation: 'traders', rivals: 5, difficulty: d, startAge: 0 });
+export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: CampaignSetup = { seed, nation: 'traders', rivals: 5, difficulty: d, startAge: 0 }): string {
+  const c = newCampaign(setup);
   const marks: string[] = [];
   let lastRound = -1;
   while (c.outcome === 'playing' && c.round <= 60) {
@@ -87,5 +89,24 @@ describe('campaign balance', () => {
 
   it('easy: a player who does nothing is not lost before round 15', () => {
     expect(heldTo('easy', 'passive', 14)).toBe(6);
+  }, 120000);
+});
+
+/** As the start screen sets it up: free land and a turn limit. */
+describe('campaign balance with free land', () => {
+  const play = (d: AiDifficulty, policy: Policy) => SEEDS.map((s) => simulate(d, policy, s, campaignSetupFrom('traders', 5, d, 0, s)));
+  const lostAt = (line: string) => Number(/^lost at round (\d+)/.exec(line)?.[1] ?? Infinity);
+
+  it('easy: a player who plays like the AI wins at least 4 of 6; one who does nothing wins none', () => {
+    expect(play('easy', 'ai-like').filter((l) => l.startsWith('won')).length).toBeGreaterThanOrEqual(4);
+    expect(play('easy', 'passive').filter((l) => l.startsWith('won'))).toEqual([]);
+  }, 120000);
+
+  it('normal: a player who plays like the AI wins some, not all, and never falls before round 25', () => {
+    const out = play('normal', 'ai-like');
+    const won = out.filter((l) => l.startsWith('won')).length;
+    expect(won).toBeGreaterThanOrEqual(2);
+    expect(won).toBeLessThan(6);
+    for (const l of out) expect(lostAt(l), l).toBeGreaterThanOrEqual(25);
   }, 120000);
 });

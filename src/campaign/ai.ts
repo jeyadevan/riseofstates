@@ -17,6 +17,7 @@ import {
   AI_ATTACK_ODDS,
   AI_BATCH,
   AI_CAPITAL_WANT,
+  AI_FREE_WANT,
   AI_PUSH,
   AI_KEEP,
   AI_KEEP_CAPITAL,
@@ -32,7 +33,7 @@ import {
   SPY_MISSION_PRICE,
   TRIBUTE_RATIO,
 } from './config';
-import { allied, atPeace, humanPower, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
+import { allied, atPeace, humanPower, isFree, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
 import { ageCost, applyCampaignCommand, fortCost, income, mayRaidPlayer, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
 
@@ -72,13 +73,14 @@ function threat(c: Campaign, p: Province): number {
   let worst = 0;
   for (const j of links(p)) {
     const q = c.provinces[j]!;
-    if (friendly(c, p, j)) continue;
+    // a militia never attacks
+    if (friendly(c, p, j) || isFree(c, q.owner)) continue;
     worst = Math.max(worst, armyStrength(c, q.owner, q.garrison));
   }
   return worst / Math.max(1, defenceStrength(c, p.id));
 }
 
-/** Whether the province has an enemy next door (an ally's province is no threat). */
+/** Whether the province has an enemy, or free land to take, next door (an ally's province is neither). */
 export const isBorder = (c: Campaign, p: Province) => links(p).some((j) => !friendly(c, p, j));
 
 /** A power's turn by the AI's rules, at `level`: its own difficulty (tests play the player's turn at one, too). */
@@ -169,6 +171,11 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
         const o = odds(c, { from: p.id, to: q.id, attacker: power, defender: q.owner, army, kind: 'conquest' });
         const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
         if (o < AI_ATTACK_ODDS[level] - (rich ? AI_RICH_DARING : 0) - stalled) continue;
+        if (isFree(c, q.owner)) {
+          const score = o * AI_FREE_WANT;
+          if (!pick || score > pick.score) pick = { from: p.id, to: q.id, army, score };
+          continue;
+        }
         const held = c.provinces.filter((r) => r.owner === q.owner).length;
         const weak = 0.5 + mine().length / (mine().length + held); // the weaker the target power, the more it is wanted
         const score = o * (q.level === 3 ? AI_CAPITAL_WANT : 1) * (1 + AI_PUSH / (1 + hopsTo(c, q.id, c.powers[q.owner]!.capital))) * weak;

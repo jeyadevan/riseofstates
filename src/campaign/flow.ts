@@ -31,7 +31,7 @@ export interface BattleReport {
   youWon: boolean;
   fought: boolean;
   headline: string;
-  /** [attacker, defender]: the army each brought (the defender's whole garrison) and what is left of it. */
+  /** [attacker, defender]: the army each brought (the defender's whole garrison) and what is left of it. `power` is -1 for a militia. */
   sides: { power: number; age: Age; before: Army; after: Army }[];
   /** The log lines the battle added: captured or held, and eliminated. */
   changes: string[];
@@ -123,8 +123,10 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
           : `${att.name}'s spies overthrew your rule in ${place}.`
       : youAttacked
         ? youWon
-          ? `You took ${place} from ${def.name}.`
-          : `${def.name} held ${place}.`
+          ? def.free
+            ? `You took ${place}.`
+            : `You took ${place} from ${def.name}.`
+          : `${def.free ? 'The militia' : def.name} held ${place}.`
         : youWon
           ? `You held ${place} against ${att.name}.`
           : `${att.name} took ${place}.`;
@@ -138,7 +140,7 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
     headline,
     sides: [
       { power: att.id, age: att.age, before: { ...b.army }, after: applied.attackerSurvivors },
-      { power: def.id, age: def.age, before: held, after: applied.defenderSurvivors },
+      { power: def.free ? -1 : def.id, age: def.age, before: held, after: applied.defenderSurvivors },
     ],
     changes: c.log.slice(logged).map((e) => e.text),
     // what the province kept of them: the rest found no room

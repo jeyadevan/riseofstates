@@ -8,12 +8,13 @@
  * so every province is one contiguous region). Provinces touching across
  * land are neighbours; sea lanes join the landmasses into one graph. Each
  * power gets a capital, spread far apart on the continent, and grows a block
- * of provinces round it until every province is owned.
+ * of provinces round it until every province is owned, or until each holds
+ * `setup.realm` and the rest is left as free land.
  */
 import { RARE_GOODS } from '../sim/config';
 import { createRng, nextFloat, nextInt, nextU32, pick, type Rng } from '../sim/rng';
 import { RARE_GOODS_LIST, type NationKind, type RareGood } from '../sim/types';
-import { PROVINCES_PER_POWER, START_TREASURY, WORLD_H, WORLD_W, startGarrison } from './config';
+import { MILITIA, MILITIA_RARE, PROVINCES_PER_POWER, START_TREASURY, WORLD_H, WORLD_W, startGarrison } from './config';
 import { powerName, provinceName } from './names';
 import type { Campaign, CampaignSetup, Power, Province } from './types';
 
@@ -301,11 +302,12 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     fromCapitals.push(hops(best));
   }
 
-  // territories: the smallest realm that can still grow takes its nearest free neighbour, until all are owned
+  // territories: the smallest realm that can still grow takes its nearest free neighbour, until all are owned (or each realm has its size)
   const owner = new Array<number>(n).fill(-1);
   const held = new Array<number>(powers).fill(1);
   capitals.forEach((c, k) => (owner[c] = k));
-  for (let free = n - powers; free > 0; free--) {
+  const shared = setup.realm === undefined ? n : Math.min(n, powers * setup.realm);
+  for (let left = shared - powers; left > 0; left--) {
     let pickK = -1;
     let pickP = -1;
     let pickD = Infinity;
@@ -354,9 +356,10 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     let gap = 1;
     for (let p = 0; p < n; p++) {
       const a = owner[p] as number;
-      if (capitals.includes(p)) continue;
+      if (a < 0 || capitals.includes(p)) continue;
       for (const r of links(p)) {
         const b = owner[r] as number;
+        if (b < 0) continue;
         const g = (held[a] as number) - (held[b] as number);
         if (b === a || g <= gap || !whole(a, p)) continue;
         move = [p, b];
@@ -390,14 +393,15 @@ export function newCampaign(setup: CampaignSetup): Campaign {
   const provinces: Province[] = [...Array(n).keys()].map((p) => {
     const capital = capitals.includes(p);
     const good = goodOf.get(p) ?? null;
+    const free = owner[p] === -1;
     return {
       id: p,
       name: provinceName(rng, taken),
-      owner: owner[p] as number,
+      owner: free ? powers : (owner[p] as number),
       level: capital ? 3 : good ? 2 : 1,
       good,
       forts: capital ? 1 : 0,
-      garrison: startGarrison(setup.startAge, capital),
+      garrison: free ? { ...(good ? MILITIA_RARE : MILITIA) } : startGarrison(setup.startAge, capital),
       fresh: {},
       land: [...(land[p] as Set<number>)].sort((a, b) => a - b),
       sea: [...(sea[p] as Set<number>)].sort((a, b) => a - b),
@@ -426,6 +430,24 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     peaceFrom: [0, 0, 0],
     offerFrom: 0,
   }));
+  if (owner.includes(-1))
+    powerList.push({
+      id: powers,
+      name: 'Local militia',
+      free: true,
+      nation: 'traders',
+      ai: 'easy',
+      capital: -1,
+      age: setup.startAge,
+      treasury: 0,
+      alive: false,
+      attacked: false,
+      refusedUntil: 0,
+      helpFrom: 0,
+      spyFrom: 0,
+      peaceFrom: [0, 0, 0],
+      offerFrom: 0,
+    });
 
   return {
     version: 1,

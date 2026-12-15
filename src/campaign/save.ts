@@ -10,13 +10,13 @@
  * proposal and help counters. Version 4 adds the provinces' alert after a
  * caught spy. Version 5 adds the player's reports of other powers'
  * provinces. Version 6 adds the AI powers' spy counters. Version 8 adds the
- * count of AI attacks on the player this round. Older saves load, with none
- * of those.
+ * count of AI attacks on the player this round. Version 9 may hold free land
+ * and a turn limit. Older saves load, with none of those.
  */
 import type { Campaign } from './types';
 
 const FORMAT = 'rise-of-states-campaign';
-const VERSION = 8;
+const VERSION = 9;
 
 interface CampaignFile {
   format: typeof FORMAT;

@@ -13,6 +13,11 @@ export function humanPower(c: Campaign): number {
   return c.powers.findIndex((p) => p.ai === null);
 }
 
+/** Whether `power` is the militia of the free land, which is no one's enemy until attacked. */
+export function isFree(c: Campaign, power: number): boolean {
+  return c.powers[power]?.free === true;
+}
+
 /** Whether `a` and `b` are allies: one of them is the player, the other in the player's alliances. */
 export function allied(c: Campaign, a: number, b: number): boolean {
   const me = humanPower(c);
@@ -39,14 +44,14 @@ export function powerStrength(c: Campaign, power: number): number {
   return s;
 }
 
-/** The powers holding a province next to one of `power`'s, over land or sea, ascending. */
+/** The powers holding a province next to one of `power`'s, over land or sea, ascending (free land is no power's). */
 export function neighbourPowers(c: Campaign, power: number): number[] {
   const out = new Set<number>();
   for (const p of c.provinces) {
     if (p.owner !== power) continue;
     for (const j of [...p.land, ...p.sea]) {
       const owner = c.provinces[j]!.owner;
-      if (owner !== power) out.add(owner);
+      if (owner !== power && !isFree(c, owner)) out.add(owner);
     }
   }
   return [...out].sort((a, b) => a - b);

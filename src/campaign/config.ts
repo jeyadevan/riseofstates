@@ -12,6 +12,15 @@ import { CAMPAIGN_UNITS, type Army, type CampaignUnit } from './types';
 export const WORLD_W = 160;
 export const WORLD_H = 100;
 export const PROVINCES_PER_POWER = 6;
+/** Easy and normal: the provinces a power starts with (the rest is free land), and the last turn of a campaign with a limit. */
+export const REALM_PROVINCES = 3;
+export const CAMPAIGN_TURNS = 40;
+/** The score of a province, by level (as INCOME), and of each age reached. */
+export const SCORE_PROVINCE: Record<1 | 2 | 3, number> = { 1: 10, 2: 15, 3: 30 };
+export const SCORE_PER_AGE = 5;
+/** The militia guarding a free province: more where there is a rare good. */
+export const MILITIA: Army = { light: 3, ranged: 2 };
+export const MILITIA_RARE: Army = { light: 4, ranged: 3 };
 /** Most units a province holds; a capital holds more. */
 export const GARRISON_CAP = 40;
 export const CAPITAL_CAP = 60;
@@ -77,6 +86,8 @@ export const SIEGE_PER_FORT = 3;
 export const AI_ATTACK_ODDS: Record<AiDifficulty, number> = { easy: 0.75, normal: 0.6, hard: 0.5 };
 /** The player's breathing period: before this round no AI power attacks or spies on the player (0: none). */
 export const GRACE_ROUNDS: Record<AiDifficulty, number> = { easy: 12, normal: 5, hard: 0 };
+/** With free land, realms start small: the breathing period is at least this long. */
+export const GRACE_FREE_LAND = 10;
 /** The player's next age costs this share less for each age it is behind the most advanced power (0: no discount). */
 export const CATCH_UP_DISCOUNT: Record<AiDifficulty, number> = { easy: 0.3, normal: 0.2, hard: 0 };
 /** The most the catch-up discount takes off an age's price. */
@@ -89,6 +100,8 @@ export const AI_RESERVE = 0.3;
 export const AI_AGE_SAVING = 0.45;
 /** How much more an AI power wants a capital than another province. */
 export const AI_CAPITAL_WANT = 1.5;
+/** How much an AI power wants a free province (another power's ordinary one is about 1.2). */
+export const AI_FREE_WANT = 1.4;
 /** How much more an AI power wants a province one step from the enemy's capital than one far from it (falls off with each step). */
 export const AI_PUSH = 0.5;
 /** Share of the movable units an attack leaves behind (more from a capital). */

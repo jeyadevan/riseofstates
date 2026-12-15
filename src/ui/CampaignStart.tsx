@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CAMPAIGN_TURNS, REALM_PROVINCES } from '../campaign/config';
 import { newCampaign } from '../campaign/generate';
 import type { CampaignSetup } from '../campaign/types';
 import { drawCampaignMap } from '../render/campaignMap';
@@ -26,8 +27,16 @@ const AGES: { age: 0 | 2 | 5; name: string }[] = [
 const PREVIEW_W = 480;
 const PREVIEW_H = 300;
 
-export function campaignSetupFrom(nation: NationKind, rivals: 4 | 5 | 6, difficulty: AiDifficulty, startAge: 0 | 2 | 5, seed: number): CampaignSetup {
-  return { seed, nation, rivals, difficulty, startAge };
+/**
+ * A new campaign's setup. Easy and normal have free land to grow into and,
+ * with `limit`, a last turn; hard has neither.
+ */
+export function campaignSetupFrom(nation: NationKind, rivals: 4 | 5 | 6, difficulty: AiDifficulty, startAge: 0 | 2 | 5, seed: number, limit = true): CampaignSetup {
+  const setup: CampaignSetup = { seed, nation, rivals, difficulty, startAge };
+  if (difficulty === 'hard') return setup;
+  setup.realm = REALM_PROVINCES;
+  if (limit) setup.turns = CAMPAIGN_TURNS;
+  return setup;
 }
 
 /** The World Campaign tab of the start screen: a new campaign's choices, Continue, and opening a campaign file. */
@@ -50,12 +59,14 @@ export function CampaignStart({
   const [rivals, setRivals] = useState<4 | 5 | 6>(5);
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal');
   const [startAge, setStartAge] = useState<0 | 2 | 5>(0);
+  const [limit, setLimit] = useState(true);
   const [seedText, setSeedText] = useState(() => String(Math.floor(Math.random() * 1_000_000)));
   const seedOk = seedText.trim() !== '' && Number.isFinite(Number(seedText));
   const seed = Math.abs(Math.floor(Number(seedText))) >>> 0;
-  const setup = campaignSetupFrom(nation, rivals, difficulty, startAge, seed);
+  const setup = campaignSetupFrom(nation, rivals, difficulty, startAge, seed, limit);
   // the preview depends only on what shapes the world
-  const world = useMemo(() => (seedOk ? newCampaign({ seed, nation: 'traders', rivals, difficulty: 'normal', startAge: 0 }) : null), [seed, seedOk, rivals]);
+  const hard = difficulty === 'hard';
+  const world = useMemo(() => (seedOk ? newCampaign(campaignSetupFrom('traders', rivals, hard ? 'hard' : 'normal', 0, seed)) : null), [seed, seedOk, rivals, hard]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -75,7 +86,7 @@ export function CampaignStart({
       <section className="start-setup">
         <h1 className="start-title">Rise of States</h1>
         {tabs}
-        <p className="start-lede">A long war over a world of provinces. Take turns on the map, fight the battles that matter, and be the last power standing.</p>
+        <p className="start-lede">A long war over a world of provinces. Take turns on the map, fight the battles that matter, and outlast or outgrow your rivals.</p>
 
         <form
           onSubmit={(e) => {
@@ -112,7 +123,31 @@ export function CampaignStart({
                 </label>
               ))}
             </div>
-            <p className="choice-note">Each rival is an AI power with about six provinces. Difficulty sets how boldly they attack and how much they earn.</p>
+            <p className="choice-note">Difficulty sets how boldly the AI powers attack and how much they earn.</p>
+            <p className="choice-note">
+              {hard
+                ? 'On Hard, the powers share out the whole world, about six provinces each.'
+                : `Each power starts with ${REALM_PROVINCES} provinces. The rest is free land, held by local militias, for anyone to take.`}
+            </p>
+          </fieldset>
+
+          <fieldset className="start-field">
+            <legend>Length</legend>
+            {hard ? (
+              <p className="choice-note">No turn limit on Hard: be the last power standing.</p>
+            ) : (
+              <>
+                <div className="segmented" role="radiogroup" aria-label="Length">
+                  {[true, false].map((l) => (
+                    <label key={String(l)} className={`segment${limit === l ? ' on' : ''}`}>
+                      <input type="radio" name="campaignLength" value={l ? 'limit' : 'open'} checked={limit === l} onChange={() => setLimit(l)} />
+                      {l ? `${CAMPAIGN_TURNS} turns` : 'No limit'}
+                    </label>
+                  ))}
+                </div>
+                <p className="choice-note">{limit ? 'The highest score after the last turn wins. Defeating every rival wins at once.' : 'Play until one power is left standing.'}</p>
+              </>
+            )}
           </fieldset>
 
           <fieldset className="start-field">
@@ -181,7 +216,7 @@ export function CampaignStart({
       <figure className="start-map">
         <canvas ref={canvasRef} style={{ width: PREVIEW_W, height: PREVIEW_H }} aria-label={`World for seed ${seed}`} />
         <figcaption>
-          Your nation is <span className="you-mark">blue</span>. Stars mark capitals, the numbers are garrisons, and coloured dots are rare goods, which pay
+          Your nation is <span className="you-mark">blue</span>{hard ? '' : ', and free land is grey'}. Stars mark capitals, the numbers are garrisons, and coloured dots are rare goods, which pay
           more Treasury.
         </figcaption>
       </figure>
