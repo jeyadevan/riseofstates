@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { rescueSide } from '../campaign/battle';
-import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PER_REGION, SCORE_PROVINCE } from '../campaign/config';
+import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE, SCORE_ELEVATOR, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PER_REGION, SCORE_PER_WONDER, SCORE_PROVINCE, WONDER_TURNS } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
 import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
 import { armySize } from '../campaign/army';
 import { humanPower, treatyWith } from '../campaign/diplomacy';
 import { validateCampaignCommand } from '../campaign/rules';
 import type { Standing } from '../campaign/score';
-import type { ProvinceView, RegionView, TopBar } from '../campaign/view';
+import type { ProvinceView, RegionView, TopBar, WonderRow } from '../campaign/view';
 import { powerColor } from '../render/colors';
 import { AGE_NAMES, SPY_MISSION_SIGHT, SPY_MISSION_SPIES, SPY_RAID_SPIES, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
@@ -68,6 +68,13 @@ function regionLine(r: RegionView): string {
   return `${r.name}: ${r.holder.you ? 'you hold' : `${r.holder.name} holds`} all ${r.of}.`;
 }
 
+/** What the list says of a wonder: whose it is, the work left, or what it needs. */
+function wonderStatus(w: WonderRow): string {
+  if (!w.holder) return w.needs ? `Needs the ${w.needs} Age` : `Unclaimed, costs ${w.cost}`;
+  const who = w.holder.you ? 'You' : w.holder.name;
+  return w.left > 0 ? `${who}, ${plural(w.left, 'turn')} left` : w.holder.you ? `You, in ${w.place}` : who;
+}
+
 export function CampaignTopBar({
   bar,
   inert = false,
@@ -95,6 +102,7 @@ export function CampaignTopBar({
                 The highest score after turn {bar.limit.turns} wins. A province scores {SCORE_PROVINCE[1]}, one with a rare good {SCORE_PROVINCE[2]}, a capital {SCORE_PROVINCE[3]}, and each age
                 you reach {SCORE_PER_AGE}. Each level a province is built up adds {SCORE_PER_BUILT}
                 {bar.regions.length > 0 && `, and holding a whole region ${SCORE_PER_REGION}`}.
+                {bar.wonders.length > 0 && ` Finished wonders score too: each wonder ${SCORE_PER_WONDER}, the Orbital Elevator ${SCORE_ELEVATOR}.`}
               </p>
             </div>
           </details>
@@ -113,6 +121,23 @@ export function CampaignTopBar({
                 ))}
               </ul>
               <p className="province-hint">Hold every province of a region for its bonus. Select a province to see its region on the map.</p>
+            </div>
+          </details>
+        )}
+        {bar.wonders.length > 0 && (
+          <details className="campaign-score">
+            <summary>{`Wonders ${bar.wonders.filter((w) => w.holder?.you && w.left === 0).length} of ${bar.wonders.length}`}</summary>
+            <div className="campaign-score-card">
+              <ul className="regions">
+                {bar.wonders.map((w) => (
+                  <li key={w.name} className={w.holder?.you ? 'you' : undefined}>
+                    <span className="region-name">{w.name}</span>
+                    <span className="region-held">{wonderStatus(w)}</span>
+                    <span className="region-bonus">{sentence(w.effect)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="province-hint">There is one of each, for whoever starts it first. Select a province of yours, not a capital, to raise one. Taking a province takes its wonder.</p>
             </div>
           </details>
         )}
@@ -257,6 +282,7 @@ export function ProvincePanel({
   onRecruit,
   onFortify,
   onBuild,
+  onWonder,
   onPropose,
   onBreak,
   onAskHelp,
@@ -276,6 +302,8 @@ export function ProvincePanel({
   onFortify: () => void;
   /** Raises this province of yours a level. */
   onBuild: () => void;
+  /** Starts the wonder of this age here. */
+  onWonder: (age: Age) => void;
   onPropose: () => void;
   onBreak: () => void;
   /** Asks the chosen ally for help; the escort is the units chosen in the garrison (`pick`). */
@@ -310,6 +338,14 @@ export function ProvincePanel({
         <p className="province-line">
           <span className="region-line">{regionLine(view.region)}</span> {sentence(view.region.bonus)}
           {view.region.holder?.you ? '.' : ' for whoever holds it all.'}
+        </p>
+      )}
+      {view.wonder && (
+        <p className="province-line">
+          <span className="region-line">{view.wonder.name}</span>
+          {view.wonder.left > 0 ? `, being built: done in ${plural(view.wonder.left, 'turn')}. ` : '. '}
+          {sentence(view.wonder.effect)}
+          {view.wonder.left > 0 ? ' once it stands.' : '.'}
         </p>
       )}
       {view.good && <p className="province-line">Rare good: {view.good}</p>}
@@ -444,7 +480,33 @@ export function ProvincePanel({
           {view.fortify.why && <span className="recruit-why">{view.fortify.why}</span>}
         </div>
       )}
+      {view.raise.length > 0 && <RaiseWonder rows={view.raise} onWonder={onWonder} />}
     </aside>
+  );
+}
+
+/** The wonders that can be raised in this province, or why none can now. */
+function RaiseWonder({ rows, onWonder }: { rows: ProvinceView['raise']; onWonder: (age: Age) => void }) {
+  // one reason for them all is said once
+  const all = rows.every((r) => r.why === rows[0]?.why) ? (rows[0]?.why ?? null) : null;
+  return (
+    <section className="province-wonders" aria-label="Raise a wonder">
+      <h3 className="province-head">Raise a wonder</h3>
+      <ul className="recruits">
+        {rows.map((r) => (
+          <li key={r.age} className="recruit-row">
+            <span className="recruit-name">{r.name}</span>
+            <button type="button" className="cmd" aria-label={`Build the ${r.name} for ${r.cost}`} disabled={r.why !== null} onClick={() => onWonder(r.age)}>
+              Build ({r.cost})
+            </button>
+            <span className="region-bonus province-gain">{`${sentence(r.effect)}, +${r.score} score`}</span>
+            {all === null && r.why && <span className="recruit-why">{r.why}</span>}
+          </li>
+        ))}
+      </ul>
+      {all && <p className="recruit-why">{all}</p>}
+      <p className="province-hint">Takes {WONDER_TURNS} turns. If the province falls first, the work is lost.</p>
+    </section>
   );
 }
 

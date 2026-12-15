@@ -28,9 +28,11 @@ import {
   SPY_ODDS,
   STORES_BONUS,
   WINNER_LOSS,
+  WONDER_BONUS,
 } from './config';
 import { inHeld } from './regions';
 import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle, type Province } from './types';
+import { hasWonder, STAR_FORTRESS, wonderTaken } from './wonders';
 
 /** One unit's fighting worth: hit points against damage dealt, at the age's tier. */
 export function unitStrength(unit: CampaignUnit, age: Age): number {
@@ -56,12 +58,13 @@ export function fortsAgainst(forts: number, attack?: Army): number {
   return Math.max(0, forts - Math.floor((attack?.siege ?? 0) / SIEGE_PER_FORT));
 }
 
-/** A province's defence against `attack` (or any attack without siege): its garrison under its owner, with forts, the level it is built up to, a highland region held whole and the capital's walls. */
+/** A province's defence against `attack` (or any attack without siege): its garrison under its owner, with forts, the level it is built up to, a highland region held whole, the Star Fortress and the capital's walls. */
 export function defenceStrength(c: Campaign, province: number, attack?: Army): number {
   const q = c.provinces[province];
   if (!q) return 0;
   const ground = inHeld(c, q.owner, q.id, 'highland') ? 1 + REGION_BONUS.highland : 1;
-  return armyStrength(c, q.owner, q.garrison) * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (1 + BUILT_DEFENCE * q.built) * ground * (q.level === 3 ? CAPITAL_BONUS : 1);
+  const star = hasWonder(c, q.owner, STAR_FORTRESS) ? 1 + WONDER_BONUS.defence : 1;
+  return armyStrength(c, q.owner, q.garrison) * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (1 + BUILT_DEFENCE * q.built) * ground * star * (q.level === 3 ? CAPITAL_BONUS : 1);
 }
 
 /** A rescue's defending side: the escort and the convoy's troops. */
@@ -265,6 +268,17 @@ function sacked(q: Province): void {
   q.built = Math.max(0, q.built - 1);
 }
 
+/** Units beaten back return to the province they set out from; they stood there before, so they always fit. */
+function goHome(q: Province, army: Army): void {
+  addArmy(q.garrison, army);
+  addArmy(q.fresh, army);
+}
+
+/** What is left of a garrison that held: all of it stays, even one over the limit. */
+function stays(c: Campaign, q: Province, left: Army): Army {
+  return trimArmy(left, Math.max(capOf(c, q), armySize(q.garrison)));
+}
+
 function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender' | null): void {
   c.pending = null;
   const from = c.provinces[b.from]!;
@@ -278,27 +292,24 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
     sacked(to);
     to.seen = null;
     to.stores = 0;
-    to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
+    to.garrison = trimArmy(r.attackerSurvivors, capOf(c, to));
     to.fresh = { ...to.garrison };
     // survivors the province cannot hold go back where they came from, as far as there is room
     const rest: Army = { ...r.attackerSurvivors };
     subtractArmy(rest, to.garrison);
     if (from.owner === b.attacker) {
-      const back = trimArmy(rest, capOf(from) - armySize(from.garrison));
+      const back = trimArmy(rest, capOf(c, from) - armySize(from.garrison));
       addArmy(from.garrison, back);
       addArmy(from.fresh, back);
     }
     to.forts = r.fortsLeft;
     if (how === 'surrender') log(c, b.attacker, 'surrender', to.id, `${to.name} surrendered to ${att.name}`);
     else log(c, b.attacker, 'captured', to.id, def.free ? `${att.name} took ${to.name}.` : `${att.name} took ${to.name} from ${def.name}`);
+    wonderTaken(c, to.id);
     if (def.capital === to.id) eliminate(c, b.defender, b.attacker);
   } else {
-    if (from.owner === b.attacker) {
-      const back = trimArmy(r.attackerSurvivors, capOf(from) - armySize(from.garrison));
-      addArmy(from.garrison, back);
-      addArmy(from.fresh, back);
-    }
-    to.garrison = trimArmy(r.defenderSurvivors, capOf(to));
+    if (from.owner === b.attacker) goHome(from, r.attackerSurvivors);
+    to.garrison = stays(c, to, r.defenderSurvivors);
     clampFresh(to);
     to.forts = r.fortsLeft;
     log(c, b.defender, 'held', to.id, def.free ? `The militia held ${to.name} against ${att.name}.` : `${def.name} held ${to.name} against ${att.name}`);
@@ -324,12 +335,13 @@ function settleSpy(c: Campaign, b: PendingBattle, r: BattleResult): void {
     sacked(to);
     to.seen = null;
     to.stores = 0;
-    to.garrison = trimArmy(r.attackerSurvivors, capOf(to));
+    to.garrison = trimArmy(r.attackerSurvivors, capOf(c, to));
     to.fresh = { ...to.garrison };
     to.forts = r.fortsLeft;
     log(c, b.attacker, 'overthrow', to.id, theirs ? `${theirs}'s spies overthrew your rule in ${to.name}.` : `Your spy overthrew ${def}'s rule in ${to.name}.`);
+    wonderTaken(c, to.id);
   } else {
-    to.garrison = trimArmy(r.defenderSurvivors, capOf(to));
+    to.garrison = stays(c, to, r.defenderSurvivors);
     clampFresh(to);
     to.forts = r.fortsLeft;
     // the turn it was caught in, then ALERT_TURNS more
@@ -345,7 +357,7 @@ function settleSpy(c: Campaign, b: PendingBattle, r: BattleResult): void {
  */
 export function deliver(c: Campaign, province: number, troops: Army, wagons: number): Army {
   const q = c.provinces[province]!;
-  const joined = trimArmy(troops, capOf(q) - armySize(q.garrison));
+  const joined = trimArmy(troops, capOf(c, q) - armySize(q.garrison));
   addArmy(q.garrison, joined);
   q.stores = Math.min(MAX_STORES, q.stores + Math.max(0, wagons));
   return joined;
@@ -362,8 +374,8 @@ function settleRescue(c: Campaign, b: PendingBattle, r: BattleResult): void {
   const cargo = b.rescue!;
   const from = c.provinces[b.from]!;
   const to = c.provinces[b.to]!;
-  if (from.owner === b.attacker) addArmy(from.garrison, trimArmy(r.attackerSurvivors, capOf(from) - armySize(from.garrison)));
-  addArmy(to.garrison, trimArmy(r.defenderSurvivors, capOf(to) - armySize(to.garrison)));
+  if (from.owner === b.attacker) addArmy(from.garrison, r.attackerSurvivors);
+  addArmy(to.garrison, r.defenderSurvivors);
   const won = r.winner === 'defender';
   const wagons = won ? (r.arrived?.wagons ?? 0) : 0;
   // what arrived is, from here on, what found room
@@ -386,7 +398,7 @@ function withdraw(c: Campaign, power: number, from: number, army: Army): void {
   for (const j of [...p.land, ...p.sea]) {
     const q = c.provinces[j]!;
     if (q.owner !== power) continue;
-    const free = capOf(q) - armySize(q.garrison);
+    const free = capOf(c, q) - armySize(q.garrison);
     if (free > room) {
       room = free;
       best = j;
@@ -413,6 +425,7 @@ function eliminate(c: Campaign, loser: number, captor: number): void {
     q.seen = null;
     q.garrison = {};
     q.fresh = {};
+    wonderTaken(c, q.id);
   }
   log(c, captor, 'eliminated', out.capital, `${out.name} fell with its capital`);
   if (out.ai === null) c.outcome = 'lost';

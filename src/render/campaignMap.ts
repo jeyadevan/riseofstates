@@ -1,13 +1,14 @@
 /**
  * Draws the World Campaign's map: provinces in their owner's colour, the
  * borders between provinces and between powers, sea lanes, and at each
- * province its garrison, forts, capital star and rare good. The land is
+ * province its garrison, forts, capital star, wonder and rare good. The land is
  * built once per change of hands into an image of one pixel per grid cell;
  * borders and labels are drawn over it at screen scale.
  */
 import { armySize } from '../campaign/army';
 import { regionOf } from '../campaign/regions';
 import type { Campaign } from '../campaign/types';
+import { wonderAt } from '../campaign/wonders';
 import type { Mark } from '../campaign/view';
 import type { MapView } from '../ui/campaignMapView';
 import { powerColor, SELECT_COLOR } from './colors';
@@ -122,6 +123,19 @@ function wagon(ctx: CanvasRenderingContext2D, x: number, y: number): void {
     ctx.strokeStyle = PARCHMENT;
     ctx.stroke();
   }
+}
+
+/** A wonder: a small stepped pyramid standing on (x, y), brass once finished and an outline while it is being built. */
+function monument(ctx: CanvasRenderingContext2D, x: number, y: number, finished: boolean): void {
+  ctx.beginPath();
+  ctx.moveTo(x - 9, y);
+  for (const [dx, dy] of [[-9, -4], [-6, -4], [-6, -8], [-3, -8], [-3, -13], [3, -13], [3, -8], [6, -8], [6, -4], [9, -4], [9, 0]] as const) ctx.lineTo(x + dx, y + dy);
+  ctx.closePath();
+  ctx.fillStyle = finished ? BRASS : 'rgba(16,21,29,0.86)';
+  ctx.fill();
+  ctx.strokeStyle = finished ? INK : BRASS;
+  ctx.lineWidth = 1;
+  ctx.stroke();
 }
 
 /** A province the player has a report of: a small open eye. */
@@ -263,6 +277,8 @@ export function drawCampaignMap(
       ctx.strokeStyle = INK;
       ctx.stroke();
     }
+    const wonder = wonderAt(c, p.id);
+    if (wonder) monument(ctx, x, y - bh / 2 - 3, wonder.left === 0);
     if (p.good) {
       ctx.beginPath();
       ctx.arc(x - bw / 2 - 7, y, 4.5, 0, Math.PI * 2);

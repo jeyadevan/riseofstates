@@ -138,7 +138,7 @@ describe('the spy mission resolved', () => {
     applyBattleResult(c, b, { winner: 'attacker', attackerSurvivors: turned, defenderSurvivors: { light: 3 }, fortsLeft: 1 });
     expect(c.pending).toBeNull();
     expect(to.owner).toBe(0);
-    expect(Object.values(to.garrison).reduce((s, n) => s + n, 0)).toBe(capOf(to));
+    expect(Object.values(to.garrison).reduce((s, n) => s + n, 0)).toBe(capOf(c, to));
     expect(to.fresh).toEqual(to.garrison);
     expect(to.stores).toBe(0);
     expect(to.forts).toBe(1);
@@ -198,7 +198,7 @@ describe('alert in saves', () => {
 
   it('a v3 campaign save loads with no province on alert', () => {
     const file = JSON.parse(saveCampaign(campaign())) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(11);
+    expect(file.version).toBe(12);
     for (const q of file.campaign.provinces) delete (q as Partial<Province>).alertUntil;
     file.version = 3;
     const c = loadCampaign(JSON.stringify(file));
@@ -254,7 +254,7 @@ describe('a fought spy mission', () => {
   it('the report names only the turned soldiers the province kept, and none when there are none', () => {
     const big = sent();
     const report = settleBattle(big.c, { winner: 'attacker', attackerSurvivors: { light: 70 }, defenderSurvivors: {}, fortsLeft: 0 }, true);
-    expect(report.spy).toEqual({ turned: { light: capOf(big.to) } });
+    expect(report.spy).toEqual({ turned: { light: capOf(big.c, big.to) } });
     const empty = sent();
     expect(settleBattle(empty.c, { winner: 'attacker', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0 }, false).spy).toBeUndefined();
   });

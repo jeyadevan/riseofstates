@@ -1,7 +1,7 @@
 /**
  * Campaign balance: whole campaigns played out by the AI powers, the player
- * either doing nothing ('passive'), never attacking but buying ages, province
- * levels, forts and troops ('builder'), or playing its turns by the normal
+ * either doing nothing ('passive'), never attacking but buying ages, wonders,
+ * province levels, forts and troops ('builder'), or playing its turns by the normal
  * AI's rules ('ai-like'). Hard is pinned to how it played before easy and normal
  * were made gentler; easy and normal are held to their targets.
  */
@@ -11,7 +11,7 @@ import { resolvePending } from '../src/campaign/battle';
 import { newCampaign } from '../src/campaign/generate';
 import { applyCampaignCommand } from '../src/campaign/rules';
 import { RECRUITABLE, type CampaignSetup } from '../src/campaign/types';
-import type { AiDifficulty } from '../src/sim/types';
+import type { Age, AiDifficulty } from '../src/sim/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
 
 type Policy = 'passive' | 'builder' | 'ai-like';
@@ -36,6 +36,7 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
       else if (policy === 'builder') {
         applyCampaignCommand(c, 0, { kind: 'research' });
         for (const q of c.provinces.filter((p) => p.owner === 0)) {
+          for (let age = c.powers[0]!.age; age >= 0; age--) applyCampaignCommand(c, 0, { kind: 'wonder', province: q.id, age: age as Age });
           applyCampaignCommand(c, 0, { kind: 'build', province: q.id });
           if (c.round <= 8) continue;
           applyCampaignCommand(c, 0, { kind: 'fortify', province: q.id });
@@ -102,7 +103,7 @@ describe('campaign balance', () => {
   }, 120000);
 });
 
-/** As the start screen sets it up: free land, province levels, regions, the bonus for not attacking and a turn limit. */
+/** As the start screen sets it up: free land, province levels, regions, wonders, the bonus for not attacking and a turn limit. */
 describe('campaign balance with free land', () => {
   const play = (d: AiDifficulty, policy: Policy, seeds = SEEDS) => seeds.map((s) => simulate(d, policy, s, campaignSetupFrom('traders', 5, d, 0, s)));
   const lostAt = (line: string) => Number(/^lost at round (\d+)/.exec(line)?.[1] ?? Infinity);
@@ -121,7 +122,7 @@ describe('campaign balance with free land', () => {
     expect(out.filter((l) => lostAt(l) < 25).length).toBeLessThanOrEqual(4);
   }, 120000);
 
-  it('easy and normal: a player who builds up every turn but never attacks wins none', () => {
+  it('easy and normal: a player who builds up and raises wonders but never attacks wins none', () => {
     for (const d of ['easy', 'normal'] as const) expect(play(d, 'builder').filter((l) => l.startsWith('won'))).toEqual([]);
   }, 120000);
 });

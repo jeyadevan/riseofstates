@@ -5,13 +5,14 @@
  */
 import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
-import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS } from './config';
+import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS, WONDER_PRICE } from './config';
 import { onDuty } from './convoy';
 import { allied, atPeace, isFree, treatyWith } from './diplomacy';
 import { scoreOf, standings, type Standing } from './score';
 import { ageCost, armySize, buildCost, capOf, fortCost, income, incomeFrom, skipBonus, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { bonusText, holderOf, regionOf } from './regions';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type PeaceTerm, type Region } from './types';
+import { hasWonder, SPACE_CENTRE, wonderAt, wonderEffect, wonderName, wonderOwner, wonderScore } from './wonders';
 
 export interface TopBar {
   turn: number;
@@ -28,6 +29,21 @@ export interface TopBar {
   allies: { id: number; name: string }[];
   /** The world's regions (empty without them). */
   regions: RegionView[];
+  /** The world's eight wonders, by age (empty without them). */
+  wonders: WonderRow[];
+}
+
+/** A wonder: who has claimed it and where, and the turns of work left (0 once it stands). */
+export interface WonderRow {
+  name: string;
+  effect: string;
+  cost: number;
+  score: number;
+  /** The age it needs, while yours is earlier. */
+  needs: string | null;
+  holder: { id: number; name: string; you: boolean } | null;
+  place: string;
+  left: number;
 }
 
 /** A region: its bonus, how many `of` its provinces you hold, and the power holding them all. */
@@ -70,7 +86,7 @@ export interface ProvinceView {
   forts: number | null;
   /** Empty unless the player can see it (`sight` full). */
   garrison: UnitRow[];
-  /** full: yours or an ally's; border: an enemy's next to yours (band and forts); far: an enemy's further away. */
+  /** full: yours or an ally's, or any with the Space Centre; border: an enemy's next to yours (band and forts); far: an enemy's further away. */
   sight: 'full' | 'border' | 'far';
   /** A border province's troops: "11 to 20 troops". */
   band: string | null;
@@ -91,6 +107,10 @@ export interface ProvinceView {
   } | null;
   /** The region it is in; null without regions. */
   region: RegionView | null;
+  /** The wonder standing or being built here (`left` turns of work). */
+  wonder: { name: string; effect: string; left: number } | null;
+  /** Your province, with room for one: the wonders your age allows and nobody has claimed, `why` each cannot be started now. */
+  raise: { age: Age; name: string; effect: string; cost: number; score: number; why: string | null }[];
   relation: 'yours' | 'ally' | 'peace' | 'war';
   /** Supply wagons stored here. */
   stores: number;
@@ -150,6 +170,24 @@ export function topBar(c: Campaign, power: number): TopBar {
     skipBonus: p.ai === null ? skipBonus(c) : 0,
     allies: c.allies.map((id) => ({ id, name: c.powers[id]!.name })),
     regions: c.regions.map((r) => regionView(c, power, r)),
+    wonders: c.setup.wonders ? AGES.map((age) => wonderRow(c, power, age)) : [],
+  };
+}
+
+const AGES = WONDER_PRICE.map((_, age) => age as Age);
+
+function wonderRow(c: Campaign, power: number, age: Age): WonderRow {
+  const w = c.wonders.find((x) => x.age === age);
+  const id = w ? wonderOwner(c, w) : -1;
+  return {
+    name: wonderName(age),
+    effect: wonderEffect(age),
+    cost: WONDER_PRICE[age]!,
+    score: wonderScore(age),
+    needs: c.powers[power]!.age < age ? AGE_NAMES[age]! : null,
+    holder: w ? { id, name: c.powers[id]!.name, you: id === power } : null,
+    place: w ? c.provinces[w.province]!.name : '',
+    left: w?.left ?? 0,
   };
 }
 
@@ -203,7 +241,7 @@ export function mapLabels(c: Campaign, power: number): Map<number, { troops: str
 /** How much of province `id` the player `power` sees. */
 function sightOf(c: Campaign, power: number, id: number): ProvinceView['sight'] {
   const q = c.provinces[id]!;
-  if (q.owner === power || allied(c, power, q.owner)) return 'full';
+  if (q.owner === power || allied(c, power, q.owner) || hasWonder(c, power, SPACE_CENTRE)) return 'full';
   return [...q.land, ...q.sea].some((j) => c.provinces[j]!.owner === power) ? 'border' : 'far';
 }
 
@@ -265,7 +303,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     for (const k of RECRUITABLE) {
       if (UNIT_DEFS[k].minAge > me.age) continue;
       const cost = unitCost(c, power, k);
-      const most = Math.max(0, Math.min(Math.floor(me.treasury / cost), capOf(q) - armySize(q.garrison)));
+      const most = Math.max(0, Math.min(Math.floor(me.treasury / cost), capOf(c, q) - armySize(q.garrison)));
       const check = validateCampaignCommand(c, power, { kind: 'recruit', province: id, unit: k, count: 1 });
       recruit.push({ kind: k, name: UNIT_DEFS[k].names[me.age], cost, most, why: most < 1 && !check.ok ? check.reason : null });
     }
@@ -287,6 +325,14 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     growth = { level: q.built + 1, most: MAX_BUILT + 1, earns: mine ? earns : null, next };
   }
   const region = regionOf(c, id);
+  const w = wonderAt(c, id);
+  const raise: ProvinceView['raise'] = [];
+  if (c.setup.wonders && mine && !w && q.level !== 3)
+    for (const age of AGES) {
+      if (age > me.age || c.wonders.some((x) => x.age === age)) continue;
+      const check = validateCampaignCommand(c, power, { kind: 'wonder', province: id, age });
+      raise.push({ age, name: wonderName(age), effect: wonderEffect(age), cost: WONDER_PRICE[age]!, score: wonderScore(age), why: check.ok ? null : check.reason });
+    }
   const relation = mine ? 'yours' : allied(c, power, owner.id) ? 'ally' : atPeace(c, power, owner.id) ? 'peace' : 'war';
   let diplomacy: ProvinceView['diplomacy'] = null;
   if (!mine && owner.alive && owner.ai !== null) {
@@ -362,6 +408,8 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     fortify,
     growth,
     region: region && regionView(c, power, region),
+    wonder: w && { name: wonderName(w.age), effect: wonderEffect(w.age), left: w.left },
+    raise,
     relation,
     stores: q.stores,
     diplomacy,
@@ -393,7 +441,7 @@ export function mapBadges(c: Campaign, power: number): { province: number; kind:
   for (const q of c.provinces) {
     if (q.owner === power) continue;
     if (allied(c, power, q.owner)) out.push({ province: q.id, kind: 'ally' });
-    else if (q.seen) out.push({ province: q.id, kind: 'seen' });
+    else if (q.seen && sightOf(c, power, q.id) !== 'full') out.push({ province: q.id, kind: 'seen' });
   }
   if (c.convoy && c.provinces[c.convoy.province]?.owner === power) out.push({ province: c.convoy.province, kind: 'convoy' });
   return out;

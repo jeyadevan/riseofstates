@@ -63,6 +63,15 @@ export interface Region {
   told: number;
 }
 
+/** A wonder someone has claimed (see wonders.ts): it belongs to whoever holds its province. */
+export interface Wonder {
+  /** Which one: the age that may build it. */
+  age: Age;
+  province: number;
+  /** Turns of work left; 0 once it stands. */
+  left: number;
+}
+
 /** What the player last saw in another power's province, and the round it was seen. */
 export interface Report {
   round: number;
@@ -123,6 +132,8 @@ export interface CampaignSetup {
   growth?: true;
   /** Provinces are grouped into regions with a bonus for holding all of one (absent: no regions). */
   regions?: true;
+  /** Wonders can be raised in the provinces (absent: no wonders). */
+  wonders?: true;
   /** The last turn: when it ends the highest score wins (absent: no limit). */
   turns?: number;
   /** Tests: the player's power is played by the AI too. */
@@ -190,7 +201,7 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder';
   province: number;
   text: string;
 }
@@ -230,4 +241,6 @@ export interface Campaign {
   skips: number;
   /** The world's regions; empty without them. */
   regions: Region[];
+  /** The wonders claimed so far, in the order they were begun. */
+  wonders: Wonder[];
 }
