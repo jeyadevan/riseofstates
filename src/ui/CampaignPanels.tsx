@@ -581,7 +581,11 @@ function HelpForm({ help, escort, onAskHelp }: { help: NonNullable<ProvinceView[
     <section className="province-help" aria-label="Ask an ally for help">
       <h3 className="province-head">Ask an ally for help</h3>
       {help.convoy && <p className="province-line">{help.convoy}</p>}
-      {help.why ? (
+      {help.allies.length === 0 ? (
+        <p className="province-hint">
+          You have no allies yet. Select a rival's province and propose an alliance. An ally can send supplies or troops, and you fight a rescue battle if they are ambushed on the way.
+        </p>
+      ) : help.why ? (
         // the convoy bound here already says why no other can come
         !help.convoy && <p className="recruit-why">{help.why}</p>
       ) : (
@@ -606,7 +610,9 @@ function HelpForm({ help, escort, onAskHelp }: { help: NonNullable<ProvinceView[
               </label>
             ))}
           </div>
-          <p className="province-hint">Escort: the units chosen above ({escort}). The convoy arrives next turn, and the enemy next door may ambush it.</p>
+          <p className="province-hint">
+            Escort: the units chosen above ({escort}). The convoy arrives next turn. If an enemy next door ambushes it, you fight a rescue battle to bring it through.
+          </p>
           <button type="button" className="cmd" disabled={ally === null} onClick={() => ally !== null && onAskHelp(ally, kind)}>
             Send for help
           </button>
