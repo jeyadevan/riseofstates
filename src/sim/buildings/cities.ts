@@ -14,14 +14,13 @@ import {
   UNIT_DEFS,
   CITY_TIER_CHECK_TICKS,
   LARGE_CITY_GARRISON,
-  LARGE_CITY_HP,
   LARGE_CITY_KINDS,
   LARGE_CITY_MIN_AGE,
   SMALL_CITY_GARRISON,
 } from '../config';
 import { borderRadius, inCityRadius } from '../territory/borders';
 import { AIR_UNITS, NAVAL_UNITS, type BuildingKind, type PlayerId } from '../types';
-import { buildingCenter, hostile, type Building, type World } from '../world';
+import { buildingCenter, buildingMaxHp, hostile, type Building, type World } from '../world';
 
 export function largeCityThreshold(world: World, city: Building): number {
   return world.players[city.owner]?.nation === 'builders' ? BUILDERS_LARGE_CITY_KINDS : LARGE_CITY_KINDS;
@@ -46,8 +45,9 @@ export function distinctKindsInRadius(world: World, city: Building): number {
 export function promoteToLarge(world: World, city: Building): void {
   if (city.tier === 1) return;
   city.tier = 1;
-  const gain = LARGE_CITY_HP - city.maxHp;
-  city.maxHp = LARGE_CITY_HP;
+  const maxHp = buildingMaxHp(world, city.owner, 'city', true);
+  const gain = maxHp - city.maxHp;
+  city.maxHp = maxHp;
   city.hp = Math.min(city.maxHp, city.hp + gain);
   world.bordersDirty = true;
   world.events.push({ kind: 'notice', player: city.owner, text: 'A city has grown into a Large City' });
@@ -96,6 +96,7 @@ export function captureCity(world: World, city: Building, newOwner: PlayerId): v
   const legion = world.players[newOwner]?.nation === 'legion';
   city.owner = newOwner;
   city.reduced = false;
+  city.maxHp = buildingMaxHp(world, newOwner, 'city', city.tier === 1);
   city.hp = city.maxHp * (legion ? 1 : CAPTURED_HP_FRACTION);
   city.captureBy = -1;
   city.captureTime = 0;
@@ -117,6 +118,12 @@ export function captureCity(world: World, city: Building, newOwner: PlayerId): v
       continue;
     }
     b.owner = newOwner;
+    // Wardens' stronger walls come and go with their owner
+    const maxHp = buildingMaxHp(world, newOwner, b.kind);
+    if (maxHp !== b.maxHp) {
+      b.hp *= maxHp / b.maxHp;
+      b.maxHp = maxHp;
+    }
     b.queue.length = 0;
     delete b.queuePaid;
     b.trainElapsed = 0;

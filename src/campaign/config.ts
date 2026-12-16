@@ -81,7 +81,11 @@ export const DIFFICULTY_INCOME: Record<AiDifficulty, number> = { easy: 0.8, norm
 /** Nation perks on the campaign map. */
 export const TRADERS_INCOME = 1.15;
 export const BUILDERS_FORT = 2 / 3;
+export const BUILDERS_LEVEL = 2 / 3;
 export const LEGION_UNIT = 0.9;
+export const SAGES_AGE = 0.85;
+export const RIDERS_CAVALRY = 0.75;
+export const WARDENS_DEFENCE = 1.15;
 
 // ── Battles ─────────────────────────────────────────────────────────────────
 

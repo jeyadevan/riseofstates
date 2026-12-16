@@ -162,7 +162,7 @@ describe('what each wonder gives', () => {
   });
   it('the Exhibition Palace: forts and levels cost 25% less', () => {
     expect(both(5, (c) => fortCost(c, 0, lands(c)[0]!.id))).toEqual([40, 30]);
-    expect(both(5, (c) => buildCost(c, lands(c)[0]!.id)!)).toEqual([120, 90]);
+    expect(both(5, (c) => buildCost(c, lands(c)[0]!.id)!)).toEqual([80, 60]);
   });
   it("the Space Centre: every province's troops are seen", () => {
     const c = start();
@@ -308,7 +308,7 @@ describe('fought battles and saves', () => {
     raise(c, lands(c)[0]!.id, 0);
     expect(loadCampaign(saveCampaign(c))).toEqual(c);
     const file = JSON.parse(saveCampaign(start())) as { version: number; campaign: Partial<Campaign> };
-    expect(file.version).toBe(14);
+    expect(file.version).toBe(15);
     delete file.campaign.wonders;
     delete file.campaign.setup!.wonders;
     file.version = 11;

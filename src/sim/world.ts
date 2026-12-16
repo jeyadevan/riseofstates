@@ -17,6 +17,8 @@ import {
   START_STORED,
   UNIT_DEFS,
   SPATIAL_CELL,
+  LARGE_CITY_HP,
+  WARDENS_WALLS,
 } from './config';
 import { inFirstPart, matchMap, orbit, seatsOf, type GeneratedMap, type MapKind } from './map/generate';
 import { SpatialGrid } from './map/spatial';
@@ -587,6 +589,12 @@ export function unitMaxHp(kind: UnitKind, tier: number): number {
   return UNIT_DEFS[kind].hp * tierScale(tier);
 }
 
+/** A building's full health: Wardens' cities and forts have more. */
+export function buildingMaxHp(world: World, owner: PlayerId, kind: BuildingKind, large = false): number {
+  const hp = kind === 'city' && large ? LARGE_CITY_HP : BUILDING_DEFS[kind].hp;
+  return (kind === 'city' || kind === 'fort') && world.players[owner]?.nation === 'wardens' ? Math.round(hp * WARDENS_WALLS) : hp;
+}
+
 export function spawnUnit(world: World, owner: PlayerId, kind: UnitKind, x: number, y: number, tier = 0): Unit {
   const id = world.nextId++;
   const maxHp = unitMaxHp(kind, tier);
@@ -635,6 +643,7 @@ export function placeBuilding(
   complete: boolean,
 ): Building {
   const def = BUILDING_DEFS[kind];
+  const maxHp = buildingMaxHp(world, owner, kind);
   const id = world.nextId++;
   const b: Building = {
     id,
@@ -644,8 +653,8 @@ export function placeBuilding(
     tx,
     ty,
     size: def.size,
-    hp: complete ? def.hp : def.hp * 0.1,
-    maxHp: def.hp,
+    hp: complete ? maxHp : maxHp * 0.1,
+    maxHp,
     progress: complete ? 1 : 0,
     queue: [],
     trainElapsed: 0,

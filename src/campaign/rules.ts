@@ -16,6 +16,7 @@ import {
   AI_SPY_TURNS,
   BUILD_PRICE,
   BUILDERS_FORT,
+  BUILDERS_LEVEL,
   BUILT_INCOME,
   CARD_BONUS,
   CATCH_UP_CAP,
@@ -37,6 +38,8 @@ import {
   PEACE_REFUSAL_TURNS,
   REFUSAL_TURNS,
   REGION_BONUS,
+  RIDERS_CAVALRY,
+  SAGES_AGE,
   LOOK_PRICE,
   SKIP_BONUS,
   SPY_MISSION_PRICE,
@@ -133,7 +136,9 @@ const works = (c: Campaign, power: number) => (hasWonder(c, power, PALACE) ? 1 -
 export function buildCost(c: Campaign, province: number): number | null {
   const q = c.provinces[province];
   const price = BUILD_PRICE[q?.built ?? 0];
-  return price === undefined ? null : Math.round(price * works(c, q?.owner ?? -1));
+  // with all six nations, the Builders' power covers levels as well as forts
+  const nation = c.setup.nations && c.powers[q?.owner ?? -1]?.nation === 'builders' ? BUILDERS_LEVEL : 1;
+  return price === undefined ? null : Math.round(price * nation * works(c, q?.owner ?? -1));
 }
 
 /** The tribute `payer` pays each turn while a peace holds: a share of its income now. */
@@ -144,7 +149,7 @@ export function tributeFor(c: Campaign, payer: number): number {
 export function unitCost(c: Campaign, power: number, unit: CampaignUnit): number {
   const p = c.powers[power];
   if (!p) return 0;
-  return Math.round(UNIT_PRICE[unit] * (1 + UNIT_PRICE_PER_AGE * p.age) * (p.nation === 'legion' ? LEGION_UNIT : 1) * (1 - bonusShare(c, power, 'recruiting')) * (hasWonder(c, power, RING) ? 1 - WONDER_BONUS.soldiers : 1));
+  return Math.round(UNIT_PRICE[unit] * (1 + UNIT_PRICE_PER_AGE * p.age) * (p.nation === 'legion' ? LEGION_UNIT : p.nation === 'riders' && unit === 'cavalry' ? RIDERS_CAVALRY : 1) * (1 - bonusShare(c, power, 'recruiting')) * (hasWonder(c, power, RING) ? 1 - WONDER_BONUS.soldiers : 1));
 }
 
 export function fortCost(c: Campaign, power: number, province: number): number {
@@ -157,12 +162,12 @@ export function fortCost(c: Campaign, power: number, province: number): number {
  * What the power's next age costs, or null in the last age. The player's is
  * cheaper for each age it is behind the most advanced power still in the
  * game (easy and normal) and after a Gathering of Scholars, and any power's for each learned region it
- * holds and for the Great Cathedral.
+ * holds, for the Great Cathedral and as the Sages.
  */
 export function ageCost(c: Campaign, power: number): number | null {
   const p = c.powers[power];
   if (!p || p.age >= LAST_AGE) return null;
-  const base = (AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age) * (1 - bonusShare(c, power, 'learned')) * (hasWonder(c, power, CATHEDRAL) ? 1 - WONDER_BONUS.ages : 1);
+  const base = (AGE_PRICE_BASE + AGE_PRICE_PER_AGE * p.age) * (p.nation === 'sages' ? SAGES_AGE : 1) * (1 - bonusShare(c, power, 'learned')) * (hasWonder(c, power, CATHEDRAL) ? 1 - WONDER_BONUS.ages : 1);
   if (p.ai !== null) return Math.round(base);
   const leader = Math.max(...c.powers.filter((q) => q.alive).map((q) => q.age));
   const off = Math.min(CATCH_UP_CAP, CATCH_UP_DISCOUNT[c.setup.difficulty] * Math.max(0, leader - p.age));

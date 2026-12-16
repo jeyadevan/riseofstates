@@ -14,7 +14,7 @@ import { garrisonCapacity } from '../sim/buildings/cities';
 import { canFight } from '../sim/units/combat';
 import { cargoCount } from '../sim/units/transport';
 import { territorialTimeLeft, territoryFraction } from '../sim/victory';
-import { popLimit } from '../sim/buildings/production';
+import { popLimit, trainTime } from '../sim/buildings/production';
 import { cityLimit } from '../sim/territory/borders';
 import { isAir, isNaval, unitName } from '../sim/units/kinds';
 import type { BuildingKind, Cost, EntityId, RareGood, ResourceKind, TrackKind, UnitKind } from '../sim/types';
@@ -270,7 +270,7 @@ export function hudSelection(world: World, player: number, ids: readonly EntityI
       slots: def.slots,
       resource: def.resource,
       queue: first.queue.map((k) => ({ kind: k, name: unitName(k, 0) })),
-      trainFrac: head ? Math.min(1, first.trainElapsed / UNIT_DEFS[head].trainTime) : 0,
+      trainFrac: head ? Math.min(1, first.trainElapsed / trainTime(world.players[first.owner], head)) : 0,
       trains: own
         ? (inSpyMission(world, player) ? [] : def.trains).map((k, i) => {
             const p = world.players[player];

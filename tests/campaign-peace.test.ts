@@ -60,7 +60,7 @@ describe('making peace', () => {
       expect(Object.keys(w).slice(-2)).toEqual(['peaceFrom', 'offerFrom']);
     }
     const file = JSON.parse(saveCampaign(c)) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(14);
+    expect(file.version).toBe(15);
     delete (file.campaign as Partial<Campaign>).treaties;
     delete (file.campaign as Partial<Campaign>).peaceOffers;
     for (const w of file.campaign.powers) {

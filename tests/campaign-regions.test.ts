@@ -112,6 +112,7 @@ describe('what holding a region does', () => {
 
   it('a learned region makes the next age 10% cheaper, for a rival too', () => {
     const c = start();
+    c.powers[1]!.nation = 'builders'; // not Sages, whose ages are cheaper
     const { r, last } = nearly(c, 'learned');
     expect(ageCost(c, 0)).toBe(300);
     c.provinces[last]!.owner = 0;

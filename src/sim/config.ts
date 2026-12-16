@@ -222,6 +222,10 @@ export const TRADERS_MAX_OVER_CAP = 50; // spec
 export const BUILDERS_RADIUS_BONUS = 4; // spec
 export const BUILDERS_LARGE_CITY_KINDS = 4; // spec
 export const LEGION_MILITARY_DISCOUNT = 0.75; // spec: −25%
+// the World Campaign's other three (docs/superpowers/specs/2026-12-16-nations-design.md)
+export const SAGES_RESEARCH = 0.9;
+export const RIDERS_TRAINING = 1.2;
+export const WARDENS_WALLS = 1.15;
 
 // ── Movement ───────────────────────────────────────────────────────────────
 export const ARRIVE_EPSILON = 0.25; // tiles

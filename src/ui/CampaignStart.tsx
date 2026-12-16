@@ -1,17 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CAMPAIGN_TURNS, REALM_PROVINCES } from '../campaign/config';
 import { newCampaign } from '../campaign/generate';
+import { nationsFor } from '../campaign/nations';
 import type { CampaignSetup } from '../campaign/types';
 import { drawCampaignMap } from '../render/campaignMap';
 import type { AiDifficulty, NationKind } from '../sim/types';
 import { fitLand } from './campaignMapView';
 import type { CampaignMeta } from './storage';
 
-const NATIONS: { kind: NationKind; name: string; power: string }[] = [
-  { kind: 'traders', name: 'Traders', power: '+15% Treasury income.' },
-  { kind: 'builders', name: 'Builders', power: 'Forts cost a third less.' },
-  { kind: 'legion', name: 'Legion', power: '+10% strength in auto-resolve, and units cost a tenth less.' },
-];
 const RIVALS = [4, 5, 6] as const;
 const DIFFICULTIES: { kind: AiDifficulty; name: string }[] = [
   { kind: 'easy', name: 'Easy' },
@@ -30,7 +26,7 @@ const PREVIEW_H = 300;
 /**
  * A new campaign's setup. Easy and normal have free land to grow into,
  * provinces to build up, regions to hold, wonders to raise, cards to earn, trade
- * with rivals, pacts between them and, with `limit`, a last turn; hard has none of them.
+ * with rivals, pacts between them, rivals of all six nations and, with `limit`, a last turn; hard has none of them.
  */
 export function campaignSetupFrom(nation: NationKind, rivals: 4 | 5 | 6, difficulty: AiDifficulty, startAge: 0 | 2 | 5, seed: number, limit = true): CampaignSetup {
   const setup: CampaignSetup = { seed, nation, rivals, difficulty, startAge };
@@ -42,6 +38,7 @@ export function campaignSetupFrom(nation: NationKind, rivals: 4 | 5 | 6, difficu
   setup.cards = true;
   setup.trade = true;
   setup.pacts = true;
+  setup.nations = true;
   if (limit) setup.turns = CAMPAIGN_TURNS;
   return setup;
 }
@@ -62,7 +59,7 @@ export function CampaignStart({
   onContinue: () => void;
   onOpen: (text: string) => void;
 }) {
-  const [nation, setNation] = useState<NationKind>('traders');
+  const [chosen, setNation] = useState<NationKind>('traders');
   const [rivals, setRivals] = useState<4 | 5 | 6>(5);
   const [difficulty, setDifficulty] = useState<AiDifficulty>('normal');
   const [startAge, setStartAge] = useState<0 | 2 | 5>(0);
@@ -70,6 +67,9 @@ export function CampaignStart({
   const [seedText, setSeedText] = useState(() => String(Math.floor(Math.random() * 1_000_000)));
   const seedOk = seedText.trim() !== '' && Number.isFinite(Number(seedText));
   const seed = Math.abs(Math.floor(Number(seedText))) >>> 0;
+  // hard has only the first three nations: one of the others gives way to the first there
+  const nations = nationsFor(difficulty !== 'hard');
+  const nation = nations.some((n) => n.kind === chosen) ? chosen : nations[0]!.kind;
   const setup = campaignSetupFrom(nation, rivals, difficulty, startAge, seed, limit);
   // the preview depends only on what shapes the world
   const hard = difficulty === 'hard';
@@ -103,11 +103,11 @@ export function CampaignStart({
         >
           <fieldset className="start-field">
             <legend>Your nation</legend>
-            {NATIONS.map((n) => (
+            {nations.map((n) => (
               <label key={n.kind} className={`choice${nation === n.kind ? ' on' : ''}`}>
                 <input type="radio" name="campaignNation" value={n.kind} checked={nation === n.kind} onChange={() => setNation(n.kind)} />
                 <span className="choice-name">{n.name}</span>
-                <span className="choice-note">{n.power} In battle, the nation keeps its usual power.</span>
+                <span className="choice-note">{n.power} In battle, {n.battle}</span>
               </label>
             ))}
           </fieldset>

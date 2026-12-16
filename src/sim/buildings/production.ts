@@ -5,13 +5,13 @@
  *    then spawns next to the building — unless the population limit is full,
  *    in which case it waits.
  */
-import { BUILDING_DEFS, DT, POP_BASE, POP_MAX, POP_PER_MILITARY, REPAIR_SLOWDOWN, UNIT_DEFS, WONDER_POP, WORK_DISTANCE } from '../config';
+import { BUILDING_DEFS, DT, POP_BASE, POP_MAX, POP_PER_MILITARY, REPAIR_SLOWDOWN, RIDERS_TRAINING, UNIT_DEFS, WONDER_POP, WORK_DISTANCE } from '../config';
 import { farthestPort, hasWonder, nearestPort, W_POP } from '../economy/trade';
 import { isNaval, trainTier } from '../units/kinds';
 import { unitRadius } from '../units/movement';
 import { disabled } from '../units/agents';
-import type { PlayerId } from '../types';
-import { buildingCenter, distToBuilding, nearestPassableTile, spawnUnit, type Building, type World } from '../world';
+import type { PlayerId, UnitKind } from '../types';
+import { buildingCenter, distToBuilding, nearestPassableTile, spawnUnit, type Building, type Player, type World } from '../world';
 import { freeShoal, shoalAt } from '../economy/fishing';
 
 export function popLimit(world: World, player: PlayerId): number {
@@ -108,16 +108,21 @@ export function updateConstruction(world: World): void {
   }
 }
 
+/** Seconds `kind` takes this player to train: Riders' cavalry is quicker. */
+export function trainTime(player: Pick<Player, 'nation'> | undefined, kind: UnitKind): number {
+  return UNIT_DEFS[kind].trainTime / (kind === 'cavalry' && player?.nation === 'riders' ? RIDERS_TRAINING : 1);
+}
+
 export function updateTraining(world: World): void {
   for (const id of world.ids) {
     const b = world.entities.get(id);
     if (!b || b.type !== 'building' || b.progress < 1 || b.queue.length === 0 || b.reduced || disabled(world, b)) continue;
     const kind = b.queue[0];
     if (!kind) continue;
-    const def = UNIT_DEFS[kind];
-    if (b.trainElapsed < def.trainTime) b.trainElapsed += DT;
-    if (b.trainElapsed < def.trainTime) continue;
     const p = world.players[b.owner];
+    const time = trainTime(p, kind);
+    if (b.trainElapsed < time) b.trainElapsed += DT;
+    if (b.trainElapsed < time) continue;
     if (!p || p.pop >= popLimit(world, b.owner)) continue; // wait for room
     // Spawn on the side facing the rally point (or below the building).
     const cx = b.tx + b.size / 2;

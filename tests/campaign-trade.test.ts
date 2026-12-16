@@ -344,7 +344,7 @@ it('routes and pacts are saved, and a version 13 save loads without them', () =>
   c.pacts = [{ members: [2, 3], against: 0, since: 1 }];
   expect(loadCampaign(saveCampaign(c))).toEqual(c);
   const file = JSON.parse(saveCampaign(start())) as { version: number; campaign: Partial<Campaign> };
-  expect(file.version).toBe(14);
+  expect(file.version).toBe(15);
   delete file.campaign.routes;
   delete file.campaign.pacts;
   file.version = 13;
