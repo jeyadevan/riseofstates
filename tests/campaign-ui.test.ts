@@ -178,6 +178,16 @@ describe('alliances and rescues on screen', () => {
     expect(allied).toContain('If you break it, no power will make peace or ally with you for 10 turns.');
     const out = panel(provinceView(c, 0, p));
     for (const t of ['Ask an ally for help', c.powers[ally]!.name, 'Supplies', 'Troops', 'Escort: the units chosen above (0).', 'Send for help']) expect(out).toContain(t);
+    expect(out).toContain('If an enemy next door ambushes it, you fight a rescue battle to bring it through.');
+  });
+
+  it('with no ally yet, the panel says how to get one and what help brings', () => {
+    const { c, p } = allyCampaign();
+    c.allies = [];
+    const out = panel(provinceView(c, 0, p));
+    expect(out).toContain("You have no allies yet. Select a rival's province and propose an alliance.");
+    expect(out).toContain('An ally can send supplies or troops, and you fight a rescue battle if they are ambushed on the way.');
+    expect(out).not.toContain('Send for help');
   });
 
   it('the top bar names your allies', () => {
