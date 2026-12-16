@@ -31,13 +31,13 @@ describe('campaign screen panels', () => {
     cap.garrison = { light: 5 };
     cap.fresh = { light: 2 };
     let v = provinceView(c, 0, cap.id);
-    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
     for (const r of v.recruit) expect(out).toContain(String(r.cost));
     expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack, or select an enemy province to attack it from there.');
     expect(out).toContain('of 3'); // ready light infantry: 3 of 5
     c.powers[0]!.treasury = 0;
     v = provinceView(c, 0, cap.id);
-    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
     expect(out).toContain('Not enough Treasury');
     const recruitButtons = out.match(/<button[^>]*>Recruit<\/button>/g) ?? [];
     expect(recruitButtons.length).toBe(v.recruit.length);
@@ -51,7 +51,7 @@ describe('campaign screen panels', () => {
     return { c, t, v: provinceView(c, 0, t.id) };
   };
   const panel = (v: ReturnType<typeof provinceView>, pick: Record<string, number>, attackFrom: number) =>
-    html(createElement(ProvincePanel, { view: v, pick, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onAnswer: none, attackFrom, setAttackFrom: none, onAttack: none }));
+    html(createElement(ProvincePanel, { view: v, pick, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom, setAttackFrom: none, onAttack: none }));
 
   it("an enemy province's panel offers the attack", () => {
     const { t, v } = attackable();
@@ -167,7 +167,7 @@ function ambushed() {
 
 describe('alliances and rescues on screen', () => {
   const panel = (v: ReturnType<typeof provinceView>) =>
-    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
 
   it('the province panel offers an alliance, and help with ally, kind and escort', () => {
     const { c, p, enemy, ally } = allyCampaign();
@@ -218,7 +218,7 @@ describe('spy missions on the campaign screen', () => {
     throw new Error('no province');
   }
   const panel = (c: Campaign, id: number) =>
-    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
 
   it('an enemy province offers Send a spy with its price, or the reason it cannot', () => {
     const { c, to } = beside();
@@ -272,7 +272,7 @@ describe('hidden strength on screen', () => {
     throw new Error('no province');
   }
   const panel = (c: Campaign, id: number) =>
-    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
 
   it('a neighbouring enemy province shows the band, its forts and both spy buttons', () => {
     const c = fresh();

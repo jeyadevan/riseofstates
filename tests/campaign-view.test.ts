@@ -27,6 +27,7 @@ describe('campaign view', () => {
       regions: [],
       wonders: [],
       cards: null,
+      trade: null,
     });
   });
 

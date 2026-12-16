@@ -199,6 +199,11 @@ export function CampaignTopBar({
             {`No attack: +${bar.skipBonus}`}
           </span>
         )}
+        {bar.trade && (
+          <span className="campaign-note" title="What your trade route pays each turn, part of your income.">
+            {`Trade with ${bar.trade.with}: +${bar.trade.pays}`}
+          </span>
+        )}
         {bar.allies.length > 0 && (
           <span className="campaign-allies">
             Allies:
@@ -326,6 +331,7 @@ export function ProvincePanel({
   onLook,
   onPeace,
   onBreakPeace,
+  onTrade,
   onAnswer,
   attackFrom,
   setAttackFrom,
@@ -351,6 +357,8 @@ export function ProvincePanel({
   /** Proposes peace to this province's owner on `term`. */
   onPeace: (term: PeaceTerm) => void;
   onBreakPeace: () => void;
+  /** Opens (or closes) a trade route with this province's owner. */
+  onTrade: (open: boolean) => void;
   /** Accepts or declines the owner's standing offer of peace. */
   onAnswer: (accept: boolean) => void;
   /** The province of yours chosen to attack this one from (another power's). */
@@ -388,6 +396,7 @@ export function ProvincePanel({
       <p className="province-line">{view.forts === null ? 'Forts unknown' : view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}{view.mine && ', at most 3'}</p>
       {view.stores > 0 && <p className="province-line">Stores: {plural(view.stores, 'supply wagon')}, for the next attack from here</p>}
       {view.truce > 0 && <p className="province-line">{`Truce: it makes no move against you for ${plural(view.truce, 'turn')}. Attacking it ends the truce.`}</p>}
+      {view.pact && <p className="province-line">{`In a pact with ${view.pact.partner} against ${view.pact.against}. Peace or an alliance with ${view.owner} ends it.`}</p>}
       {view.diplomacy && (
         <div className="province-diplomacy">
           <button type="button" className="cmd" disabled={view.diplomacy.why !== null} onClick={view.diplomacy.action === 'propose' ? onPropose : onBreak}>
@@ -421,6 +430,20 @@ export function ProvincePanel({
               {w}
             </span>
           ))}
+          {view.trade && <span className="province-hint">At peace, you can open a trade route with {view.owner}.</span>}
+        </div>
+      )}
+      {view.trade && view.trade.state !== 'war' && (
+        <div className="province-diplomacy">
+          <p className="province-line">
+            {view.trade.state === 'open' ? `You trade with ${view.owner}: ` : 'A trade route would pay: '}
+            {`you ${view.trade.pays} a turn, ${view.owner} ${view.trade.theirs}.`}
+            {view.trade.goods.length > 0 && ` It has ${view.trade.goods.join(', ')}, which you lack.`}
+          </p>
+          <button type="button" className="cmd" disabled={view.trade.why !== null} onClick={() => onTrade(view.trade?.state !== 'open')}>
+            {view.trade.state === 'open' ? 'Close the trade route' : 'Open a trade route'}
+          </button>
+          {view.trade.why && <span className="recruit-why">{view.trade.why}</span>}
         </div>
       )}
       {view.peace?.state === 'peace' && (

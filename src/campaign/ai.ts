@@ -21,6 +21,7 @@ import {
   AI_BUILD_SHARE,
   AI_CAPITAL_WANT,
   AI_FREE_WANT,
+  AI_PACT_WANT,
   AI_PUSH,
   AI_REGION_WANT,
   AI_KEEP,
@@ -40,6 +41,7 @@ import {
   WONDER_PRICE,
 } from './config';
 import { allied, atPeace, humanPower, isFree, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
+import { inPact, pactOf } from './pacts';
 import { ageCost, applyCampaignCommand, buildCost, fortCost, income, incomeFrom, mayRaidPlayer, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { regionOf } from './regions';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Province } from './types';
@@ -70,10 +72,10 @@ function movable(p: Province): Army {
   return out;
 }
 
-/** Whether a province next door is a friend's: its own owner's or an ally's. */
+/** Whether a province next door is a friend's: its own owner's, an ally's or a pact partner's. */
 const friendly = (c: Campaign, p: Province, j: number) => {
   const owner = c.provinces[j]!.owner;
-  return owner === p.owner || allied(c, p.owner, owner);
+  return owner === p.owner || allied(c, p.owner, owner) || inPact(c, p.owner, owner);
 };
 
 /** The strongest enemy force next door over this province's defence (0 inland). */
@@ -187,6 +189,7 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
   if (level) {
     const hoard = me.treasury / Math.max(1, income(c, power));
     const stalled = HOARD_DARING * Math.min(1, Math.max(0, (hoard - HOARD_FROM) / (HOARD_FULL - HOARD_FROM)));
+    const foe = pactOf(c, power)?.against;
     let pick: { from: number; to: number; army: Army; score: number } | null = null;
     for (const p of mine()) {
       const free = movable(p);
@@ -199,7 +202,7 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
       if (armySize(army) === 0) continue;
       for (const j of links(p)) {
         const q = c.provinces[j]!;
-        if (q.owner === power || allied(c, power, q.owner) || atPeace(c, power, q.owner)) continue;
+        if (q.owner === power || allied(c, power, q.owner) || atPeace(c, power, q.owner) || inPact(c, power, q.owner)) continue;
         if ((offering || !mayRaidPlayer(c) || truceLeft(c, power) > 0) && q.owner === humanPower(c)) continue;
         const o = odds(c, { from: p.id, to: q.id, attacker: power, defender: q.owner, army, kind: 'conquest' });
         const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
@@ -211,7 +214,7 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
         }
         const held = c.provinces.filter((r) => r.owner === q.owner).length;
         const weak = 0.5 + mine().length / (mine().length + held); // the weaker the target power, the more it is wanted
-        const score = o * (q.level === 3 ? AI_CAPITAL_WANT : 1) * (1 + AI_PUSH / (1 + hopsTo(c, q.id, c.powers[q.owner]!.capital))) * weak * regionPull(c, power, q.id);
+        const score = o * (q.level === 3 ? AI_CAPITAL_WANT : 1) * (1 + AI_PUSH / (1 + hopsTo(c, q.id, c.powers[q.owner]!.capital))) * weak * regionPull(c, power, q.id) * (q.owner === foe ? AI_PACT_WANT : 1);
         if (!pick || score > pick.score) pick = { from: p.id, to: q.id, army, score };
       }
     }
