@@ -145,6 +145,15 @@ export interface Treaty {
   breaker: number;
 }
 
+/** Two rivals that do not attack each other, and go for a stronger third first (see pacts.ts). */
+export interface Pact {
+  /** Ascending. */
+  members: [number, number];
+  against: number;
+  /** The round it was made. */
+  since: number;
+}
+
 export interface CampaignSetup {
   seed: number;
   nation: NationKind;
@@ -161,6 +170,10 @@ export interface CampaignSetup {
   wonders?: true;
   /** The player earns cards (absent: no cards). */
   cards?: true;
+  /** The player may trade with rivals it is at peace or allied with (absent: no trade). */
+  trade?: true;
+  /** Rivals make pacts against a stronger neighbour (absent: they never do). */
+  pacts?: true;
   /** The last turn: when it ends the highest score wins (absent: no limit). */
   turns?: number;
   /** Tests: the player's power is played by the AI too. */
@@ -228,7 +241,7 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder' | 'card';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder' | 'card' | 'trade' | 'pact';
   province: number;
   text: string;
 }
@@ -272,4 +285,8 @@ export interface Campaign {
   wonders: Wonder[];
   /** The player's cards; null without them. */
   cards: Cards | null;
+  /** The rivals the player has a trade route with, in the order they were opened. */
+  routes: number[];
+  /** The pacts between rivals. */
+  pacts: Pact[];
 }

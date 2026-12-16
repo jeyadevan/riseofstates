@@ -4,6 +4,7 @@
  * ally only against a neighbour stronger than itself.
  */
 import { armyStrength } from './battle';
+import { GRACE_FREE_LAND, GRACE_ROUNDS } from './config';
 import type { Campaign, Treaty } from './types';
 
 export type Answer = { ok: true } | { ok: false; reason: string };
@@ -35,6 +36,11 @@ export function atPeace(c: Campaign, a: number, b: number): boolean {
   const me = humanPower(c);
   if (me < 0) return false;
   return (a === me && treatyWith(c, b) !== undefined) || (b === me && treatyWith(c, a) !== undefined);
+}
+
+/** The first round a rival may attack or spy on the player (the breathing period is over). */
+export function firstRaid(c: Campaign): number {
+  return Math.max(GRACE_ROUNDS[c.setup.difficulty], c.setup.realm === undefined ? 0 : GRACE_FREE_LAND);
 }
 
 /** Every unit a power holds, by its auto-resolve strength. */

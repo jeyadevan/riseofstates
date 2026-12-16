@@ -10,9 +10,11 @@ import { CARDS, truceLeft } from './cards';
 import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, MAX_CARDS, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS, WONDER_PRICE } from './config';
 import { onDuty } from './convoy';
 import { allied, atPeace, isFree, treatyWith } from './diplomacy';
+import { partnerIn, pactOf } from './pacts';
 import { scoreOf, standings, type Standing } from './score';
 import { ageCost, armySize, buildCost, capOf, fortCost, income, incomeFrom, skipBonus, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { bonusText, holderOf, regionOf } from './regions';
+import { goodsFrom, routePays, tradeIncome } from './trade';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type PeaceTerm, type Region } from './types';
 import { hasWonder, SPACE_CENTRE, wonderAt, wonderEffect, wonderName, wonderOwner, wonderScore } from './wonders';
 
@@ -35,6 +37,8 @@ export interface TopBar {
   wonders: WonderRow[];
   /** Your hand, of at most `most` cards; null without cards. */
   cards: { hand: CardView[]; most: number } | null;
+  /** Who you trade with, and what it pays a turn (part of `income`); null while you have no route. */
+  trade: { with: string; pays: number } | null;
 }
 
 /** A card in hand. `aim`: it is played on a province; `why` it cannot be played now. */
@@ -155,6 +159,14 @@ export interface ProvinceView {
     | { state: 'war'; terms: { term: PeaceTerm; label: string; why: string | null }[] }
     | { state: 'peace'; line: string; ending: string | null; why: string | null }
     | null;
+  /**
+   * A rival's province, where the campaign has trade: the route you have or
+   * could have with it (`goods`: the rare goods it has and you do not), and
+   * `why` one cannot be opened now. `state` war: only after peace.
+   */
+  trade: { state: 'war' } | { state: 'open' | 'none'; pays: number; theirs: number; goods: string[]; why: string | null } | null;
+  /** The pact its owner is in: with whom, and against whom ("you", or a name). */
+  pact: { partner: string; against: string } | null;
   /** The owner's offer of peace to you, while it stands; `why` accepting it is refused now. */
   offer: { power: number; text: string; why: string | null } | null;
 }
@@ -187,6 +199,7 @@ export function topBar(c: Campaign, power: number): TopBar {
     regions: c.regions.map((r) => regionView(c, power, r)),
     wonders: c.setup.wonders ? AGES.map((age) => wonderRow(c, power, age)) : [],
     cards: c.cards && { hand: c.cards.hand.map((k) => cardView(c, k)), most: MAX_CARDS },
+    trade: c.routes.length > 0 ? { with: c.routes.map((a) => c.powers[a]!.name).join(' and '), pays: tradeIncome(c, power) } : null,
   };
 }
 
@@ -388,6 +401,23 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const check = validateCampaignCommand(c, power, { kind: 'breakPeace', power: owner.id });
     peace = { state: 'peace', line, ending, why: check.ok ? null : check.reason };
   }
+  let trade: ProvinceView['trade'] = null;
+  if (c.setup.trade && !mine && owner.alive && owner.ai !== null) {
+    const check = validateCampaignCommand(c, power, { kind: 'trade', power: owner.id });
+    const open = c.routes.includes(owner.id);
+    trade =
+      relation === 'war'
+        ? { state: 'war' }
+        : {
+            state: open ? 'open' : 'none',
+            pays: routePays(c, power, owner.id),
+            theirs: routePays(c, owner.id, power),
+            goods: goodsFrom(c, power, owner.id).map((g) => RARE_GOODS[g].name.toLowerCase()),
+            why: open || check.ok ? null : check.reason,
+          };
+  }
+  const p = pactOf(c, owner.id);
+  const pact = p ? { partner: c.powers[partnerIn(p, owner.id)]!.name, against: p.against === power ? 'you' : c.powers[p.against]!.name } : null;
   let offer: ProvinceView['offer'] = null;
   if (!mine && c.peaceOffers.includes(owner.id)) {
     const check = validateCampaignCommand(c, power, { kind: 'answerOffer', power: owner.id, accept: true });
@@ -443,6 +473,8 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     stores: q.stores,
     diplomacy,
     peace,
+    trade,
+    pact,
     offer,
     help,
     spy,

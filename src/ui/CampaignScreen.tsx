@@ -210,6 +210,7 @@ export function CampaignScreen({
             onLook={() => order({ kind: 'look', to: view.id })}
             onPeace={(term) => order({ kind: 'makePeace', power: view.ownerId, term })}
             onBreakPeace={() => order({ kind: 'breakPeace', power: view.ownerId })}
+            onTrade={(open) => order({ kind: open ? 'trade' : 'endTrade', power: view.ownerId })}
             onAnswer={(accept) => order({ kind: 'answerOffer', power: view.ownerId, accept })}
             attackFrom={attackFrom}
             setAttackFrom={setAttackFrom}

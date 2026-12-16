@@ -29,7 +29,8 @@ const PREVIEW_H = 300;
 
 /**
  * A new campaign's setup. Easy and normal have free land to grow into,
- * provinces to build up, regions to hold, wonders to raise, cards to earn and, with `limit`, a last turn; hard has none of them.
+ * provinces to build up, regions to hold, wonders to raise, cards to earn, trade
+ * with rivals, pacts between them and, with `limit`, a last turn; hard has none of them.
  */
 export function campaignSetupFrom(nation: NationKind, rivals: 4 | 5 | 6, difficulty: AiDifficulty, startAge: 0 | 2 | 5, seed: number, limit = true): CampaignSetup {
   const setup: CampaignSetup = { seed, nation, rivals, difficulty, startAge };
@@ -39,6 +40,8 @@ export function campaignSetupFrom(nation: NationKind, rivals: 4 | 5 | 6, difficu
   setup.regions = true;
   setup.wonders = true;
   setup.cards = true;
+  setup.trade = true;
+  setup.pacts = true;
   if (limit) setup.turns = CAMPAIGN_TURNS;
   return setup;
 }
@@ -131,7 +134,7 @@ export function CampaignStart({
             <p className="choice-note">
               {hard
                 ? 'On Hard, the powers share out the whole world, about six provinces each.'
-                : `Each power starts with ${REALM_PROVINCES} provinces. The rest is free land, held by local militias, for anyone to take. Holding every province of a region earns a bonus, and so does each of eight wonders. Taking rare goods, capitals and whole regions earns you cards.`}
+                : `Each power starts with ${REALM_PROVINCES} provinces. The rest is free land, held by local militias, for anyone to take. Holding every province of a region earns a bonus, and so does each of eight wonders. Taking rare goods, capitals and whole regions earns you cards. You can trade with rivals at peace with you, and weaker rivals may make a pact against a stronger power${difficulty === 'easy' ? ', but never against you' : ', you included'}.`}
             </p>
           </fieldset>
 

@@ -23,8 +23,6 @@ import {
   CONVOY_WAGONS,
   DIFFICULTY_INCOME,
   DISTRUST_TURNS,
-  GRACE_FREE_LAND,
-  GRACE_ROUNDS,
   HUMAN_ATTACKS_PER_ROUND,
   FORT_PRICE,
   HELP_TURNS,
@@ -35,6 +33,7 @@ import {
   MAX_BUILT,
   MAX_CARDS,
   MAX_FORTS,
+  MAX_ROUTES,
   PEACE_REFUSAL_TURNS,
   REFUSAL_TURNS,
   REGION_BONUS,
@@ -49,10 +48,12 @@ import {
   WONDER_PRICE,
   WONDER_TURNS,
 } from './config';
-import { allianceAnswer, allied, atPeace, checkFinalWar, humanPower, isFree, neighbourPowers, treatyWith } from './diplomacy';
+import { allianceAnswer, allied, atPeace, checkFinalWar, firstRaid, humanPower, isFree, neighbourPowers, treatyWith } from './diplomacy';
+import { inPact, leavePact, reviewPacts } from './pacts';
 import { peaceAnswer, wouldEndWar } from './peace';
 import { decideByScore } from './score';
 import { bonusShare, inHeld, reportRegions } from './regions';
+import { closeRoutes, routePays, tradeAnswer, tradeIncome } from './trade';
 import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type Help, type PeaceTerm, type Province } from './types';
 import { advanceWonder, CATHEDRAL, EXCHANGE, hasWonder, PALACE, RING, risingWonder, wonderAt, wonderName } from './wonders';
 
@@ -79,6 +80,8 @@ export type CampaignCommand =
   | { kind: 'answerOffer'; power: number; accept: boolean }
   /** An AI power offers the player peace, paying tribute; the offer stands until the end of the player's next turn. */
   | { kind: 'offerPeace' }
+  /** The player opens a trade route with a rival it is allied or at peace with, or closes one. */
+  | { kind: 'trade' | 'endTrade'; power: number }
   /** The player asks an ally for help for a border province; `escort` guards the convoy (none is allowed). */
   | { kind: 'askHelp'; province: number; ally: number; help: Help; escort: Army }
   /** The player sends a spy to overthrow a neighbouring province (a spy mission, fought or auto-resolved). */
@@ -97,9 +100,9 @@ const OK: CommandResult = { ok: true };
 const no = (reason: string): CommandResult => ({ ok: false, reason });
 const turns = (n: number, more = '') => `${n} ${more}${n === 1 ? 'turn' : 'turns'}`;
 
-/** Treasury a power banks at the start of its turn. */
+/** Treasury a power banks at the start of its turn: what its provinces and its trade routes pay. */
 export function income(c: Campaign, power: number): number {
-  return incomeFrom(c, power, c.provinces.filter((q) => q.owner === power));
+  return incomeFrom(c, power, c.provinces.filter((q) => q.owner === power)) + tradeIncome(c, power);
 }
 
 /** What these provinces pay `power` each turn. */
@@ -177,6 +180,7 @@ export function startTurn(c: Campaign, power: number): void {
     c.treaties = c.treaties.filter((u) => u !== t);
     c.log.push({ round: c.round, power: t.power, kind: 'peace', province: c.powers[t.power]!.capital, text: `The peace between you and ${c.powers[t.power]!.name} is over.` });
   }
+  closeRoutes(c);
   // a wonder finished now pays at once
   advanceWonder(c, power);
   p.treasury += income(c, power);
@@ -300,6 +304,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
       if (atPeace(c, power, to.owner)) return no(`You are at peace with ${c.powers[to.owner]!.name}`);
       if (sworn(c, power, to)) return no('Its truce with the player holds');
+      if (inPact(c, power, to.owner)) return no('Its pact holds');
       return OK;
     }
     case 'propose': {
@@ -356,6 +361,21 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (wouldEndWar(c, them.id)) return no(`Peace with ${them.name} would end the war; only one conqueror can win.`);
       return OK;
     }
+    case 'trade': {
+      const them = c.powers[cmd.power];
+      if (!c.setup.trade) return no('There is no trade in this campaign');
+      if (me.ai !== null || !them || !them.alive || them.ai === null) return no('Not a power you can trade with');
+      if (c.routes.includes(them.id)) return no(`You already trade with ${them.name}`);
+      const treaty = treatyWith(c, them.id);
+      if (!allied(c, power, them.id) && !treaty) return no('Only a power at peace with you trades');
+      if (treaty && treaty.breaker >= 0) return no('The peace is ending');
+      if (c.routes.length >= MAX_ROUTES) return no(`You already trade with ${c.routes.map((a) => c.powers[a]!.name).join(' and ')}: close that route first`);
+      const why = tradeAnswer(c, them.id);
+      return why === null ? OK : no(why);
+    }
+    case 'endTrade':
+      if (me.ai !== null || !c.routes.includes(cmd.power)) return no('You do not trade with them');
+      return OK;
     case 'askHelp': {
       const q = c.provinces[cmd.province];
       if (!q || q.owner !== power) return no('Not your province');
@@ -478,6 +498,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
         c.treaties = c.treaties.filter((t) => t.power !== them.id);
         c.peaceOffers = c.peaceOffers.filter((a) => a !== them.id);
         c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `${them.name} agreed to an alliance with you.` });
+        leavePact(c, them.id);
       } else {
         them.refusedUntil = c.round + REFUSAL_TURNS;
         c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `${them.name} refused an alliance. ${answer.reason}` });
@@ -501,6 +522,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
               ? `${them.name} agreed to peace, and pays you ${n} a turn.`
               : `${them.name} agreed to peace, for ${n} a turn from you.`;
         c.log.push({ round: c.round, power: them.id, kind: 'peace', province: them.capital, text });
+        leavePact(c, them.id);
       } else {
         // this term and every harder one wait; softer ones stay open
         const step = PEACE_TERMS.indexOf(cmd.term);
@@ -522,6 +544,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
         c.treaties.push({ power: them.id, payer: them.id, since: c.round, breaker: -1 });
         const text = `You made peace with ${them.name}; it pays you ${tributeFor(c, them.id)} a turn.`;
         c.log.push({ round: c.round, power: them.id, kind: 'peace', province: them.capital, text });
+        leavePact(c, them.id);
       } else them.offerFrom = c.round + PEACE_REFUSAL_TURNS;
       break;
     }
@@ -540,7 +563,20 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       c.allies = c.allies.filter((a) => a !== them.id);
       c.distrustUntil = c.round + DISTRUST_TURNS;
       c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `You broke your alliance with ${them.name}.` });
+      closeRoutes(c);
       if (c.convoy?.ally === them.id) cancelConvoy(c);
+      break;
+    }
+    case 'trade': {
+      const them = c.powers[cmd.power]!;
+      c.routes.push(them.id);
+      c.log.push({ round: c.round, power: them.id, kind: 'trade', province: them.capital, text: `You opened a trade route with ${them.name}: it pays you ${routePays(c, power, them.id)} a turn.` });
+      break;
+    }
+    case 'endTrade': {
+      const them = c.powers[cmd.power]!;
+      c.routes = c.routes.filter((a) => a !== them.id);
+      c.log.push({ round: c.round, power: them.id, kind: 'trade', province: them.capital, text: `You closed your trade route with ${them.name}.` });
       break;
     }
     case 'askHelp': {
@@ -623,7 +659,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
 export function mayRaidPlayer(c: Campaign): boolean {
   if (humanPower(c) < 0) return true;
   const d = c.setup.difficulty;
-  if (c.round < Math.max(GRACE_ROUNDS[d], c.setup.realm === undefined ? 0 : GRACE_FREE_LAND)) return false;
+  if (c.round < firstRaid(c)) return false;
   const r = c.raidsOnPlayer;
   return r.round !== c.round || r.count < HUMAN_ATTACKS_PER_ROUND[d];
 }
@@ -646,6 +682,7 @@ function endTurn(c: Campaign): void {
       // the last turn is over: the score decides
       if (c.setup.turns !== undefined && c.round >= c.setup.turns) return decideByScore(c);
       c.round++;
+      reviewPacts(c);
     }
     if (c.powers[next]?.alive) break;
   }

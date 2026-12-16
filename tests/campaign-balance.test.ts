@@ -2,7 +2,8 @@
  * Campaign balance: whole campaigns played out by the AI powers, the player
  * either doing nothing ('passive'), never attacking but buying ages, wonders,
  * province levels, forts and troops ('builder'), or playing its turns by the normal
- * AI's rules ('ai-like'), also with its cards ('cards'). Hard is pinned to how it played before easy and normal
+ * AI's rules ('ai-like'), also with its cards ('cards'), and with peace and trade
+ * too ('diplomat'); a 'trader' is a builder that makes peace and trades. Hard is pinned to how it played before easy and normal
  * were made gentler; easy and normal are held to their targets.
  */
 import { describe, expect, it } from 'vitest';
@@ -14,8 +15,9 @@ import { RECRUITABLE, type CampaignSetup } from '../src/campaign/types';
 import type { Age, AiDifficulty } from '../src/sim/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
 import { useCards } from './campaignCardPlayer';
+import { useDiplomacy } from './campaignTradePlayer';
 
-type Policy = 'passive' | 'builder' | 'ai-like' | 'cards';
+type Policy = 'passive' | 'builder' | 'trader' | 'ai-like' | 'cards' | 'diplomat';
 const SEEDS = [1, 2, 3, 4, 5, 6];
 
 /** How a campaign went: its end and round, and every 10 rounds the player's age, the leading AI's age and the player's provinces. */
@@ -34,7 +36,8 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
     if (c.pending) resolvePending(c);
     else if (c.powers[c.turn]!.ai === null) {
       if (policy === 'passive') applyCampaignCommand(c, c.turn, { kind: 'endTurn' });
-      else if (policy === 'builder') {
+      else if (policy === 'builder' || policy === 'trader') {
+        if (policy === 'trader') useDiplomacy(c);
         applyCampaignCommand(c, 0, { kind: 'research' });
         for (const q of c.provinces.filter((p) => p.owner === 0)) {
           for (let age = c.powers[0]!.age; age >= 0; age--) applyCampaignCommand(c, 0, { kind: 'wonder', province: q.id, age: age as Age });
@@ -47,7 +50,8 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
       } else {
         const t = c.turn;
         const r = c.round;
-        if (policy === 'cards') useCards(c);
+        if (policy === 'diplomat') useDiplomacy(c);
+        if (policy === 'cards' || policy === 'diplomat') useCards(c);
         aiTurn(c, 0, 'normal');
         if (c.turn === t && c.round === r && !c.pending) applyCampaignCommand(c, 0, { kind: 'endTurn' });
       }
@@ -61,7 +65,7 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
 }
 
 /** Hard, as it played before the gentler easy and normal: it must not change. */
-const HARD: Record<Exclude<Policy, 'builder' | 'cards'>, string[]> = {
+const HARD: Record<'passive' | 'ai-like', string[]> = {
   passive: [
     'lost at round 40 | r10: age 0 vs maxAI 4 prov 1 | r20: age 0 vs maxAI 7 prov 1 | r30: age 0 vs maxAI 7 prov 1 | r40: age 0 vs maxAI 7 prov 1',
     'lost at round 8 | ',
@@ -105,7 +109,7 @@ describe('campaign balance', () => {
   }, 120000);
 });
 
-/** As the start screen sets it up: free land, province levels, regions, wonders, cards, the bonus for not attacking and a turn limit. */
+/** As the start screen sets it up: free land, province levels, regions, wonders, cards, trade, pacts between rivals, the bonus for not attacking and a turn limit. */
 describe('campaign balance with free land', () => {
   const play = (d: AiDifficulty, policy: Policy, seeds = SEEDS) => seeds.map((s) => simulate(d, policy, s, campaignSetupFrom('traders', 5, d, 0, s)));
   const lostAt = (line: string) => Number(/^lost at round (\d+)/.exec(line)?.[1] ?? Infinity);
@@ -131,7 +135,14 @@ describe('campaign balance with free land', () => {
     expect(won).toBeLessThanOrEqual(39);
   }, 120000);
 
-  it('easy and normal: a player who builds up and raises wonders but never attacks wins none', () => {
-    for (const d of ['easy', 'normal'] as const) expect(play(d, 'builder').filter((l) => l.startsWith('won'))).toEqual([]);
+  // over 960 campaigns: 79 in 100 won with peace and trade, 77 with peace alone
+  it('normal: making peace and trading as well wins most of 48, not all', () => {
+    const won = play('normal', 'diplomat', [...Array(48).keys()].map((i) => i + 1)).filter((l) => l.startsWith('won')).length;
+    expect(won).toBeGreaterThanOrEqual(29);
+    expect(won).toBeLessThanOrEqual(46);
+  }, 120000);
+
+  it('easy and normal: a player who builds up and raises wonders but never attacks wins none, trading or not', () => {
+    for (const d of ['easy', 'normal'] as const) for (const p of ['builder', 'trader'] as const) expect(play(d, p).filter((l) => l.startsWith('won'))).toEqual([]);
   }, 120000);
 });

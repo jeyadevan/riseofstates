@@ -128,6 +128,8 @@ export const AI_FREE_WANT = 1.4;
 export const AI_REGION_WANT = 0.2;
 /** How much more an AI power wants a province one step from the enemy's capital than one far from it (falls off with each step). */
 export const AI_PUSH = 0.5;
+/** How much more an AI power wants a province of the power its pact is against. */
+export const AI_PACT_WANT = 1.25;
 /** Share of the movable units an attack leaves behind (more from a capital). */
 export const AI_KEEP = 0.1;
 export const AI_KEEP_CAPITAL = 0.3;
@@ -162,6 +164,17 @@ export const ACCEPT_RATIO = 1.5;
 export const MIN_PEACE_TURNS = 5;
 /** A refused peace term (or a declined offer of peace) is not asked again for this many turns. */
 export const PEACE_REFUSAL_TURNS = 3;
+/** Trade routes: the most the player may have, what one pays each side a turn, what each rare good only the other has adds, and the share both grow by per age. */
+export const MAX_ROUTES = 1;
+export const TRADE_BASE = 10;
+export const TRADE_GOOD = 10;
+export const TRADE_PER_AGE = 0.3;
+/** On normal, a rival will not trade with a player whose score is this many times its own. */
+export const TRADE_LEAD = 1.5;
+/** Two rivals make a pact against a neighbour of both this many times as strong as either (the player has to be stronger still), and keep it at least PACT_TURNS rounds. */
+export const PACT_RATIO = 1.5;
+export const PACT_RATIO_PLAYER = 2.5;
+export const PACT_TURNS = 5;
 /** An ally helps at most once in this many turns. */
 export const HELP_TURNS = 3;
 /** Supply wagons in a supply convoy. */

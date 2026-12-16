@@ -53,14 +53,14 @@ describe('making peace', () => {
     const c = newCampaign({ seed: 1, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
     expect(c.treaties).toEqual([]);
     expect(c.peaceOffers).toEqual([]);
-    expect(Object.keys(c).slice(-7)).toEqual(['treaties', 'peaceOffers', 'raidsOnPlayer', 'skips', 'regions', 'wonders', 'cards']);
+    expect(Object.keys(c).slice(-9)).toEqual(['treaties', 'peaceOffers', 'raidsOnPlayer', 'skips', 'regions', 'wonders', 'cards', 'routes', 'pacts']);
     for (const w of c.powers) {
       expect(w.peaceFrom).toEqual([0, 0, 0]);
       expect(w.offerFrom).toBe(0);
       expect(Object.keys(w).slice(-2)).toEqual(['peaceFrom', 'offerFrom']);
     }
     const file = JSON.parse(saveCampaign(c)) as { version: number; campaign: Campaign };
-    expect(file.version).toBe(13);
+    expect(file.version).toBe(14);
     delete (file.campaign as Partial<Campaign>).treaties;
     delete (file.campaign as Partial<Campaign>).peaceOffers;
     for (const w of file.campaign.powers) {
@@ -390,6 +390,7 @@ const panel = (c: Campaign, id: number) =>
       onLook: none,
       onPeace: none,
       onBreakPeace: none,
+      onTrade: none,
       onAnswer: none,
       attackFrom: -1,
       setAttackFrom: none,
