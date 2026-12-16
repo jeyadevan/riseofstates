@@ -174,6 +174,8 @@ export interface CampaignSetup {
   trade?: true;
   /** Rivals make pacts against a stronger neighbour (absent: they never do). */
   pacts?: true;
+  /** Rivals are drawn from all six nations (absent: from the first three). */
+  nations?: true;
   /** The last turn: when it ends the highest score wins (absent: no limit). */
   turns?: number;
   /** Tests: the player's power is played by the AI too. */

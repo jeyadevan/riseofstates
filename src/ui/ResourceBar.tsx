@@ -156,6 +156,8 @@ export function ResourceBar({
   );
 }
 
+const NATION_NAMES: Record<string, string> = { traders: 'Traders', builders: 'Builders', legion: 'Legion', sages: 'Sages', riders: 'Riders', wardens: 'Wardens' };
+
 export function nationName(n: string): string {
-  return n === 'traders' ? 'Traders' : n === 'builders' ? 'Builders' : n === 'legion' ? 'Legion' : n;
+  return NATION_NAMES[n] ?? n;
 }

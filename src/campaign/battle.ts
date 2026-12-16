@@ -28,6 +28,7 @@ import {
   SPY_KEEP_WON,
   SPY_ODDS,
   STORES_BONUS,
+  WARDENS_DEFENCE,
   WINNER_LOSS,
   WONDER_BONUS,
 } from './config';
@@ -59,13 +60,14 @@ export function fortsAgainst(forts: number, attack?: Army): number {
   return Math.max(0, forts - Math.floor((attack?.siege ?? 0) / SIEGE_PER_FORT));
 }
 
-/** A province's defence against `attack` (or any attack without siege): its garrison under its owner, with forts, the level it is built up to, a highland region held whole, the Star Fortress and the capital's walls. */
+/** A province's defence against `attack` (or any attack without siege): its garrison under its owner, with forts, the level it is built up to, a highland region held whole, the Star Fortress, the Wardens' power and the capital's walls. */
 export function defenceStrength(c: Campaign, province: number, attack?: Army): number {
   const q = c.provinces[province];
   if (!q) return 0;
   const ground = inHeld(c, q.owner, q.id, 'highland') ? 1 + REGION_BONUS.highland : 1;
   const star = hasWonder(c, q.owner, STAR_FORTRESS) ? 1 + WONDER_BONUS.defence : 1;
-  return armyStrength(c, q.owner, q.garrison) * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (1 + BUILT_DEFENCE * q.built) * ground * star * (q.level === 3 ? CAPITAL_BONUS : 1);
+  const nation = c.powers[q.owner]!.nation === 'wardens' ? WARDENS_DEFENCE : 1;
+  return armyStrength(c, q.owner, q.garrison) * nation * (1 + FORT_BONUS * fortsAgainst(q.forts, attack)) * (1 + BUILT_DEFENCE * q.built) * ground * star * (q.level === 3 ? CAPITAL_BONUS : 1);
 }
 
 /** A rescue's defending side: the escort and the convoy's troops. */

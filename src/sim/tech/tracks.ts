@@ -11,6 +11,7 @@ import {
   AGE_NAMES,
   LEGION_MILITARY_DISCOUNT,
   RESEARCH_COST,
+  SAGES_RESEARCH,
   SCIENCE_DISCOUNT,
   TRACK_MAX_LEVEL,
   TRACKS,
@@ -39,6 +40,7 @@ export function researchCost(player: Player, track: TrackKind): Cost | null {
   if (!base) return null;
   let mult = scienceMultiplier(player.research.science);
   if (track === 'military' && player.nation === 'legion') mult *= LEGION_MILITARY_DISCOUNT;
+  if (player.nation === 'sages') mult *= SAGES_RESEARCH;
   mult *= researchFactor(player); // Papyrus
   return scaleCost(base, () => mult);
 }

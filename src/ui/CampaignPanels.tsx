@@ -377,6 +377,7 @@ export function ProvincePanel({
         {view.relation === 'peace' && ', at peace with you'}
       </p>
       {view.ownerId < 0 && <p className="province-line">No power rules it. A local militia guards it, and never attacks.</p>}
+      {view.nation && <p className="province-line">{`${view.nation.name}: ${view.nation.power.charAt(0).toLowerCase()}${view.nation.power.slice(1)}`}</p>}
       {view.growth && <p className="province-line">{`Level ${view.growth.level} of ${view.growth.most}${view.growth.earns === null ? '' : `, earns ${view.growth.earns} a turn`}`}</p>}
       {view.region && (
         <p className="province-line">

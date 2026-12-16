@@ -97,5 +97,5 @@ export const BUILDING_KINDS: readonly BuildingKind[] = [
   'city', 'farm', 'woodcutter', 'mine', 'library', 'university', 'barracks', 'stable', 'siegeWorks', 'fort', 'oilWell', 'airfield', 'missileSilo', 'dock', 'market', 'wonder', 'tradingCamp',
 ];
 
-export type NationKind = 'traders' | 'builders' | 'legion';
+export type NationKind = 'traders' | 'builders' | 'legion' | 'sages' | 'riders' | 'wardens';
 export type AiDifficulty = 'easy' | 'normal' | 'hard';

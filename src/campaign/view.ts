@@ -10,6 +10,7 @@ import { CARDS, truceLeft } from './cards';
 import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, MAX_CARDS, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS, WONDER_PRICE } from './config';
 import { onDuty } from './convoy';
 import { allied, atPeace, isFree, treatyWith } from './diplomacy';
+import { nationOf } from './nations';
 import { partnerIn, pactOf } from './pacts';
 import { scoreOf, standings, type Standing } from './score';
 import { ageCost, armySize, buildCost, capOf, fortCost, income, incomeFrom, skipBonus, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
@@ -165,6 +166,8 @@ export interface ProvinceView {
    * `why` one cannot be opened now. `state` war: only after peace.
    */
   trade: { state: 'war' } | { state: 'open' | 'none'; pays: number; theirs: number; goods: string[]; why: string | null } | null;
+  /** A rival's province, where rivals are of all six nations: its owner's, and what that does. */
+  nation: { name: string; power: string } | null;
   /** The pact its owner is in: with whom, and against whom ("you", or a name). */
   pact: { partner: string; against: string } | null;
   /** The owner's offer of peace to you, while it stands; `why` accepting it is refused now. */
@@ -474,6 +477,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     diplomacy,
     peace,
     trade,
+    nation: c.setup.nations && !mine && !free ? nationOf(owner.nation) : null,
     pact,
     offer,
     help,

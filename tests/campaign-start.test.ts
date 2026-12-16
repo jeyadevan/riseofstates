@@ -12,7 +12,7 @@ const props = { onStart: none, onContinue: none, onOpen: none };
 describe('starting a World Campaign', () => {
   it("the campaign form offers the spec's choices and defaults", () => {
     const out = html(createElement(CampaignStart, { ...props, meta: null }));
-    for (const t of ['Traders', 'Builders', 'Legion', '+15% Treasury income.', 'Forts cost a third less.', '+10% strength in auto-resolve, and units cost a tenth less.'])
+    for (const t of ['Traders', 'Builders', 'Legion', '+15% Treasury income.', 'Forts and province levels cost a third less.', '+10% strength in auto-resolve, and units cost a tenth less.'])
       expect(out).toContain(t);
     for (const n of [4, 5, 6]) expect(out).toMatch(new RegExp(`value="${n}"`));
     expect(out).toMatch(/name="rivals" checked="" value="5"/);
@@ -31,8 +31,8 @@ describe('starting a World Campaign', () => {
 
   it('the campaign setup comes from the form', () => {
     expect(campaignSetupFrom('legion', 6, 'hard', 2, 77)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'hard', startAge: 2 });
-    expect(campaignSetupFrom('legion', 6, 'easy', 2, 77)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'easy', startAge: 2, realm: 3, growth: true, regions: true, wonders: true, cards: true, trade: true, pacts: true, turns: 40 });
-    expect(campaignSetupFrom('legion', 6, 'normal', 2, 77, false)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'normal', startAge: 2, realm: 3, growth: true, regions: true, wonders: true, cards: true, trade: true, pacts: true });
+    expect(campaignSetupFrom('legion', 6, 'easy', 2, 77)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'easy', startAge: 2, realm: 3, growth: true, regions: true, wonders: true, cards: true, trade: true, pacts: true, nations: true, turns: 40 });
+    expect(campaignSetupFrom('legion', 6, 'normal', 2, 77, false)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'normal', startAge: 2, realm: 3, growth: true, regions: true, wonders: true, cards: true, trade: true, pacts: true, nations: true });
   });
 
   it('the length is chosen on the form, and free land explained', () => {

@@ -14,12 +14,13 @@
  * and a turn limit. Version 10 adds how far provinces are built up and the
  * player's turns without an attack. Version 11 adds regions. Version 12 adds
  * wonders. Version 13 adds cards. Version 14 adds trade routes and the pacts
- * between rivals. Older saves load, with none of those.
+ * between rivals. Older saves load, with none of those. Version 15 may hold
+ * the last three nations.
  */
 import type { Campaign } from './types';
 
 const FORMAT = 'rise-of-states-campaign';
-const VERSION = 14;
+const VERSION = 15;
 
 interface CampaignFile {
   format: typeof FORMAT;

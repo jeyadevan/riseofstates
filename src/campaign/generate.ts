@@ -13,14 +13,14 @@
  */
 import { RARE_GOODS } from '../sim/config';
 import { createRng, nextFloat, nextInt, nextU32, pick, type Rng } from '../sim/rng';
-import { RARE_GOODS_LIST, type NationKind, type RareGood } from '../sim/types';
+import { RARE_GOODS_LIST, type RareGood } from '../sim/types';
 import { MILITIA, MILITIA_RARE, PROVINCES_PER_POWER, START_TREASURY, WORLD_H, WORLD_W, startGarrison } from './config';
 import { powerName, provinceName } from './names';
+import { nationsFor } from './nations';
 import { newCards } from './cards';
 import { makeRegions } from './regions';
 import type { Campaign, CampaignSetup, Power, Province } from './types';
 
-const NATIONS: readonly NationKind[] = ['traders', 'builders', 'legion'];
 /** Landmass pieces smaller than this are washed away. */
 const MIN_SPECK = 40;
 /** An island smaller than this is dropped. */
@@ -418,10 +418,11 @@ export function newCampaign(setup: CampaignSetup): Campaign {
       builtRound: 0,
     };
   });
+  const nations = nationsFor(setup.nations === true).map((n) => n.kind);
   const powerList: Power[] = capitals.map((capital, k) => ({
     id: k,
     name: powerName(rng, taken),
-    nation: k === 0 ? setup.nation : pick(rng, NATIONS),
+    nation: k === 0 ? setup.nation : pick(rng, nations),
     ai: k === 0 && !setup.allAi ? null : setup.difficulty,
     capital,
     age: setup.startAge,
