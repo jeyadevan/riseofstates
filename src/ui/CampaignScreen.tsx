@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { armySize } from '../campaign/army';
 import { CARDS } from '../campaign/cards';
-import { autoBattle, currentStage, foughtBattle, humanPower, playerOrder, proceed, savedAtOnce, type Stage } from '../campaign/flow';
+import { autoBattle, currentStage, foughtBattle, humanPower, proceed, type Stage } from '../campaign/flow';
 import { battleSetup } from '../campaign/fought';
 import { validateCampaignCommand, type CampaignCommand } from '../campaign/rules';
 import { saveCampaign } from '../campaign/save';
@@ -13,7 +13,7 @@ import type { WorldSetup } from '../sim/world';
 import { CampaignMap } from './CampaignMap';
 import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, CardChoice, ProvincePanel, TurnReport } from './CampaignPanels';
 import { GameView } from './GameView';
-import { autosaveCampaign } from './campaignSession';
+import { autosaveCampaign, giveOrder } from './campaignSession';
 import { writeResume } from './resume';
 import { campaignFileName, downloadText, writeCampaignSave } from './storage';
 
@@ -21,8 +21,8 @@ import { campaignFileName, downloadText, writeCampaignSave } from './storage';
  * The World Campaign: the map with its panels between battles, and a fought
  * battle when there is one. The campaign object is changed in place by the
  * rules; `version` redraws after each change. The campaign is saved to its
- * slot wherever it stops for the player (a turn's start, a battle prompt, a
- * battle's result) and cleared when it ends. It opens at `opening`, worked
+ * slot after each order and wherever it stops for the player (a turn's start,
+ * a battle prompt, a battle's result) and cleared when it ends. It opens at `opening`, worked
  * out (and saved) by `beginCampaign` before the screen mounts.
  */
 export function CampaignScreen({
@@ -78,29 +78,26 @@ export function CampaignScreen({
   }, [aim]);
 
   const order = (cmd: CampaignCommand) => {
-    const out = playerOrder(c, cmd);
+    const out = giveOrder(c, cmd);
     setAim(null);
     changed();
     if ('refused' in out) {
       setNotice(out.refused);
       return;
     }
-    setNotice(out.stage.kind === 'turn' || out.stage.kind === 'card' ? out.stage.notice : null);
-    if (savedAtOnce(cmd)) reach(out.stage);
-    else setStage(out.stage);
+    setNotice(out.warning ?? (out.stage.kind === 'turn' || out.stage.kind === 'card' ? out.stage.notice : null));
+    setStage(out.stage);
   };
 
   /** Answers an offer of peace from the turn report, which stays open for the rest of it. */
   const answerInReport = (power: number, accept: boolean) => {
-    const out = playerOrder(c, { kind: 'answerOffer', power, accept });
+    const out = giveOrder(c, { kind: 'answerOffer', power, accept });
     changed();
     if ('refused' in out) {
       setNotice(out.refused);
       return;
     }
-    setNotice(out.stage.kind === 'turn' ? out.stage.notice : null);
-    const failed = autosaveCampaign(c);
-    if (failed) setNotice(failed);
+    setNotice(out.warning ?? (out.stage.kind === 'turn' ? out.stage.notice : null));
   };
 
   // the campaign changes in place, so these are worked out afresh on every render
@@ -281,7 +278,7 @@ function CampaignMenu({ c, onClose, onQuit }: { c: Campaign; onClose: () => void
           <button className="cmd menu-wide" onClick={() => downloadText(campaignFileName(c), saveCampaign(c))}>
             Download save file
           </button>
-          <p className="menu-note">The campaign also saves itself at the start of each of your turns and after every battle.</p>
+          <p className="menu-note">The campaign also saves itself after every order you give and every battle.</p>
         </div>
         <button className="link menu-quit" onClick={onQuit}>
           Quit to the start screen

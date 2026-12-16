@@ -1,9 +1,11 @@
 /**
- * The campaign slot kept in step with the campaign: saved where the
- * campaign stops for the player, cleared once it is over. Every campaign
- * (new, continued, opened from a file) opens through `beginCampaign`.
+ * The campaign slot kept in step with the campaign: saved after each of the
+ * player's orders and where the campaign stops for the player, cleared once
+ * it is over. Every campaign (new, continued, opened from a file) opens
+ * through `beginCampaign`.
  */
-import { openingStage, type Stage } from '../campaign/flow';
+import { openingStage, playerOrder, type Stage } from '../campaign/flow';
+import type { CampaignCommand } from '../campaign/rules';
 import { saveCampaign } from '../campaign/save';
 import type { Campaign } from '../campaign/types';
 import { saveLine } from '../campaign/view';
@@ -24,6 +26,17 @@ export function autosaveCampaign(c: Campaign): string | null {
   } catch (e) {
     return (e as Error).message;
   }
+}
+
+/**
+ * Gives the player's order: refused with the reason, or the stage it leads to
+ * and the failure of its save, if any. Every order is saved as it is given, so
+ * a refresh loses none (and quitting undoes none).
+ */
+export function giveOrder(c: Campaign, cmd: CampaignCommand): { refused: string } | { stage: Stage; warning: string | null } {
+  const out = playerOrder(c, cmd);
+  if ('refused' in out) return out;
+  return { stage: out.stage, warning: autosaveCampaign(c) };
 }
 
 /**

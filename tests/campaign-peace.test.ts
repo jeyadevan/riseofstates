@@ -7,7 +7,7 @@ import { checkFinalWar } from '../src/campaign/diplomacy';
 import { convoyArrives } from '../src/campaign/convoy';
 import { newCampaign } from '../src/campaign/generate';
 import { advance, playUntil } from '../src/campaign/play';
-import { endPlayerTurn, playerOrder, savedAtOnce } from '../src/campaign/flow';
+import { endPlayerTurn, playerOrder } from '../src/campaign/flow';
 import { neighbourMarks, provinceView } from '../src/campaign/view';
 import { ProvincePanel, TurnReport } from '../src/ui/CampaignPanels';
 import { applyCampaignCommand, income, startTurn, tributeFor, validateCampaignCommand, type CampaignCommand } from '../src/campaign/rules';
@@ -451,8 +451,7 @@ describe('peace on screen', () => {
     expect(neighbourMarks(s.c, 0, s.p.id).has(s.q.id)).toBe(false);
   });
 
-  it('peace orders are saved at once, and the answer is the notice', () => {
-    for (const kind of ['makePeace', 'breakPeace', 'answerOffer'] as const) expect(savedAtOnce({ kind } as CampaignCommand)).toBe(true);
+  it('the answer to a peace order is the notice', () => {
     const s = peaceSetup();
     s.strengths(10, 5);
     const out = playerOrder(s.c, { kind: 'makePeace', power: s.a.id, term: 'peace' });
