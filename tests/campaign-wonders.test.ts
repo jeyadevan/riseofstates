@@ -45,7 +45,7 @@ function fight(c: Campaign, to: Province, attacker: number, r: Partial<BattleRes
   c.pending = b;
   applyBattleResult(c, b, { winner: 'attacker', attackerSurvivors: { light: 4 }, defenderSurvivors: {}, fortsLeft: 0, ...r });
 }
-const bar = (c: Campaign) => renderToStaticMarkup(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none }));
+const bar = (c: Campaign) => renderToStaticMarkup(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none, onCard: none }));
 const panel = (c: Campaign, id: number) =>
   renderToStaticMarkup(
     createElement(ProvincePanel, {
@@ -307,7 +307,7 @@ describe('fought battles and saves', () => {
     raise(c, lands(c)[0]!.id, 0);
     expect(loadCampaign(saveCampaign(c))).toEqual(c);
     const file = JSON.parse(saveCampaign(start())) as { version: number; campaign: Partial<Campaign> };
-    expect(file.version).toBe(12);
+    expect(file.version).toBe(13);
     delete file.campaign.wonders;
     delete file.campaign.setup!.wonders;
     file.version = 11;

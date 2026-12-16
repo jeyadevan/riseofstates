@@ -68,7 +68,7 @@ describe('the skip-turn bonus', () => {
   });
 
   it('the top bar shows it until the attack is used', () => {
-    const bar = (c: Campaign) => html(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none }));
+    const bar = (c: Campaign) => html(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none, onCard: none }));
     const c = start();
     expect(bar(c)).toContain(`No attack: +${skipBonus(c)}`);
     c.powers[0]!.attacked = true;
@@ -195,7 +195,7 @@ describe('province levels', () => {
 
   it('a campaign saved before them loads, and plays without them', () => {
     const file = JSON.parse(saveCampaign(start())) as { version: number; campaign: Record<string, unknown> & { setup: { growth?: true }; provinces: Record<string, unknown>[] } };
-    expect(file.version).toBe(12);
+    expect(file.version).toBe(13);
     file.version = 9;
     delete file.campaign.setup.growth;
     delete file.campaign.skips;

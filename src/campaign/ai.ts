@@ -13,6 +13,7 @@ import { CAPTURE_MIN_UNITS, UNIT_DEFS } from '../sim/config';
 import type { Age, AiDifficulty } from '../sim/types';
 import { armySize, capOf } from './army';
 import { armyStrength, defenceStrength, odds, unitStrength } from './battle';
+import { truceLeft } from './cards';
 import {
   AI_AGE_SAVING,
   AI_ATTACK_ODDS,
@@ -199,7 +200,7 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
       for (const j of links(p)) {
         const q = c.provinces[j]!;
         if (q.owner === power || allied(c, power, q.owner) || atPeace(c, power, q.owner)) continue;
-        if ((offering || !mayRaidPlayer(c)) && q.owner === humanPower(c)) continue;
+        if ((offering || !mayRaidPlayer(c) || truceLeft(c, power) > 0) && q.owner === humanPower(c)) continue;
         const o = odds(c, { from: p.id, to: q.id, attacker: power, defender: q.owner, army, kind: 'conquest' });
         const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
         if (o < AI_ATTACK_ODDS[level] - (rich ? AI_RICH_DARING : 0) - stalled) continue;

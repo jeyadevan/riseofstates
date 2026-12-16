@@ -2,7 +2,7 @@
  * Campaign balance: whole campaigns played out by the AI powers, the player
  * either doing nothing ('passive'), never attacking but buying ages, wonders,
  * province levels, forts and troops ('builder'), or playing its turns by the normal
- * AI's rules ('ai-like'). Hard is pinned to how it played before easy and normal
+ * AI's rules ('ai-like'), also with its cards ('cards'). Hard is pinned to how it played before easy and normal
  * were made gentler; easy and normal are held to their targets.
  */
 import { describe, expect, it } from 'vitest';
@@ -13,8 +13,9 @@ import { applyCampaignCommand } from '../src/campaign/rules';
 import { RECRUITABLE, type CampaignSetup } from '../src/campaign/types';
 import type { Age, AiDifficulty } from '../src/sim/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
+import { useCards } from './campaignCardPlayer';
 
-type Policy = 'passive' | 'builder' | 'ai-like';
+type Policy = 'passive' | 'builder' | 'ai-like' | 'cards';
 const SEEDS = [1, 2, 3, 4, 5, 6];
 
 /** How a campaign went: its end and round, and every 10 rounds the player's age, the leading AI's age and the player's provinces. */
@@ -46,6 +47,7 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
       } else {
         const t = c.turn;
         const r = c.round;
+        if (policy === 'cards') useCards(c);
         aiTurn(c, 0, 'normal');
         if (c.turn === t && c.round === r && !c.pending) applyCampaignCommand(c, 0, { kind: 'endTurn' });
       }
@@ -59,7 +61,7 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
 }
 
 /** Hard, as it played before the gentler easy and normal: it must not change. */
-const HARD: Record<Exclude<Policy, 'builder'>, string[]> = {
+const HARD: Record<Exclude<Policy, 'builder' | 'cards'>, string[]> = {
   passive: [
     'lost at round 40 | r10: age 0 vs maxAI 4 prov 1 | r20: age 0 vs maxAI 7 prov 1 | r30: age 0 vs maxAI 7 prov 1 | r40: age 0 vs maxAI 7 prov 1',
     'lost at round 8 | ',
@@ -103,7 +105,7 @@ describe('campaign balance', () => {
   }, 120000);
 });
 
-/** As the start screen sets it up: free land, province levels, regions, wonders, the bonus for not attacking and a turn limit. */
+/** As the start screen sets it up: free land, province levels, regions, wonders, cards, the bonus for not attacking and a turn limit. */
 describe('campaign balance with free land', () => {
   const play = (d: AiDifficulty, policy: Policy, seeds = SEEDS) => seeds.map((s) => simulate(d, policy, s, campaignSetupFrom('traders', 5, d, 0, s)));
   const lostAt = (line: string) => Number(/^lost at round (\d+)/.exec(line)?.[1] ?? Infinity);
@@ -120,6 +122,13 @@ describe('campaign balance with free land', () => {
     expect(won).toBeGreaterThanOrEqual(17);
     expect(won).toBeLessThanOrEqual(33);
     expect(out.filter((l) => lostAt(l) < 25).length).toBeLessThanOrEqual(4);
+  }, 120000);
+
+  // over 960 campaigns: 62 in 100 won with cards, 51 without
+  it('normal: playing cards as well wins about 6 in 10 of 48', () => {
+    const won = play('normal', 'cards', [...Array(48).keys()].map((i) => i + 1)).filter((l) => l.startsWith('won')).length;
+    expect(won).toBeGreaterThanOrEqual(21);
+    expect(won).toBeLessThanOrEqual(39);
   }, 120000);
 
   it('easy and normal: a player who builds up and raises wonders but never attacks wins none', () => {

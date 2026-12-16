@@ -9,6 +9,7 @@ import { nextFloat } from '../sim/rng';
 import type { Age } from '../sim/types';
 import { tierScale } from '../sim/units/kinds';
 import { addArmy, armySize, capOf, clampFresh, subtractArmy, trimArmy } from './army';
+import { earnCards } from './cards';
 import {
   ALERT_TURNS,
   BUILT_DEFENCE,
@@ -307,6 +308,7 @@ function settle(c: Campaign, b: PendingBattle, r: BattleResult, how: 'surrender'
     else log(c, b.attacker, 'captured', to.id, def.free ? `${att.name} took ${to.name}.` : `${att.name} took ${to.name} from ${def.name}`);
     wonderTaken(c, to.id);
     if (def.capital === to.id) eliminate(c, b.defender, b.attacker);
+    if (isHuman(c, b.attacker)) earnCards(c, b.attacker);
   } else {
     if (from.owner === b.attacker) goHome(from, r.attackerSurvivors);
     to.garrison = stays(c, to, r.defenderSurvivors);
@@ -340,6 +342,7 @@ function settleSpy(c: Campaign, b: PendingBattle, r: BattleResult): void {
     to.forts = r.fortsLeft;
     log(c, b.attacker, 'overthrow', to.id, theirs ? `${theirs}'s spies overthrew your rule in ${to.name}.` : `Your spy overthrew ${def}'s rule in ${to.name}.`);
     wonderTaken(c, to.id);
+    if (isHuman(c, b.attacker)) earnCards(c, b.attacker);
   } else {
     to.garrison = stays(c, to, r.defenderSurvivors);
     clampFresh(to);

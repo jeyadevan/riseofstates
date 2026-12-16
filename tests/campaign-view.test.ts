@@ -26,6 +26,7 @@ describe('campaign view', () => {
       allies: [],
       regions: [],
       wonders: [],
+      cards: null,
     });
   });
 

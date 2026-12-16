@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { rescueSide } from '../campaign/battle';
-import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, RESCUE_SHARE, SCORE_ELEVATOR, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PER_REGION, SCORE_PER_WONDER, SCORE_PROVINCE, WONDER_TURNS } from '../campaign/config';
+import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, MAX_CARDS, RESCUE_SHARE, SCORE_ELEVATOR, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PER_REGION, SCORE_PER_WONDER, SCORE_PROVINCE, WONDER_TURNS } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
-import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
+import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type CardKind, type CardOffer, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
 import { armySize } from '../campaign/army';
+import { CARDS } from '../campaign/cards';
 import { humanPower, treatyWith } from '../campaign/diplomacy';
 import { validateCampaignCommand } from '../campaign/rules';
 import type { Standing } from '../campaign/score';
-import type { ProvinceView, RegionView, TopBar, WonderRow } from '../campaign/view';
+import type { CardView, ProvinceView, RegionView, TopBar, WonderRow } from '../campaign/view';
 import { powerColor } from '../render/colors';
 import { AGE_NAMES, SPY_MISSION_SIGHT, SPY_MISSION_SPIES, SPY_RAID_SPIES, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
@@ -81,6 +82,7 @@ export function CampaignTopBar({
   onResearch,
   onEndTurn,
   onMenu,
+  onCard,
 }: {
   bar: TopBar;
   /** Out of reach while a dialog is open. */
@@ -88,6 +90,8 @@ export function CampaignTopBar({
   onResearch: () => void;
   onEndTurn: () => void;
   onMenu: () => void;
+  /** Plays a card from your hand, or (one for a province) starts choosing where. */
+  onCard: (card: CardView) => void;
 }) {
   return (
     <header className="campaign-bar" inert={inert}>
@@ -138,6 +142,38 @@ export function CampaignTopBar({
                 ))}
               </ul>
               <p className="province-hint">There is one of each, for whoever starts it first. Select a province of yours, not a capital, to raise one. Taking a province takes its wonder.</p>
+            </div>
+          </details>
+        )}
+        {bar.cards && (
+          <details className="campaign-score">
+            <summary>{`Cards ${bar.cards.hand.length} of ${bar.cards.most}`}</summary>
+            <div className="campaign-score-card">
+              <ul className="cards">
+                {bar.cards.hand.map((h, i) => (
+                  <li key={i}>
+                    <span className="region-name">{h.name}</span>
+                    <button
+                      type="button"
+                      className="cmd"
+                      aria-label={`Play ${h.name}`}
+                      disabled={h.why !== null}
+                      onClick={(e) => {
+                        e.currentTarget.closest('details')?.removeAttribute('open');
+                        onCard(h);
+                      }}
+                    >
+                      Play
+                    </button>
+                    <span className="region-bonus">{h.text}</span>
+                    {h.why && <span className="recruit-why">{h.why}</span>}
+                  </li>
+                ))}
+              </ul>
+              <p className="province-hint">
+                {bar.cards.hand.length === 0 && 'You have no cards yet. '}
+                The first time you take a province with a rare good, a capital, or the last of a whole region, you choose a card. Play one a turn.
+              </p>
             </div>
           </details>
         )}
@@ -351,6 +387,7 @@ export function ProvincePanel({
       {view.good && <p className="province-line">Rare good: {view.good}</p>}
       <p className="province-line">{view.forts === null ? 'Forts unknown' : view.forts === 0 ? 'No forts' : plural(view.forts, 'fort')}{view.mine && ', at most 3'}</p>
       {view.stores > 0 && <p className="province-line">Stores: {plural(view.stores, 'supply wagon')}, for the next attack from here</p>}
+      {view.truce > 0 && <p className="province-line">{`Truce: it makes no move against you for ${plural(view.truce, 'turn')}. Attacking it ends the truce.`}</p>}
       {view.diplomacy && (
         <div className="province-diplomacy">
           <button type="button" className="cmd" disabled={view.diplomacy.why !== null} onClick={view.diplomacy.action === 'propose' ? onPropose : onBreak}>
@@ -589,6 +626,44 @@ function ArmyList({ army, age }: { army: Army; age: Age }) {
         <li key={k}>{unitCount(army[k] ?? 0, UNIT_DEFS[k].names[age])}</li>
       ))}
     </ul>
+  );
+}
+
+/** Two cards, one to keep; with a full hand, for one in it. */
+export function CardChoice({ offer, hand, onTake }: { offer: CardOffer; hand: CardKind[]; onTake: (choice: 0 | 1 | -1, drop?: number) => void }) {
+  const full = hand.length >= MAX_CARDS;
+  const [drop, setDrop] = useState<number | null>(null);
+  return (
+    <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="card-title">
+      <div className="menu-card campaign-card">
+        <h1 id="card-title">Choose a card</h1>
+        <p className="menu-sub">{offer.why}</p>
+        {full && (
+          <fieldset className="start-field">
+            <legend>Your hand is full. Choose a card to give up for the new one:</legend>
+            {hand.map((k, i) => (
+              <label key={i} className={`choice ${i === drop ? 'on' : ''}`}>
+                <input type="radio" name="dropCard" value={i} checked={i === drop} onChange={() => setDrop(i)} />
+                <span className="choice-name">{CARDS[k].name}</span>
+                <span className="choice-note">{CARDS[k].text}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <div className="card-pair">
+          {offer.pick.map((k, i) => (
+            <button key={k} type="button" className="card-pick" disabled={full && drop === null} autoFocus={!full && i === 0} onClick={() => onTake(i as 0 | 1, drop ?? undefined)}>
+              <span className="card-name">{CARDS[k].name}</span>
+              <span className="card-text">{CARDS[k].text}</span>
+              <span className="card-keep">Keep this card</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="link" onClick={() => onTake(-1)}>
+          Take neither
+        </button>
+      </div>
+    </div>
   );
 }
 

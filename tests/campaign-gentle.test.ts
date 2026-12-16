@@ -149,11 +149,11 @@ describe('catch-up ages', () => {
     me.treasury = 300 - 2 * inc + 1;
     const bar = topBar(c, 0);
     expect(bar.nextAge).toMatchObject({ cost: 300, ok: false, rounds: 2 });
-    expect(renderToStaticMarkup(createElement(CampaignTopBar, { bar, onResearch: () => {}, onEndTurn: () => {}, onMenu: () => {} }))).toContain('Next age in 2 rounds');
+    expect(renderToStaticMarkup(createElement(CampaignTopBar, { bar, onResearch: () => {}, onEndTurn: () => {}, onMenu: () => {}, onCard: () => {} }))).toContain('Next age in 2 rounds');
     me.treasury = 300 - inc;
     const one = topBar(c, 0);
     expect(one.nextAge?.rounds).toBe(1);
-    expect(renderToStaticMarkup(createElement(CampaignTopBar, { bar: one, onResearch: () => {}, onEndTurn: () => {}, onMenu: () => {} }))).toContain('Next age in 1 round');
+    expect(renderToStaticMarkup(createElement(CampaignTopBar, { bar: one, onResearch: () => {}, onEndTurn: () => {}, onMenu: () => {}, onCard: () => {} }))).toContain('Next age in 1 round');
     me.treasury = 300;
     expect(topBar(c, 0).nextAge?.rounds).toBe(0);
   });

@@ -1,16 +1,17 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { armySize } from '../campaign/army';
+import { CARDS } from '../campaign/cards';
 import { autoBattle, currentStage, foughtBattle, humanPower, playerOrder, proceed, savedAtOnce, type Stage } from '../campaign/flow';
 import { battleSetup } from '../campaign/fought';
-import type { CampaignCommand } from '../campaign/rules';
+import { validateCampaignCommand, type CampaignCommand } from '../campaign/rules';
 import { saveCampaign } from '../campaign/save';
 import { endedByScore, standings } from '../campaign/score';
-import type { Army, Campaign } from '../campaign/types';
-import { neighbourMarks, orderFor, provinceView, saveLine, topBar, type Mark } from '../campaign/view';
+import type { Army, Campaign, CardKind } from '../campaign/types';
+import { cardMarks, neighbourMarks, orderFor, provinceView, saveLine, topBar, type Mark } from '../campaign/view';
 import type { Session } from '../sim/session';
 import type { WorldSetup } from '../sim/world';
 import { CampaignMap } from './CampaignMap';
-import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, ProvincePanel, TurnReport } from './CampaignPanels';
+import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, CardChoice, ProvincePanel, TurnReport } from './CampaignPanels';
 import { GameView } from './GameView';
 import { autosaveCampaign } from './campaignSession';
 import { writeResume } from './resume';
@@ -50,6 +51,8 @@ export function CampaignScreen({
   const [attackFrom, setAttackFrom] = useState(-1);
   const [notice, setNotice] = useState<string | null>(warning);
   const [menu, setMenu] = useState(false);
+  /** A card being played, while its province is chosen on the map. */
+  const [aim, setAim] = useState<CardKind | null>(null);
   const fights = useRef(1);
 
   const changed = () => setVersion((v) => v + 1);
@@ -60,14 +63,29 @@ export function CampaignScreen({
     const failed = autosaveCampaign(c);
     if (failed) setNotice(failed);
   };
+  /** The card goes back to the hand unplayed. */
+  const cancelAim = () => {
+    setAim(null);
+    setNotice(null);
+  };
+  useEffect(() => {
+    if (!aim) return;
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cancelAim();
+    };
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, [aim]);
+
   const order = (cmd: CampaignCommand) => {
     const out = playerOrder(c, cmd);
+    setAim(null);
     changed();
     if ('refused' in out) {
       setNotice(out.refused);
       return;
     }
-    setNotice(out.stage.kind === 'turn' ? out.stage.notice : null);
+    setNotice(out.stage.kind === 'turn' || out.stage.kind === 'card' ? out.stage.notice : null);
     if (savedAtOnce(cmd)) reach(out.stage);
     else setStage(out.stage);
   };
@@ -86,7 +104,7 @@ export function CampaignScreen({
   };
 
   // the campaign changes in place, so these are worked out afresh on every render
-  const marks = stage.kind === 'turn' && selected >= 0 ? neighbourMarks(c, me, selected) : new Map<number, Mark>();
+  const marks = stage.kind !== 'turn' ? new Map<number, Mark>() : aim ? cardMarks(c, aim) : selected >= 0 ? neighbourMarks(c, me, selected) : new Map<number, Mark>();
   const view = selected >= 0 ? provinceView(c, me, selected) : null;
 
   if (fight)
@@ -116,6 +134,15 @@ export function CampaignScreen({
   const pickProvince = (id: number) => {
     setNotice(null);
     if (id < 0) return;
+    if (aim) {
+      const cmd: CampaignCommand = { kind: 'playCard', card: aim, province: id };
+      const check = validateCampaignCommand(c, me, cmd);
+      if (!check.ok) return setNotice(check.reason);
+      order(cmd);
+      setSelected(id);
+      setPick({});
+      return;
+    }
     const mark = marks.get(id);
     if (mark && armySize(pick) > 0) {
       const cmd = orderFor(c, me, selected, id, pick);
@@ -137,12 +164,27 @@ export function CampaignScreen({
         onResearch={() => order({ kind: 'research' })}
         onEndTurn={() => order({ kind: 'endTurn' })}
         onMenu={() => setMenu(true)}
+        onCard={(card) => {
+          setNotice(null);
+          if (card.aim) setAim(card.kind);
+          else order({ kind: 'playCard', card: card.kind });
+        }}
       />
       <div className="campaign-body" inert={blocked}>
         <div style={{ position: 'relative', minHeight: 0 }}>
           <CampaignMap c={c} version={version} selected={selected} targets={marks} onPick={pickProvince} />
+          {aim && !blocked && (
+            <div className="campaign-aim" role="status">
+              <span>
+                {CARDS[aim].name}: click a marked province{aim === 'truce' && ' of the rival to swear it with'}.
+              </span>
+              <button type="button" className="cmd" onClick={cancelAim}>
+                Cancel
+              </button>
+            </div>
+          )}
           {notice && (
-            <div className="campaign-notice" role="status">
+            <div className={`campaign-notice${aim ? ' below' : ''}`} role="status">
               {notice}
             </div>
           )}
@@ -183,6 +225,9 @@ export function CampaignScreen({
       </div>
 
       {stage.kind === 'report' && <TurnReport c={c} events={stage.events} onClose={() => setStage(currentStage(c))} onAnswer={answerInReport} />}
+      {stage.kind === 'card' && (
+        <CardChoice key={`${c.cards!.offers.length} ${stage.hand.join()}`} offer={stage.offer} hand={stage.hand} onTake={(choice, drop) => order({ kind: 'takeCard', choice, drop })} />
+      )}
       {stage.kind === 'prompt' && (
         <BattlePrompt
           c={c}

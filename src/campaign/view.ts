@@ -5,13 +5,15 @@
  */
 import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
-import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS, WONDER_PRICE } from './config';
+import { cardRefusal, cardTargets } from './cardPlay';
+import { CARDS, truceLeft } from './cards';
+import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, MAX_CARDS, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS, WONDER_PRICE } from './config';
 import { onDuty } from './convoy';
 import { allied, atPeace, isFree, treatyWith } from './diplomacy';
 import { scoreOf, standings, type Standing } from './score';
 import { ageCost, armySize, buildCost, capOf, fortCost, income, incomeFrom, skipBonus, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { bonusText, holderOf, regionOf } from './regions';
-import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type PeaceTerm, type Region } from './types';
+import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type PeaceTerm, type Region } from './types';
 import { hasWonder, SPACE_CENTRE, wonderAt, wonderEffect, wonderName, wonderOwner, wonderScore } from './wonders';
 
 export interface TopBar {
@@ -31,6 +33,17 @@ export interface TopBar {
   regions: RegionView[];
   /** The world's eight wonders, by age (empty without them). */
   wonders: WonderRow[];
+  /** Your hand, of at most `most` cards; null without cards. */
+  cards: { hand: CardView[]; most: number } | null;
+}
+
+/** A card in hand. `aim`: it is played on a province; `why` it cannot be played now. */
+export interface CardView {
+  kind: CardKind;
+  name: string;
+  text: string;
+  aim: boolean;
+  why: string | null;
 }
 
 /** A wonder: who has claimed it and where, and the turns of work left (0 once it stands). */
@@ -112,6 +125,8 @@ export interface ProvinceView {
   /** Your province, with room for one: the wonders your age allows and nobody has claimed, `why` each cannot be started now. */
   raise: { age: Age; name: string; effect: string; cost: number; score: number; why: string | null }[];
   relation: 'yours' | 'ally' | 'peace' | 'war';
+  /** Turns its owner's truce with you has left (0: none). */
+  truce: number;
   /** Supply wagons stored here. */
   stores: number;
   /** Another living AI power's province: propose an alliance, or break one; `why` it cannot be done now. */
@@ -171,7 +186,20 @@ export function topBar(c: Campaign, power: number): TopBar {
     allies: c.allies.map((id) => ({ id, name: c.powers[id]!.name })),
     regions: c.regions.map((r) => regionView(c, power, r)),
     wonders: c.setup.wonders ? AGES.map((age) => wonderRow(c, power, age)) : [],
+    cards: c.cards && { hand: c.cards.hand.map((k) => cardView(c, k)), most: MAX_CARDS },
   };
+}
+
+function cardView(c: Campaign, kind: CardKind): CardView {
+  const { name, text, on } = CARDS[kind];
+  const spent = c.cards!.played === c.round;
+  const nowhere = cardTargets(c, kind).length === 0 ? 'No province to play it on now' : null;
+  return { kind, name, text, aim: on !== undefined, why: on === undefined || spent ? cardRefusal(c, kind) : nowhere };
+}
+
+/** The provinces a card can be played on, marked as the map marks an army's. */
+export function cardMarks(c: Campaign, kind: CardKind): Map<number, Mark> {
+  return new Map(cardTargets(c, kind).map((id) => [id, CARDS[kind].on === 'yours' ? 'move' : 'attack']));
 }
 
 const AGES = WONDER_PRICE.map((_, age) => age as Age);
@@ -411,6 +439,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     wonder: w && { name: wonderName(w.age), effect: wonderEffect(w.age), left: w.left },
     raise,
     relation,
+    truce: mine ? 0 : truceLeft(c, owner.id),
     stores: q.stores,
     diplomacy,
     peace,
