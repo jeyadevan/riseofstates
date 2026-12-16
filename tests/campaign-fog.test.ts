@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { savedAtOnce, settleBattle } from '../src/campaign/flow';
+import { settleBattle } from '../src/campaign/flow';
 import { newCampaign } from '../src/campaign/generate';
 import { applyCampaignCommand, validateCampaignCommand } from '../src/campaign/rules';
 import { loadCampaign, saveCampaign } from '../src/campaign/save';
@@ -291,14 +291,5 @@ describe('the map labels', () => {
     to.garrison = {};
     expect(mapLabels(c, 0).get(to.id)).toEqual({ troops: '0', forts: 2 });
     expect(labels.size).toBe(c.provinces.length);
-  });
-});
-
-describe('a look is kept', () => {
-  it('is saved at once, so quitting cannot undo it and keep what was seen', () => {
-    expect(savedAtOnce({ kind: 'look', to: 3 })).toBe(true);
-    for (const kind of ['endTurn', 'research'] as const) expect(savedAtOnce({ kind })).toBe(kind === 'endTurn');
-    expect(savedAtOnce({ kind: 'spy', to: 3 })).toBe(true);
-    expect(savedAtOnce({ kind: 'fortify', province: 3 })).toBe(false);
   });
 });

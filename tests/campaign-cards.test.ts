@@ -8,7 +8,7 @@ import { applyBattleResult } from '../src/campaign/battle';
 import { cardTargets } from '../src/campaign/cardPlay';
 import { CARD_KINDS } from '../src/campaign/cards';
 import { convoyArrives } from '../src/campaign/convoy';
-import { currentStage, playerOrder, savedAtOnce } from '../src/campaign/flow';
+import { currentStage, playerOrder } from '../src/campaign/flow';
 import { newCampaign } from '../src/campaign/generate';
 import { ageCost, applyCampaignCommand, income, skipBonus, validateCampaignCommand, type CampaignCommand } from '../src/campaign/rules';
 import { loadCampaign, saveCampaign } from '../src/campaign/save';
@@ -123,7 +123,6 @@ describe('choosing', () => {
     expect(currentStage(c)).toMatchObject({ kind: 'card', offer: { pick: ['march', 'arms'] }, hand: [] });
     const out = playerOrder(c, { kind: 'takeCard', choice: 1 });
     expect(out).toMatchObject({ stage: { kind: 'card', offer: { pick: ['coffers', 'truce'] }, hand: ['arms'] } });
-    expect(savedAtOnce({ kind: 'takeCard', choice: 1 })).toBe(true);
     expect(playerOrder(c, { kind: 'takeCard', choice: -1 })).toMatchObject({ stage: { kind: 'turn' } });
     expect(c.cards!.hand).toEqual(['arms']);
     expect(why(c, { kind: 'takeCard', choice: 0 })).toBe('No card to choose');

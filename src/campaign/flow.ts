@@ -79,15 +79,6 @@ export function endPlayerTurn(c: Campaign): Stage {
 }
 
 /** The player's order: refused with the reason, or the stage it leads to. */
-/**
- * Orders that change more than this turn's own plans, saved as soon as they
- * are given: undoing one by quitting unsaved would gain something (a look's
- * report kept with its price refunded, an attack fought again).
- */
-export function savedAtOnce(cmd: CampaignCommand): boolean {
-  return ['endTurn', 'attack', 'spy', 'look', 'propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer', 'trade', 'endTrade', 'takeCard'].includes(cmd.kind);
-}
-
 export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage } | { refused: string } {
   const logged = c.log.length;
   const r = applyCampaignCommand(c, humanPower(c), cmd);
