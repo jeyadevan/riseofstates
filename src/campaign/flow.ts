@@ -11,7 +11,7 @@ import { battleResult } from './fought';
 import { advance } from './play';
 import { applyCampaignCommand, type CampaignCommand } from './rules';
 import { addArmy, armySize } from './army';
-import type { Army, BattleResult, Campaign, CampaignEvent, Help, PendingBattle } from './types';
+import type { Army, BattleResult, Campaign, CampaignEvent, CardKind, CardOffer, Help, PendingBattle } from './types';
 
 export { humanPower };
 
@@ -21,6 +21,8 @@ export type Stage =
   /** `odds`: the attacker's chance by auto-resolve. */
   | { kind: 'prompt'; battle: PendingBattle; odds: number }
   | { kind: 'result'; report: BattleReport }
+  /** A card to choose, with the hand it would join. */
+  | { kind: 'card'; offer: CardOffer; hand: CardKind[]; notice: string | null }
   | { kind: 'over'; outcome: 'won' | 'lost' };
 
 export interface BattleReport {
@@ -46,11 +48,17 @@ function reportEvents(log: CampaignEvent[]): CampaignEvent[] {
   return [...log.filter((e) => e.kind === 'finalWar'), ...log.filter((e) => e.kind !== 'finalWar')];
 }
 
+/** The player's own turn, opening with any card there is to choose. */
+function turnStage(c: Campaign, notice: string | null): Stage {
+  const offer = c.cards?.offers[0];
+  return offer ? { kind: 'card', offer, hand: [...c.cards!.hand], notice } : { kind: 'turn', notice };
+}
+
 /** Where a campaign stands, as loaded: changes nothing (a save is only made where the player is needed). */
 export function currentStage(c: Campaign): Stage {
   if (c.outcome !== 'playing') return { kind: 'over', outcome: c.outcome };
   if (c.pending) return { kind: 'prompt', battle: c.pending, odds: odds(c, c.pending) };
-  return { kind: 'turn', notice: null };
+  return turnStage(c, null);
 }
 
 /** Plays the AI powers on until the player is needed, and says for what. */
@@ -61,7 +69,7 @@ export function proceed(c: Campaign): Stage {
   // an ambush on the convoy waits behind the turn report (closing it leads to `currentStage`)
   if (c.pending && !(c.pending.kind === 'rescue' && wasAi && c.log.length > 0)) return { kind: 'prompt', battle: c.pending, odds: odds(c, c.pending) };
   if (wasAi && c.log.length > 0) return { kind: 'report', events: reportEvents(c.log) };
-  return { kind: 'turn', notice: null };
+  return turnStage(c, null);
 }
 
 export function endPlayerTurn(c: Campaign): Stage {
@@ -77,7 +85,7 @@ export function endPlayerTurn(c: Campaign): Stage {
  * report kept with its price refunded, an attack fought again).
  */
 export function savedAtOnce(cmd: CampaignCommand): boolean {
-  return ['endTurn', 'attack', 'spy', 'look', 'propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer'].includes(cmd.kind);
+  return ['endTurn', 'attack', 'spy', 'look', 'propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer', 'takeCard'].includes(cmd.kind);
 }
 
 export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage } | { refused: string } {
@@ -85,13 +93,14 @@ export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage }
   const r = applyCampaignCommand(c, humanPower(c), cmd);
   if (!r.ok) return { refused: r.reason };
   if (cmd.kind === 'endTurn') return { stage: proceed(c) };
-  // diplomacy and help: the answer, or what set out, as a notice
-  if (['propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer'].includes(cmd.kind))
+  if (cmd.kind === 'takeCard') return { stage: turnStage(c, null) };
+  // diplomacy, help and cards: the answer, or what it did, as a notice
+  if (['propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer', 'playCard'].includes(cmd.kind))
     return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
   if (cmd.kind !== 'attack' && cmd.kind !== 'spy') return { stage: { kind: 'turn', notice: null } };
   const stage = proceed(c);
   // an overpowering attack: the province surrendered with no battle
-  if (stage.kind === 'turn') return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
+  if (stage.kind === 'turn' || stage.kind === 'card') return { stage: turnStage(c, c.log.slice(logged).map((e) => e.text).join(' ') || null) };
   return { stage };
 }
 

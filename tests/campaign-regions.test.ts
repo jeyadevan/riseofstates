@@ -16,7 +16,7 @@ import { CampaignTopBar } from '../src/ui/CampaignPanels';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
 
 const none = () => {};
-const html = (c: Campaign) => renderToStaticMarkup(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none }));
+const html = (c: Campaign) => renderToStaticMarkup(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none, onCard: none }));
 const start = (difficulty: 'easy' | 'normal' | 'hard' = 'normal', seed = 1, rivals: 4 | 5 | 6 = 5): Campaign => newCampaign(campaignSetupFrom('builders', rivals, difficulty, 0, seed));
 /** A region without a capital, made this kind, all but its last province the player's. */
 function nearly(c: Campaign, kind: RegionKind): { r: Region; last: number } {

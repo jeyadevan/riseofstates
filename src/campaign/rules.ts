@@ -7,6 +7,8 @@ import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
 import { LAST_AGE, type Age } from '../sim/types';
 import { addArmy, armySize, capOf, clampFresh, subtractArmy, validArmy } from './army';
 import { launchAttack } from './battle';
+import { cardRefusal, playCard } from './cardPlay';
+import { endTruce, truceLeft } from './cards';
 import { cancelConvoy, convoyArrives, isEnemyBorder, onDuty, troopOffer } from './convoy';
 import {
   AGE_PRICE_BASE,
@@ -15,6 +17,7 @@ import {
   BUILD_PRICE,
   BUILDERS_FORT,
   BUILT_INCOME,
+  CARD_BONUS,
   CATCH_UP_CAP,
   CATCH_UP_DISCOUNT,
   CONVOY_WAGONS,
@@ -30,6 +33,7 @@ import {
   LEGION_UNIT,
   MAX_ALLIES,
   MAX_BUILT,
+  MAX_CARDS,
   MAX_FORTS,
   PEACE_REFUSAL_TURNS,
   REFUSAL_TURNS,
@@ -49,7 +53,7 @@ import { allianceAnswer, allied, atPeace, checkFinalWar, humanPower, isFree, nei
 import { peaceAnswer, wouldEndWar } from './peace';
 import { decideByScore } from './score';
 import { bonusShare, inHeld, reportRegions } from './regions';
-import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type Help, type PeaceTerm, type Province } from './types';
+import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type Help, type PeaceTerm, type Province } from './types';
 import { advanceWonder, CATHEDRAL, EXCHANGE, hasWonder, PALACE, RING, risingWonder, wonderAt, wonderName } from './wonders';
 
 export { armySize, capOf } from './army';
@@ -81,6 +85,10 @@ export type CampaignCommand =
   | { kind: 'spy'; to: number }
   /** The player spies on a neighbouring province: its garrison and forts now, as a report. Uses no attack. */
   | { kind: 'look'; to: number }
+  /** The player keeps the first or second card of the oldest offer, or neither (-1); from a full hand, `drop` is the place of the card given up for it. */
+  | { kind: 'takeCard'; choice: 0 | 1 | -1; drop?: number }
+  /** The player plays a card from its hand, on a province where it needs one. */
+  | { kind: 'playCard'; card: CardKind; province?: number }
   | { kind: 'endTurn' };
 
 export type CommandResult = { ok: true } | { ok: false; reason: string };
@@ -105,10 +113,13 @@ export function incomeFrom(c: Campaign, power: number, provinces: readonly Pick<
   return Math.round(sum * (1 + INCOME_PER_AGE * p.age) * nation * difficulty * (hasWonder(c, power, EXCHANGE) ? 1 + WONDER_BONUS.income : 1));
 }
 
+/** Whether the power has attacked this turn (an attack used and won back by a Forced March counts). */
+const hasAttacked = (c: Campaign, power: number) => c.powers[power]!.attacked || c.cards?.marched === c.round;
+
 /** What the player is paid for ending this turn now: a share of income, more the more turns in a row without an attack (0 once the attack is used). */
 export function skipBonus(c: Campaign): number {
   const me = humanPower(c);
-  if (!c.setup.growth || me < 0 || c.powers[me]!.attacked) return 0;
+  if (!c.setup.growth || me < 0 || hasAttacked(c, me)) return 0;
   return Math.round(income(c, me) * SKIP_BONUS[Math.min(c.skips, SKIP_BONUS.length - 1)]!);
 }
 
@@ -142,7 +153,7 @@ export function fortCost(c: Campaign, power: number, province: number): number {
 /**
  * What the power's next age costs, or null in the last age. The player's is
  * cheaper for each age it is behind the most advanced power still in the
- * game (easy and normal), and any power's for each learned region it
+ * game (easy and normal) and after a Gathering of Scholars, and any power's for each learned region it
  * holds and for the Great Cathedral.
  */
 export function ageCost(c: Campaign, power: number): number | null {
@@ -152,7 +163,7 @@ export function ageCost(c: Campaign, power: number): number | null {
   if (p.ai !== null) return Math.round(base);
   const leader = Math.max(...c.powers.filter((q) => q.alive).map((q) => q.age));
   const off = Math.min(CATCH_UP_CAP, CATCH_UP_DISCOUNT[c.setup.difficulty] * Math.max(0, leader - p.age));
-  return Math.round(base * (1 - off));
+  return Math.round(base * (1 - off) * (c.cards?.scholars === c.round ? 1 - CARD_BONUS.age : 1));
 }
 
 /** The start of a power's turn: bank its income; its units may move again, and it may attack again. */
@@ -207,6 +218,9 @@ function checkLeaving(c: Campaign, from: Province, army: Army, allowEmpty = fals
   }
   return OK;
 }
+
+/** Whether `power` is a rival kept from the player's province by a truce. */
+const sworn = (c: Campaign, power: number, to: Province) => to.owner === humanPower(c) && truceLeft(c, power) > 0;
 
 export function validateCampaignCommand(c: Campaign, power: number, cmd: CampaignCommand): CommandResult {
   if (c.outcome !== 'playing') return no('The campaign is over');
@@ -285,6 +299,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (to.owner === power) return no("You can only attack another power's province");
       if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
       if (atPeace(c, power, to.owner)) return no(`You are at peace with ${c.powers[to.owner]!.name}`);
+      if (sworn(c, power, to)) return no('Its truce with the player holds');
       return OK;
     }
     case 'propose': {
@@ -364,6 +379,7 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (allied(c, power, to.owner)) return no(`You are allied with ${c.powers[to.owner]!.name}`);
       if (spyFrom(c, power, to.id) < 0) return no('Not a neighbouring province');
       if (atPeace(c, power, to.owner)) return no(`You are at peace with ${c.powers[to.owner]!.name}`);
+      if (sworn(c, power, to)) return no('Its truce with the player holds');
       if (me.attacked) return no('You have already attacked this turn');
       if (to.level === 3) return no('A capital cannot be overthrown');
       if (c.round < to.alertUntil) return no(`${to.name} is on alert for ${turns(to.alertUntil - c.round, 'more ')}`);
@@ -380,6 +396,19 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (to.seen?.round === c.round) return no(`You have already spied on ${to.name} this turn`);
       if (me.treasury < LOOK_PRICE) return no(`You need ${LOOK_PRICE} in the treasury`);
       return OK;
+    }
+    case 'takeCard': {
+      const offer = me.ai === null ? c.cards?.offers[0] : undefined;
+      if (!offer) return no('No card to choose');
+      if (cmd.choice === -1) return OK;
+      if (offer.pick[cmd.choice] === undefined) return no('No such card');
+      if (c.cards!.hand.length >= MAX_CARDS && c.cards!.hand[cmd.drop ?? -1] === undefined) return no('Your hand is full: choose a card to give up');
+      return OK;
+    }
+    case 'playCard': {
+      if (me.ai !== null) return no('Only the player has cards');
+      const why = cardRefusal(c, cmd.card, cmd.province);
+      return why === null ? OK : no(why);
     }
     case 'endTurn':
       return OK;
@@ -421,6 +450,8 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
     case 'research': {
       me.treasury -= ageCost(c, power)!;
       me.age = (me.age + 1) as Age;
+      // the scholars' help is for one age
+      if (me.ai === null && c.cards) c.cards.scholars = -1;
       c.log.push({ round: c.round, power, kind: 'age', province: me.capital, text: `${me.name} reached the ${AGE_NAMES[me.age]} Age` });
       break;
     }
@@ -434,6 +465,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
     }
     case 'attack':
       countRaid(c, power, cmd.to);
+      if (me.ai === null) endTruce(c, c.provinces[cmd.to]!.owner);
       launchAttack(c, power, { from: cmd.from, to: cmd.to, army: cmd.army });
       break;
     case 'propose': {
@@ -535,6 +567,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
     case 'spy': {
       const to = c.provinces[cmd.to]!;
       countRaid(c, power, to.id);
+      if (me.ai === null) endTruce(c, to.owner);
       me.treasury -= SPY_MISSION_PRICE;
       me.attacked = true;
       c.pending = { from: spyFrom(c, power, to.id), to: to.id, attacker: power, defender: to.owner, army: {}, kind: 'spy' };
@@ -549,6 +582,17 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       to.seen = { round: c.round, garrison: { ...to.garrison }, forts: to.forts };
       break;
     }
+    case 'takeCard': {
+      const cards = c.cards!;
+      const { pick } = cards.offers.shift()!;
+      if (cmd.choice === -1) break;
+      if (cards.hand.length >= MAX_CARDS) cards.hand.splice(cmd.drop!, 1);
+      cards.hand.push(pick[cmd.choice]);
+      break;
+    }
+    case 'playCard':
+      playCard(c, cmd.card, cmd.province, income(c, power));
+      break;
     case 'endTurn':
       // the turn report: what the others do between the player's turns
       // offers the player left unanswered lapse, as if declined
@@ -559,7 +603,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       if (power === 0) c.log = [];
       if (me.ai === null) {
         const bonus = skipBonus(c);
-        c.skips = me.attacked ? 0 : c.skips + 1;
+        c.skips = hasAttacked(c, power) ? 0 : c.skips + 1;
         if (bonus > 0) {
           me.treasury += bonus;
           c.log.push({ round: c.round, power, kind: 'bonus', province: me.capital, text: `You held back your attack and saved ${bonus} for the Treasury.` });

@@ -37,6 +37,9 @@ export const WONDER_TURNS = 3;
 export const SCORE_PER_WONDER = 15;
 export const SCORE_ELEVATOR = 40;
 export const WONDER_BONUS = { soldiers: 0.1, room: 10, ages: 0.2, defence: 0.15, income: 0.2, works: 0.25 } as const;
+/** Cards: the most in hand, and what they give (soldiers, supply wagons, a share of a turn's income, a share off an age, turns of truce). */
+export const MAX_CARDS = 5;
+export const CARD_BONUS = { soldiers: 4, wagons: 6, income: 0.5, age: 0.3, truce: 3 } as const;
 /** The militia guarding a free province: more where there is a rare good. */
 export const MILITIA: Army = { light: 3, ranged: 2 };
 export const MILITIA_RARE: Army = { light: 4, ranged: 3 };

@@ -7,6 +7,7 @@
 import { UNIT_DEFS } from '../sim/config';
 import { addArmy, armySize, capOf, clampFresh, subtractArmy, trimArmy } from './army';
 import { armyStrength, deliver, troopsReached } from './battle';
+import { truceLeft } from './cards';
 import { ALLY_KEEP, AMBUSH_SHARE, CONVOY_TROOPS } from './config';
 import { allied, atPeace, humanPower, isFree } from './diplomacy';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign } from './types';
@@ -91,7 +92,7 @@ export function convoyArrives(c: Campaign): void {
   let worst = 0;
   for (const j of [...q.land, ...q.sea].sort((a, b) => a - b)) {
     const r = c.provinces[j]!;
-    if (r.owner === me || isFree(c, r.owner) || allied(c, me, r.owner) || atPeace(c, me, r.owner) || armySize(r.garrison) === 0) continue;
+    if (r.owner === me || isFree(c, r.owner) || allied(c, me, r.owner) || atPeace(c, me, r.owner) || truceLeft(c, r.owner) > 0 || armySize(r.garrison) === 0) continue;
     const s = armyStrength(c, r.owner, r.garrison);
     if (!lurk || s > worst) {
       lurk = r;

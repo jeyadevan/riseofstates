@@ -250,7 +250,7 @@ describe('free land on screen', () => {
   });
 
   it('the top bar shows the turn limit, your score and the standings; with no limit, only the turn', () => {
-    const bar = (c: Campaign) => html(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none }));
+    const bar = (c: Campaign) => html(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none, onCard: none }));
     const c = start();
     expect(bar(c)).toContain(`Turn 1 of ${CAMPAIGN_TURNS}`);
     expect(bar(c)).toContain(`Score ${scoreOf(c, 0)}`);

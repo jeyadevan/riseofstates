@@ -16,6 +16,7 @@ import { createRng, nextFloat, nextInt, nextU32, pick, type Rng } from '../sim/r
 import { RARE_GOODS_LIST, type NationKind, type RareGood } from '../sim/types';
 import { MILITIA, MILITIA_RARE, PROVINCES_PER_POWER, START_TREASURY, WORLD_H, WORLD_W, startGarrison } from './config';
 import { powerName, provinceName } from './names';
+import { newCards } from './cards';
 import { makeRegions } from './regions';
 import type { Campaign, CampaignSetup, Power, Province } from './types';
 
@@ -478,5 +479,6 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     skips: 0,
     regions,
     wonders: [],
+    cards: setup.cards && !setup.allAi ? newCards(provinces, 0) : null,
   };
 }

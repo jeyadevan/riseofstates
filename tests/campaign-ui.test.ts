@@ -21,7 +21,7 @@ describe('campaign screen panels', () => {
   it('the top bar shows the turn, Treasury with income, age, research cost and End Turn', () => {
     const c = newCampaign({ seed: 9, nation: 'traders', rivals: 4, difficulty: 'normal', startAge: 0 });
     const bar = topBar(c, 0);
-    const out = html(createElement(CampaignTopBar, { bar, onResearch: none, onEndTurn: none, onMenu: none }));
+    const out = html(createElement(CampaignTopBar, { bar, onResearch: none, onEndTurn: none, onMenu: none, onCard: none }));
     for (const t of ['Turn 1', String(bar.treasury), `+${income(c, 0)}`, 'Ancient Age', 'Research', String(bar.nextAge!.cost), 'End Turn']) expect(out).toContain(t);
   });
 
@@ -182,7 +182,7 @@ describe('alliances and rescues on screen', () => {
 
   it('the top bar names your allies', () => {
     const { c, ally } = allyCampaign();
-    const out = html(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none }));
+    const out = html(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none, onCard: none }));
     expect(out).toContain('Allies:');
     expect(out).toContain(c.powers[ally]!.name);
   });

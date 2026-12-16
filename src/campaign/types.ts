@@ -72,6 +72,31 @@ export interface Wonder {
   left: number;
 }
 
+/** The cards (see cards.ts). */
+export type CardKind = 'march' | 'arms' | 'sappers' | 'supply' | 'builders' | 'coffers' | 'scholars' | 'truce';
+
+/** Two cards to choose one from, and what earned them. */
+export interface CardOffer {
+  why: string;
+  pick: [CardKind, CardKind];
+}
+
+/** The player's cards. The rounds are -1 for never. */
+export interface Cards {
+  hand: CardKind[];
+  /** Choices waiting, the oldest first. */
+  offers: CardOffer[];
+  /** The provinces, and the regions by index, that have paid their card (or were the player's from the start). */
+  paid: number[];
+  paidRegions: number[];
+  /** The round a card was last played, a Forced March was, and a Gathering of Scholars that has not been used yet was. */
+  played: number;
+  marched: number;
+  scholars: number;
+  /** Rivals that make no move against the player while the round is under `until`. */
+  truces: { power: number; until: number }[];
+}
+
 /** What the player last saw in another power's province, and the round it was seen. */
 export interface Report {
   round: number;
@@ -134,6 +159,8 @@ export interface CampaignSetup {
   regions?: true;
   /** Wonders can be raised in the provinces (absent: no wonders). */
   wonders?: true;
+  /** The player earns cards (absent: no cards). */
+  cards?: true;
   /** The last turn: when it ends the highest score wins (absent: no limit). */
   turns?: number;
   /** Tests: the player's power is played by the AI too. */
@@ -201,7 +228,7 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder' | 'card';
   province: number;
   text: string;
 }
@@ -243,4 +270,6 @@ export interface Campaign {
   regions: Region[];
   /** The wonders claimed so far, in the order they were begun. */
   wonders: Wonder[];
+  /** The player's cards; null without them. */
+  cards: Cards | null;
 }
