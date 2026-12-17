@@ -13,7 +13,7 @@ import type { WorldSetup } from '../sim/world';
 import { CampaignMap } from './CampaignMap';
 import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, CardChoice, ProvincePanel, TurnReport } from './CampaignPanels';
 import { GameView } from './GameView';
-import { autosaveCampaign, giveOrder } from './campaignSession';
+import { autosaveCampaign, clearsPick, giveOrder } from './campaignSession';
 import { writeResume } from './resume';
 import { campaignFileName, downloadText, writeCampaignSave } from './storage';
 
@@ -77,16 +77,23 @@ export function CampaignScreen({
     return () => window.removeEventListener('keydown', cancel);
   }, [aim]);
 
-  const order = (cmd: CampaignCommand) => {
+  /** Gives the order; whether it was accepted. */
+  const order = (cmd: CampaignCommand): boolean => {
     const out = giveOrder(c, cmd);
     setAim(null);
     changed();
-    if ('refused' in out) {
+    const accepted = !('refused' in out);
+    if (clearsPick(cmd, accepted)) {
+      setPick({});
+      setAttackFrom(-1);
+    }
+    if (!accepted) {
       setNotice(out.refused);
-      return;
+      return false;
     }
     setNotice(out.warning ?? (out.stage.kind === 'turn' || out.stage.kind === 'card' ? out.stage.notice : null));
     setStage(out.stage);
+    return true;
   };
 
   /** Answers an offer of peace from the turn report, which stays open for the rest of it. */
@@ -143,9 +150,8 @@ export function CampaignScreen({
     const mark = marks.get(id);
     if (mark && armySize(pick) > 0) {
       const cmd = orderFor(c, me, selected, id, pick);
-      setPick({});
-      if (cmd) order(cmd);
-      if (cmd?.kind === 'move') setSelected(id);
+      if (!cmd) setPick({});
+      else if (order(cmd) && cmd.kind === 'move') setSelected(id);
       return;
     }
     setSelected(id);
@@ -198,11 +204,7 @@ export function CampaignScreen({
             onWonder={(age) => order({ kind: 'wonder', province: view.id, age })}
             onPropose={() => view.diplomacy && order({ kind: 'propose', power: view.diplomacy.power })}
             onBreak={() => view.diplomacy && order({ kind: 'breakAlliance', power: view.diplomacy.power })}
-            onAskHelp={(ally, help) => {
-              const escort = pick;
-              setPick({});
-              order({ kind: 'askHelp', province: view.id, ally, help, escort });
-            }}
+            onAskHelp={(ally, help) => order({ kind: 'askHelp', province: view.id, ally, help, escort: pick })}
             onSpy={() => order({ kind: 'spy', to: view.id })}
             onLook={() => order({ kind: 'look', to: view.id })}
             onPeace={(term) => order({ kind: 'makePeace', power: view.ownerId, term })}
@@ -211,11 +213,7 @@ export function CampaignScreen({
             onAnswer={(accept) => order({ kind: 'answerOffer', power: view.ownerId, accept })}
             attackFrom={attackFrom}
             setAttackFrom={setAttackFrom}
-            onAttack={(from) => {
-              const army = pick;
-              setPick({});
-              order({ kind: 'attack', from, to: view.id, army });
-            }}
+            onAttack={(from) => order({ kind: 'attack', from, to: view.id, army: pick })}
           />
         ) : (
           <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>

@@ -40,6 +40,15 @@ export function giveOrder(c: Campaign, cmd: CampaignCommand): { refused: string 
 }
 
 /**
+ * Whether the units picked on the map are cleared after an order: once an
+ * order sends them (an attack, a move, an escort) or the turn ends. A refused
+ * order keeps them, so the player can change one thing and try again.
+ */
+export function clearsPick(cmd: CampaignCommand, accepted: boolean): boolean {
+  return accepted && ['attack', 'move', 'askHelp', 'endTurn'].includes(cmd.kind);
+}
+
+/**
  * Opens a campaign where the player can act, and saves it there. A campaign
  * resumed in a battle keeps its slot as it is: the slot holds the battle.
  */

@@ -16,7 +16,13 @@ const NATIONS: { kind: NationKind; name: string; power: string }[] = [
   { kind: 'traders', name: 'Traders', power: 'Large stockpiles raise your gather rates, up to 50 a minute past the commerce limit.' },
   { kind: 'builders', name: 'Builders', power: 'Borders reach 4 tiles further, and a city grows Large with four kinds of building nearby instead of five.' },
   { kind: 'legion', name: 'Legion', power: 'Military research costs a quarter less, and cities you capture keep their full strength.' },
+  { kind: 'sages', name: 'Sages', power: 'Library research costs a tenth less.' },
+  { kind: 'riders', name: 'Riders', power: 'Cavalry trains a fifth faster.' },
+  { kind: 'wardens', name: 'Wardens', power: 'Cities and forts have 15% more health.' },
 ];
+
+/** The first three nations: rivals play these first, so matches for them stay as they were. */
+const FIRST: readonly NationKind[] = ['traders', 'builders', 'legion'];
 
 const DIFFICULTIES: { kind: AiDifficulty; name: string; note: string }[] = [
   { kind: 'easy', name: 'Easy', note: 'Slow to act, and attacks only with a clear advantage.' },
@@ -42,19 +48,20 @@ const PREVIEW_W = 480;
 const PREVIEW_H = 270;
 
 /**
- * The rivals play the other two nations first, in an order chosen by the map
- * seed; a third rival plays your own nation. Rivals take the corners
- * clockwise from yours.
+ * The rivals play other nations than yours, in an order chosen by the map
+ * seed: first those of the first three, then the newer ones. Rivals take the
+ * corners clockwise from yours.
  */
 export function matchSetup(nation: NationKind, difficulty: AiDifficulty, seed: number, mapKind: MapKind = 'continent', rivals = 1): WorldSetup {
+  const turned = (ks: NationKind[]) => ks.map((_, i) => ks[(seed + i) % ks.length]!);
   const others = NATIONS.map((n) => n.kind).filter((k) => k !== nation);
-  const order = [others[seed % others.length], others[(seed + 1) % others.length], nation];
+  const order = [...turned(others.filter((k) => FIRST.includes(k))), ...turned(others.filter((k) => !FIRST.includes(k)))];
   return {
     seed,
     mapKind,
     players: [
       { name: 'You', nation },
-      ...order.slice(0, rivals).map((k, i) => ({ name: rivals === 1 ? 'Rival' : (RIVAL_NAMES[i] ?? 'Rival'), nation: k ?? 'legion', ai: difficulty })),
+      ...order.slice(0, rivals).map((k, i) => ({ name: rivals === 1 ? 'Rival' : (RIVAL_NAMES[i] ?? 'Rival'), nation: k!, ai: difficulty })),
     ],
   };
 }

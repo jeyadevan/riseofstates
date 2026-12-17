@@ -8,6 +8,7 @@ import { BUILDING_DEFS } from '../sim/config';
 import { buildingSprite } from './art/buildings';
 import { SPRITE_SCALE } from './art/paint';
 import { unitSprite } from './art/units';
+import { wideFigure } from './motion';
 import { FIGURE_SCALE, headingsOf, unitSprite3d } from './studio';
 
 const SIZE = 64;
@@ -49,7 +50,7 @@ export function unitIcon(kind: UnitKind, owner: number, age: number): string {
       ctx.drawImage(s.canvas, SIZE / 2 - 4 * k - s.ax * k, SIZE / 2 + 12 * k - s.ay * k, s.w * k, s.h * k);
       return;
     }
-    const wide = kind === 'cavalry' || kind === 'general' || kind === 'scout' || kind === 'siege' || kind === 'supply';
+    const wide = wideFigure(kind);
     // modelled figures are drawn a quarter larger than the painted ones
     const k = (wide ? 1.55 : 2.05) / (model ? FIGURE_SCALE : 1);
     // centre the figure (its body spans roughly x −14…18, y −40…2 around the anchor)
