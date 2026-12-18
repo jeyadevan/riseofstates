@@ -149,7 +149,7 @@ export interface ProvinceView {
    * or sea) with units ready, and `why` it cannot be attacked now (null when
    * it can). Null on your own, an ally's or a peace partner's.
    */
-  attack: { from: { id: number; name: string; units: UnitRow[] }[]; why: string | null } | null;
+  attack: { from: { id: number; name: string; units: UnitRow[]; stores: number }[]; why: string | null } | null;
   /**
    * Another living AI power's province, not an ally's: at war, the three
    * peace terms (each with `why` it cannot be proposed now); at peace, the
@@ -314,7 +314,7 @@ function attackFrom(c: Campaign, power: number, id: number): NonNullable<Provinc
       const ready = Math.max(0, n - (q.fresh[k] ?? 0) - d);
       if (ready > 0) units.push({ kind: k, name: UNIT_DEFS[k].names[age], count: n, ready, duty: d });
     }
-    if (units.length > 0) from.push({ id: q.id, name: q.name, units });
+    if (units.length > 0) from.push({ id: q.id, name: q.name, units, stores: q.stores });
   }
   const first = from[0];
   if (!first) return { from, why: 'No units are ready next to it' };

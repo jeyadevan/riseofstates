@@ -423,8 +423,9 @@ function siteFor(ctx: Ctx, kind: BuildingKind, region = 0): { tx: number; ty: nu
     const t = nearestOwnedTerrain(ctx, kind === 'woodcutter' ? T_FOREST : kind === 'mine' ? T_HILLS : T_OIL, region);
     return t ? findSpot(ctx, kind, t.x, t.y, 5) : null;
   }
-  // Spread economy buildings over every city, nearest-first from the newest.
-  for (const c of [...ctx.cities].reverse()) {
+  // Spread economy buildings over every city, nearest-first from the newest; a SAM site guards the home city first.
+  const cities = kind === 'samSite' ? [home, ...ctx.cities.filter((c) => c !== home)] : [...ctx.cities].reverse();
+  for (const c of cities) {
     if (c.progress < 1 || (region && regionOfCity(ctx.world, c) !== region)) continue;
     const { x, y } = buildingCenter(c);
     const spot = findSpot(ctx, kind, x, y, kind === 'farm' ? 8 : 10, 3);

@@ -17,6 +17,7 @@ import { AIR_ALT, POSE_ACT, POSE_STAND, UNIT_HEIGHT, unitSprite, type Pose } fro
 import { airborne, headingsOf, resetUnitBudget, ROTOR_PX, unitSprite3d } from '../studio';
 import { palette } from '../colors';
 import { ISO_HH, ISO_HW, groundEllipse, tileToIso } from '../iso';
+import { gaitOf } from '../motion';
 import { placeName } from '../names';
 import { drawBanner, drawChimneySmoke, drawTrail } from './ambient';
 import { drawLivestock, farmVariant, livestockCount } from './livestock';
@@ -91,6 +92,7 @@ function turnRate(u: Unit): number {
       return 7;
     case 'siege':
     case 'supply':
+    case 'antiAir':
       return 4.5;
     case 'helicopter':
       return 5;
@@ -101,17 +103,8 @@ function turnRate(u: Unit): number {
 
 /** Distance (tiles) covered per beat of the walk cycle: a soldier's step, a horse's stride, a wagon's turn of wheel. */
 function beatOf(u: Unit): number {
-  switch (u.kind) {
-    case 'cavalry':
-    case 'general':
-    case 'scout':
-      return 0.26;
-    case 'siege':
-    case 'supply':
-      return 0.3;
-    default:
-      return 0.17;
-  }
+  const gait = gaitOf(u.kind);
+  return gait === 'ride' ? 0.26 : gait === 'roll' ? 0.3 : 0.17;
 }
 
 /** The walk cycle: stride, passing, the other stride, passing. */
@@ -119,7 +112,7 @@ const WALK: readonly Pose[] = [1, 0, 2, 0];
 
 /** Units that raise dust on the move: horses, wagons, engines and vehicles. */
 function dusty(u: Unit): boolean {
-  return u.kind === 'cavalry' || u.kind === 'general' || u.kind === 'scout' || u.kind === 'siege' || u.kind === 'supply';
+  return gaitOf(u.kind) !== 'foot';
 }
 
 /** A screen offset (iso px) for `r` tiles along ground angle `theta`. */
@@ -436,7 +429,8 @@ export class WorldLayer {
     } else if (ground && a.moving > 0) {
       // the rise and fall of the gait: highest as the legs pass
       const phase = a.walked / beatOf(u);
-      const lift = u.kind === 'cavalry' || u.kind === 'general' || u.kind === 'scout' ? (age >= 5 ? 0 : 1.1) : u.kind === 'siege' || u.kind === 'supply' ? 0 : 0.8;
+      const gait = gaitOf(u.kind);
+      const lift = gait === 'ride' ? (age >= 5 ? 0 : 1.1) : gait === 'roll' ? 0 : 0.8;
       p.y -= lift * 0.5 * (1 - Math.cos(Math.PI * (phase - 0.5)));
       // engines rumble
       if (lift === 0) p.y += Math.sin(now / 38 + u.id) * 0.25;

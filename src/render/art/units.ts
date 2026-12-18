@@ -6,6 +6,7 @@
  */
 import type { UnitKind } from '../../sim/types';
 import { palette } from '../colors';
+import { wideFigure } from '../motion';
 import { line, makeSprite, shade, type Sprite } from './paint';
 
 export type Pose = 0 | 1 | 2 | 3;
@@ -61,7 +62,7 @@ function paintUnit(ctx: CanvasRenderingContext2D, kind: UnitKind, owner: number,
   const pal = palette(owner);
   const k: Kit = { ctx, team: pal.fill, dark: pal.dark, light: pal.light, pose, age };
   const air = kind === 'fighter' || kind === 'bomber' || kind === 'helicopter' || kind === 'missile';
-  const wide = kind === 'cavalry' || kind === 'general' || kind === 'scout' || kind === 'siege' || kind === 'supply' || kind === 'antiAir';
+  const wide = wideFigure(kind);
   if (!air) groundShadow(ctx, wide ? 13 : 5.5, wide ? 4 : 2.3);
   if (kind === 'cavalry' && age >= 5) return tank(k);
   switch (kind) {

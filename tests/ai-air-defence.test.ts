@@ -91,6 +91,17 @@ describe('the AI and air defence', () => {
     expect(samSitesAfter(aiWorld(6), 2)).toBe(0);
   });
 
+  it('puts its SAM site by its home city, not its newest', () => {
+    const world = aiWorld(6);
+    placeBuilding(world, 0, 'city', 60, 21, true);
+    Borders.recompute(world);
+    placeBuilding(world, 1, 'airfield', 98, 104, true);
+    expect(samSitesAfter(world, 2)).toBe(1);
+    const site = world.ids.map((id) => world.entities.get(id)).find((e) => e?.type === 'building' && e.kind === 'samSite')!;
+    if (site.type !== 'building') throw new Error('no site');
+    expect(Math.hypot(site.tx - 21, site.ty - 21)).toBeLessThan(Math.hypot(site.tx - 60, site.ty - 21));
+  });
+
   it('builds only one SAM site', () => {
     const world = aiWorld(6);
     placeBuilding(world, 1, 'airfield', 98, 104, true);

@@ -390,8 +390,8 @@ export function applyDemo(world: World, name: string): { x: number; y: number } 
     world.players[1]!.age = age;
     const city = [...world.entities.values()].find((e) => e.type === 'building' && e.kind === 'city' && e.owner === 0);
     if (city && city.type === 'building') city.tier = 1;
-    const all: BuildingKind[] = ['farm', 'farm', 'library', 'barracks', 'stable', 'university', 'siegeWorks', 'fort', 'woodcutter', 'mine', 'farm', 'oilWell', 'airfield', 'missileSilo'];
-    const kinds = all.filter((k) => (k === 'oilWell' || k === 'airfield' ? age >= 5 : k === 'missileSilo' ? age >= 6 : true));
+    const all: BuildingKind[] = ['farm', 'farm', 'library', 'barracks', 'stable', 'university', 'siegeWorks', 'fort', 'woodcutter', 'mine', 'farm', 'oilWell', 'airfield', 'missileSilo', 'samSite'];
+    const kinds = all.filter((k) => (k === 'oilWell' || k === 'airfield' ? age >= 5 : k === 'missileSilo' || k === 'samSite' ? age >= 6 : true));
     const free = (tx: number, ty: number, n: number) => {
       for (let y = ty - 1; y < ty + n + 1; y++)
         for (let x = tx - 1; x < tx + n + 1; x++) {
@@ -419,10 +419,10 @@ export function applyDemo(world: World, name: string): { x: number; y: number } 
     const barracks = byKind(3);
     if (barracks && barracks.type === 'building') barracks.hp = barracks.maxHp * 0.4;
     const kindsU: UnitKind[] = ['citizen', 'light', 'heavy', 'ranged', 'cavalry', 'siege', 'supply', 'general', 'scout', 'spy'];
-    if (age >= 5) kindsU.push('fighter');
+    if (age >= 5) kindsU.push('fighter', 'antiAir');
     if (age >= 6) kindsU.push('bomber', 'helicopter', 'missile');
     kindsU.forEach((u, i) => {
-      const n = u === 'general' || u === 'supply' || u === 'siege' || u === 'missile' || u === 'bomber' ? 1 : u === 'fighter' || u === 'helicopter' ? 2 : 3;
+      const n = u === 'general' || u === 'supply' || u === 'siege' || u === 'antiAir' || u === 'missile' || u === 'bomber' ? 1 : u === 'fighter' || u === 'helicopter' ? 2 : 3;
       for (let j = 0; j < n; j++) spawnUnit(world, 0, u, home.tx + 4.5 + j * (u === 'fighter' || u === 'helicopter' ? 1.3 : 0.8), home.ty - 3.5 + i * 0.9, age);
     });
     for (let i = 0; i < 5; i++) spawnUnit(world, 1, (['heavy', 'ranged', 'cavalry'] as const)[i % 3], home.tx + 10.5 + (i % 3), home.ty - 2.5 + Math.floor(i / 3), age);

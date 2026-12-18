@@ -4,7 +4,7 @@ import { validateCampaignCommand, type CampaignCommand } from '../src/campaign/r
 import { loadCampaign, saveCampaign } from '../src/campaign/save';
 import type { Campaign } from '../src/campaign/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
-import { autosaveCampaign, beginCampaign, giveOrder } from '../src/ui/campaignSession';
+import { autosaveCampaign, beginCampaign, clearsPick, giveOrder } from '../src/ui/campaignSession';
 import { resumeOpening } from '../src/ui/resume';
 import { pendingCampaign } from './helpers';
 import { campaignFileName, clearCampaignSave, readCampaignMeta, readCampaignSave, readSave, writeCampaignSave } from '../src/ui/storage';
@@ -160,5 +160,23 @@ describe("the player's orders are kept", () => {
     const out = giveOrder(c, { kind: 'research' });
     expect(out).toMatchObject({ stage: { kind: 'turn' }, warning: 'The browser has no room to store this save. Download it as a file instead.' });
     expect(c.powers[0]!.age).toBe(2);
+  });
+});
+
+describe('the units picked on the map', () => {
+  const army = { light: 2 };
+  it('are cleared once an order sends them or the turn ends', () => {
+    expect(clearsPick({ kind: 'attack', from: 1, to: 2, army }, true)).toBe(true);
+    expect(clearsPick({ kind: 'move', from: 1, to: 2, army }, true)).toBe(true);
+    expect(clearsPick({ kind: 'askHelp', province: 1, ally: 2, help: 'supplies', escort: army }, true)).toBe(true);
+    expect(clearsPick({ kind: 'endTurn' }, true)).toBe(true);
+  });
+
+  it('stay picked when the order is refused, or does not use them', () => {
+    expect(clearsPick({ kind: 'attack', from: 1, to: 2, army }, false)).toBe(false);
+    expect(clearsPick({ kind: 'move', from: 1, to: 2, army }, false)).toBe(false);
+    expect(clearsPick({ kind: 'endTurn' }, false)).toBe(false);
+    expect(clearsPick({ kind: 'recruit', province: 1, unit: 'light', count: 1 }, true)).toBe(false);
+    expect(clearsPick({ kind: 'research' }, true)).toBe(false);
   });
 });

@@ -292,6 +292,7 @@ function AttackSection({
           ) : (
             <p className="province-line">From {from.name}</p>
           )}
+          {from.stores > 0 && <p className="province-hint">{from.stores === 1 ? `The supply wagon stored in ${from.name} goes with this attack.` : `The ${from.stores} supply wagons stored in ${from.name} go with this attack.`}</p>}
           <ul className="garrison">
             {from.units.map((u) => (
               <li key={u.kind} className="garrison-row">
@@ -492,7 +493,7 @@ export function ProvincePanel({
         ))}
       </ul>
       {view.report && <ReportBlock report={view.report} />}
-      {view.mine && view.garrison.length > 0 && <p className="province-hint">Choose units, then click a neighbour: one of yours to move there, a marked one to attack, or select an enemy province to attack it from there.</p>}
+      {view.mine && view.garrison.length > 0 && <p className="province-hint">Choose units, then click a neighbour: one of yours to move there, a marked one to attack, or select an enemy province to attack it from its panel.</p>}
 
       {view.mine && (
         <>

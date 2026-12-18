@@ -33,7 +33,7 @@ describe('campaign screen panels', () => {
     let v = provinceView(c, 0, cap.id);
     let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
     for (const r of v.recruit) expect(out).toContain(String(r.cost));
-    expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack, or select an enemy province to attack it from there.');
+    expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack, or select an enemy province to attack it from its panel.');
     expect(out).toContain('of 3'); // ready light infantry: 3 of 5
     c.powers[0]!.treasury = 0;
     v = provinceView(c, 0, cap.id);
@@ -63,6 +63,17 @@ describe('campaign screen panels', () => {
     out = panel(v, { [from.units[0]!.kind]: 1 }, from.id);
     const button = out.match(new RegExp(`<button[^>]*>Attack ${t.name}</button>`))![0];
     expect(button).not.toContain('disabled');
+  });
+
+  it('the attack section says when stored supply wagons go with the attack', () => {
+    const { c, t } = attackable();
+    const from = provinceView(c, 0, t.id).attack!.from[0]!;
+    expect(from.stores).toBe(0);
+    expect(panel(provinceView(c, 0, t.id), {}, from.id)).not.toContain('supply wagon');
+    c.provinces[from.id]!.stores = 3;
+    const v = provinceView(c, 0, t.id);
+    expect(v.attack!.from.find((f) => f.id === from.id)!.stores).toBe(3);
+    expect(panel(v, {}, from.id)).toContain(`The 3 supply wagons stored in ${from.name} go with this attack.`);
   });
 
   it('the attack section says why not', () => {
