@@ -38,7 +38,7 @@ export interface BattleReport {
   /** The log lines the battle added: captured or held, and eliminated. */
   changes: string[];
   /** Rescues only: the wagons sent and arrived, and the province's stores after it. */
-  rescue?: { help: Help; wagons: number; arrived: number; stores: number };
+  rescue?: { help: Help | 'relief'; wagons: number; arrived: number; stores: number };
   /** Won spy missions with any soldiers turned: those the province kept (as many as it holds). */
   spy?: { turned: Army };
 }
@@ -184,7 +184,7 @@ function settleRescueReport(c: Campaign, b: PendingBattle, r: BattleResult, foug
       { power: you.id, age: you.age, before: rescueSide(b), after },
     ],
     changes: c.log.slice(logged).map((e) => e.text),
-    ...(cargo.help === 'relief' ? {} : { rescue: { help: cargo.help, wagons: cargo.wagons, arrived, stores: to.stores } }),
+    rescue: { help: cargo.help, wagons: cargo.wagons, arrived, stores: to.stores },
   };
 }
 

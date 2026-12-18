@@ -214,6 +214,7 @@ export function CampaignScreen({
             attackFrom={attackFrom}
             setAttackFrom={setAttackFrom}
             onAttack={(from) => order({ kind: 'attack', from, to: view.id, army: pick })}
+            onRelief={(from, army) => order({ kind: 'relief', to: view.id, from, army })}
           />
         ) : (
           <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>

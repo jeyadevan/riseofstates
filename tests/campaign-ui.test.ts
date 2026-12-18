@@ -6,11 +6,15 @@ import { autoBattle, playerOrder, settleBattle } from '../src/campaign/flow';
 import { convoyArrives } from '../src/campaign/convoy';
 import { newCampaign } from '../src/campaign/generate';
 import { applyCampaignCommand, income } from '../src/campaign/rules';
-import { provinceView, strengthBand, topBar } from '../src/campaign/view';
+import { armySize } from '../src/campaign/army';
+import { musterArmy } from '../src/campaign/muster';
+import { mapBadges, provinceView, strengthBand, topBar } from '../src/campaign/view';
 import { UNIT_DEFS } from '../src/sim/config';
 import { BattlePrompt, BattleResultCard, CampaignOver, CampaignTopBar, ProvincePanel, TurnReport, unitCount } from '../src/ui/CampaignPanels';
 import { CampaignScreen } from '../src/ui/CampaignScreen';
 import type { Campaign } from '../src/campaign/types';
+import { clearsPick } from '../src/ui/campaignSession';
+import { warned } from './campaignThreat';
 import { allyCampaign, pendingCampaign } from './helpers';
 
 /** Rendered markup with React's escaped apostrophes put back. */
@@ -31,13 +35,13 @@ describe('campaign screen panels', () => {
     cap.garrison = { light: 5 };
     cap.fresh = { light: 2 };
     let v = provinceView(c, 0, cap.id);
-    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
     for (const r of v.recruit) expect(out).toContain(String(r.cost));
     expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack, or select an enemy province to attack it from its panel.');
     expect(out).toContain('of 3'); // ready light infantry: 3 of 5
     c.powers[0]!.treasury = 0;
     v = provinceView(c, 0, cap.id);
-    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
     expect(out).toContain('Not enough Treasury');
     const recruitButtons = out.match(/<button[^>]*>Recruit<\/button>/g) ?? [];
     expect(recruitButtons.length).toBe(v.recruit.length);
@@ -51,7 +55,7 @@ describe('campaign screen panels', () => {
     return { c, t, v: provinceView(c, 0, t.id) };
   };
   const panel = (v: ReturnType<typeof provinceView>, pick: Record<string, number>, attackFrom: number) =>
-    html(createElement(ProvincePanel, { view: v, pick, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom, setAttackFrom: none, onAttack: none }));
+    html(createElement(ProvincePanel, { view: v, pick, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom, setAttackFrom: none, onAttack: none, onRelief: none }));
 
   it("an enemy province's panel offers the attack", () => {
     const { t, v } = attackable();
@@ -178,7 +182,7 @@ function ambushed() {
 
 describe('alliances and rescues on screen', () => {
   const panel = (v: ReturnType<typeof provinceView>) =>
-    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
 
   it('the province panel offers an alliance, and help with ally, kind and escort', () => {
     const { c, p, enemy, ally } = allyCampaign();
@@ -239,7 +243,7 @@ describe('spy missions on the campaign screen', () => {
     throw new Error('no province');
   }
   const panel = (c: Campaign, id: number) =>
-    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
 
   it('an enemy province offers Send a spy with its price, or the reason it cannot', () => {
     const { c, to } = beside();
@@ -293,7 +297,7 @@ describe('hidden strength on screen', () => {
     throw new Error('no province');
   }
   const panel = (c: Campaign, id: number) =>
-    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
 
   it('a neighbouring enemy province shows the band, its forts and both spy buttons', () => {
     const c = fresh();
@@ -351,5 +355,65 @@ describe('hidden strength on screen', () => {
     expect(out).toContain(UNIT_DEFS.light.names[0]);
     expect(out).toMatch(/<button[^>]*disabled[^>]*>Spy on it/);
     expect(out).toContain(`You have already spied on ${to.name} this turn`);
+  });
+});
+
+describe('warnings on screen', () => {
+  const panel = (v: ReturnType<typeof provinceView>) =>
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
+
+  it('a warned province shows the threat and a Rescue section, and the map marks it', () => {
+    const { c, p, q, src, m, att } = warned();
+    const v = provinceView(c, 0, p.id);
+    expect(v.threat).toBe(`${att} attacks from ${q.name} next turn with ${strengthBand(armySize(musterArmy(c, m)))}.`);
+    expect(v.relief).toMatchObject({ why: null, attacker: att });
+    expect(v.relief!.from.map((f) => f.id)).toContain(src.id);
+    const out = panel(v);
+    expect(out).toContain(v.threat!);
+    expect(out).toContain('>Rescue<');
+    expect(out).toContain('Start the rescue');
+    expect(out).toContain(`Fight it yourself: bring half of the soldiers you send into ${p.name} within 20:00. Win, and ${att}'s attack is broken.`);
+    expect(mapBadges(c, 0)).toContainEqual({ province: p.id, kind: 'threat' });
+    expect(provinceView(c, 0, src.id)).toMatchObject({ threat: null, relief: null });
+  });
+
+  it('the Rescue section says why when relief cannot be sent', () => {
+    const { c, p } = warned();
+    c.rescuedRound = c.round;
+    const v = provinceView(c, 0, p.id);
+    expect(v.relief!.why).toBe('You have already sent relief this turn');
+    const out = panel(v);
+    expect(out).toContain('You have already sent relief this turn');
+    expect(out).not.toContain('Start the rescue');
+  });
+
+  it('a called-off warning shows nothing', () => {
+    const { c, p, q } = warned();
+    q.owner = 3;
+    expect(provinceView(c, 0, p.id)).toMatchObject({ threat: null, relief: null });
+    expect(mapBadges(c, 0).some((b) => b.kind === 'threat')).toBe(false);
+  });
+
+  it('the relief prompt offers Fight only, and the picks clear after it', () => {
+    const { c, p, send } = warned();
+    send();
+    const out = html(createElement(BattlePrompt, { c, battle: c.pending!, odds: odds(c, c.pending!), onFight: none, onAuto: none }));
+    expect(out).toContain(`Relief of ${p.name}`);
+    expect(out).toContain(`Bring 2 of 4 soldiers into ${p.name} within 20:00.`);
+    expect(out).toContain('>Fight<');
+    expect(out).not.toContain('Auto-resolve');
+    expect(out).not.toContain('auto-resolve');
+    expect(clearsPick({ kind: 'relief', to: p.id, from: 0, army: { light: 1 } }, true)).toBe(true);
+    expect(clearsPick({ kind: 'relief', to: p.id, from: 0, army: { light: 1 } }, false)).toBe(false);
+  });
+
+  it("the relief's result counts the soldiers sent", () => {
+    const { c, p, send } = warned();
+    send();
+    const report = settleBattle(c, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0, arrived: { wagons: 0, troops: { light: 3 } } }, true);
+    const out = html(createElement(BattleResultCard, { report, onContinue: none }));
+    expect(out).toContain(`Your relief reached ${p.name}.`);
+    expect(out.match(/>Sent</g)).toHaveLength(2);
+    expect(out).not.toContain('Stores in');
   });
 });

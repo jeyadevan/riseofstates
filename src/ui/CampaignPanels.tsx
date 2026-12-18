@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { rescueSide } from '../campaign/battle';
+import { reliefNeed, rescueSide } from '../campaign/battle';
 import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, MAX_CARDS, RESCUE_SHARE, SCORE_ELEVATOR, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PER_REGION, SCORE_PER_WONDER, SCORE_PROVINCE, WONDER_TURNS } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
 import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type CardKind, type CardOffer, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
@@ -8,7 +8,7 @@ import { CARDS } from '../campaign/cards';
 import { humanPower, treatyWith } from '../campaign/diplomacy';
 import { validateCampaignCommand } from '../campaign/rules';
 import type { Standing } from '../campaign/score';
-import type { CardView, ProvinceView, RegionView, TopBar, WonderRow } from '../campaign/view';
+import type { CardView, ProvinceView, ReadyFrom, RegionView, TopBar, WonderRow } from '../campaign/view';
 import { powerColor } from '../render/colors';
 import { AGE_NAMES, SPY_MISSION_SIGHT, SPY_MISSION_SPIES, SPY_RAID_SPIES, UNIT_DEFS } from '../sim/config';
 import type { Age } from '../sim/types';
@@ -243,9 +243,16 @@ function RecruitLine({ row, onRecruit }: { row: ProvinceView['recruit'][number];
   );
 }
 
-/** Another power's province: choose one of your neighbouring provinces and its ready units, then attack. */
-function AttackSection({
-  view,
+/**
+ * Choose one of your provinces next to this one and its ready units, then
+ * send them: to attack another power's province (with the province's stored
+ * wagons), or as a relief column to a province warned of attack.
+ */
+function MarchSection({
+  title,
+  action,
+  note,
+  stores,
   attack,
   pick,
   setPick,
@@ -253,8 +260,14 @@ function AttackSection({
   setAttackFrom,
   onAttack,
 }: {
-  view: ProvinceView;
-  attack: NonNullable<ProvinceView['attack']>;
+  title: string;
+  /** The button's words. */
+  action: string;
+  /** A line above the button, if any. */
+  note: string | null;
+  /** Whether the chosen province's stored wagons go along (an attack). */
+  stores: boolean;
+  attack: { from: ReadyFrom[]; why: string | null };
   pick: Army;
   setPick: (a: Army | ((a: Army) => Army)) => void;
   attackFrom: number;
@@ -265,7 +278,7 @@ function AttackSection({
   const from = attack.from.find((f) => f.id === attackFrom) ?? attack.from[0];
   return (
     <div className="province-attack">
-      <h3 className="province-head">Attack</h3>
+      <h3 className="province-head">{title}</h3>
       {attack.why !== null || !from ? (
         <p className="recruit-why">{attack.why}</p>
       ) : (
@@ -292,7 +305,7 @@ function AttackSection({
           ) : (
             <p className="province-line">From {from.name}</p>
           )}
-          {from.stores > 0 && <p className="province-hint">{from.stores === 1 ? `The supply wagon stored in ${from.name} goes with this attack.` : `The ${from.stores} supply wagons stored in ${from.name} go with this attack.`}</p>}
+          {stores && from.stores > 0 && <p className="province-hint">{from.stores === 1 ? `The supply wagon stored in ${from.name} goes with this attack.` : `The ${from.stores} supply wagons stored in ${from.name} go with this attack.`}</p>}
           <ul className="garrison">
             {from.units.map((u) => (
               <li key={u.kind} className="garrison-row">
@@ -308,12 +321,34 @@ function AttackSection({
               </li>
             ))}
           </ul>
+          {note && <p className="province-hint">{note}</p>}
           <button type="button" className="primary" disabled={armySize(pick) === 0} onClick={() => onAttack(from.id)}>
-            Attack {view.name}
+            {action}
           </button>
         </>
       )}
     </div>
+  );
+}
+
+/** A province warned of attack (yours or an ally's): send a relief column from a neighbour of yours, and fight the rescue yourself. Its picks are its own. */
+function RescueSection({ view, relief, onRelief }: { view: ProvinceView; relief: NonNullable<ProvinceView['relief']>; onRelief: (from: number, army: Army) => void }) {
+  const [pick, setPick] = useState<Army>({});
+  const [from, setFrom] = useState(-1);
+  const need = armySize(pick) > 0 ? String(reliefNeed(pick)) : 'half';
+  return (
+    <MarchSection
+      title="Rescue"
+      action="Start the rescue"
+      note={`Fight it yourself: bring ${need} of the soldiers you send into ${view.name} within 20:00. Win, and ${relief.attacker}'s attack is broken.`}
+      stores={false}
+      attack={relief}
+      pick={pick}
+      setPick={setPick}
+      attackFrom={from}
+      setAttackFrom={setFrom}
+      onAttack={(id) => onRelief(id, pick)}
+    />
   );
 }
 
@@ -337,6 +372,7 @@ export function ProvincePanel({
   attackFrom,
   setAttackFrom,
   onAttack,
+  onRelief,
 }: {
   view: ProvinceView;
   pick: Army;
@@ -367,6 +403,8 @@ export function ProvincePanel({
   setAttackFrom: (id: number) => void;
   /** Attacks this province from `from` with the units chosen (`pick`). */
   onAttack: (from: number) => void;
+  /** Sends a relief column of `army` from `from` to this province, warned of attack. */
+  onRelief: (from: number, army: Army) => void;
 }) {
   const colour = powerColor(view.ownerId);
   return (
@@ -377,6 +415,7 @@ export function ProvincePanel({
         {view.relation === 'ally' && ', your ally'}
         {view.relation === 'peace' && ', at peace with you'}
       </p>
+      {view.threat && <p className="province-threat">{view.threat}</p>}
       {view.ownerId < 0 && <p className="province-line">No power rules it. A local militia guards it, and never attacks.</p>}
       {view.nation && <p className="province-line">{`${view.nation.name}: ${view.nation.power.charAt(0).toLowerCase()}${view.nation.power.slice(1)}`}</p>}
       {view.growth && <p className="province-line">{`Level ${view.growth.level} of ${view.growth.most}${view.growth.earns === null ? '' : `, earns ${view.growth.earns} a turn`}`}</p>}
@@ -505,7 +544,21 @@ export function ProvincePanel({
           </ul>
         </>
       )}
-      {view.attack && <AttackSection view={view} attack={view.attack} pick={pick} setPick={setPick} attackFrom={attackFrom} setAttackFrom={setAttackFrom} onAttack={onAttack} />}
+      {view.attack && (
+        <MarchSection
+          title="Attack"
+          action={`Attack ${view.name}`}
+          note={null}
+          stores
+          attack={view.attack}
+          pick={pick}
+          setPick={setPick}
+          attackFrom={attackFrom}
+          setAttackFrom={setAttackFrom}
+          onAttack={onAttack}
+        />
+      )}
+      {view.relief && <RescueSection key={view.id} view={view} relief={view.relief} onRelief={onRelief} />}
       {view.help && <HelpForm help={view.help} escort={armySize(pick)} onAskHelp={onAskHelp} />}
       {view.look && (
         <div className="province-spy">
@@ -747,6 +800,41 @@ export function BattlePrompt({ c, battle, odds, onFight, onAuto }: { c: Campaign
             </button>
             <button className="cmd" onClick={onAuto}>
               Auto-resolve
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (battle.kind === 'rescue' && battle.rescue!.help === 'relief') {
+    // the player's own tactic: fought, never auto-resolved
+    const column = battle.rescue!.troops;
+    return (
+      <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
+        <div className="menu-card campaign-card">
+          <h1 id="prompt-title">Relief of {to.name}</h1>
+          <p className="menu-sub">
+            Bring {reliefNeed(column)} of {armySize(column)} soldiers into {to.name} within 20:00.
+          </p>
+          <div className="prompt-sides">
+            <section>
+              <h2>
+                <span className="power-dot" style={{ background: powerColor(att.id).fill }} /> {att.name}
+              </h2>
+              <p className="province-line">Its vanguard, {AGE_NAMES[att.age]} Age</p>
+              <ArmyList army={battle.army} age={att.age} />
+            </section>
+            <section>
+              <h2>
+                <span className="power-dot" style={{ background: colourIn(c, def.id) }} /> {def.name}
+              </h2>
+              <p className="province-line">Your relief column, {AGE_NAMES[def.age]} Age</p>
+              <ArmyList army={column} age={def.age} />
+            </section>
+          </div>
+          <div className="prompt-actions">
+            <button className="primary" onClick={onFight} autoFocus>
+              Fight
             </button>
           </div>
         </div>

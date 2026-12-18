@@ -208,7 +208,7 @@ describe('relief', () => {
     const report = settleBattle(c, lost(van, 0, 1), false);
     expect(report.headline).toBe(`Your relief column was turned back near ${p.name}.`);
     expect(report.youWon).toBe(false);
-    expect(report.rescue).toBeUndefined();
+    expect(report.rescue).toMatchObject({ help: 'relief', wagons: 0 });
     const won = warned();
     playerOrder(won.c, { kind: 'relief', to: won.p.id, from: won.src.id, army: { light: 4 } });
     const ok = settleBattle(won.c, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0, arrived: { wagons: 0, troops: { light: 3 } } }, true);

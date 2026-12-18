@@ -179,7 +179,7 @@ describe('province levels', () => {
     q.built = 1;
     c.powers[0]!.treasury = 1000;
     const panel = (id: number) =>
-      html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }));
+      html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
     const own = panel(q.id);
     expect(own).toContain('Level 2 of 4');
     expect(own).toContain('earns 30 a turn');
@@ -190,7 +190,7 @@ describe('province levels', () => {
     const theirs = panel(c.powers[1]!.capital);
     expect(theirs).toContain('Level 1 of 4');
     expect(theirs).not.toContain('Build up');
-    expect(html(createElement(ProvincePanel, { view: provinceView(start('hard'), 0, 0), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none }))).not.toContain('Level 1');
+    expect(html(createElement(ProvincePanel, { view: provinceView(start('hard'), 0, 0), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }))).not.toContain('Level 1');
   });
 
   it('a campaign saved before them loads, and plays without them', () => {

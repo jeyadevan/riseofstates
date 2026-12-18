@@ -9,7 +9,7 @@ import { armySize } from '../campaign/army';
 import { regionOf } from '../campaign/regions';
 import type { Campaign } from '../campaign/types';
 import { wonderAt } from '../campaign/wonders';
-import type { Mark } from '../campaign/view';
+import type { Badge, Mark } from '../campaign/view';
 import type { MapView } from '../ui/campaignMapView';
 import { powerColor, SELECT_COLOR } from './colors';
 import { GOOD_COLOR } from './goods';
@@ -138,6 +138,23 @@ function monument(ctx: CanvasRenderingContext2D, x: number, y: number, finished:
   ctx.stroke();
 }
 
+/** A province warned of attack: a small madder pennant with a bang. */
+function warning(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x, y - 7);
+  ctx.lineTo(x + 7, y + 5);
+  ctx.lineTo(x - 7, y + 5);
+  ctx.closePath();
+  ctx.fillStyle = MADDER;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.fillRect(x - 1, y - 3, 2, 4.5);
+  ctx.fillRect(x - 1, y + 2.5, 2, 1.5);
+}
+
 /** A province the player has a report of: a small open eye. */
 function eye(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   ctx.beginPath();
@@ -165,7 +182,7 @@ export function drawCampaignMap(
   marks: {
     selected: number;
     targets: Map<number, Mark>;
-    badges?: { province: number; kind: 'ally' | 'convoy' | 'seen' }[];
+    badges?: Badge[];
     /** What each province's label shows (the player's sight); without it, every garrison and fort as it is. */
     labels?: Map<number, { troops: string; forts: number | null }>;
   },
@@ -248,6 +265,7 @@ export function drawCampaignMap(
   const named = z >= 5;
   const convoy = (marks.badges ?? []).find((b) => b.kind === 'convoy')?.province ?? -1;
   const seen = new Set((marks.badges ?? []).filter((b) => b.kind === 'seen').map((b) => b.province));
+  const threatened = new Set((marks.badges ?? []).filter((b) => b.kind === 'threat').map((b) => b.province));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const p of c.provinces) {
@@ -289,6 +307,7 @@ export function drawCampaignMap(
     }
     if (p.id === convoy) wagon(ctx, x + bw / 2 + 13, y);
     if (seen.has(p.id)) eye(ctx, x + bw / 2 + 10, y);
+    if (threatened.has(p.id)) warning(ctx, x + bw / 2 + 9, y - bh / 2 - 5);
     for (let f = 0; f < forts; f++) {
       ctx.fillStyle = BRASS;
       ctx.strokeStyle = INK;
