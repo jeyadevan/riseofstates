@@ -195,7 +195,7 @@ describe('province levels', () => {
 
   it('a campaign saved before them loads, and plays without them', () => {
     const file = JSON.parse(saveCampaign(start())) as { version: number; campaign: Record<string, unknown> & { setup: { growth?: true }; provinces: Record<string, unknown>[] } };
-    expect(file.version).toBe(15);
+    expect(file.version).toBe(16);
     file.version = 9;
     delete file.campaign.setup.growth;
     delete file.campaign.skips;

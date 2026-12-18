@@ -15,12 +15,13 @@
  * player's turns without an attack. Version 11 adds regions. Version 12 adds
  * wonders. Version 13 adds cards. Version 14 adds trade routes and the pacts
  * between rivals. Older saves load, with none of those. Version 15 may hold
- * the last three nations.
+ * the last three nations. Version 16 adds the rivals' musters and the round of
+ * the player's last relief.
  */
 import type { Campaign } from './types';
 
 const FORMAT = 'rise-of-states-campaign';
-const VERSION = 15;
+const VERSION = 16;
 
 interface CampaignFile {
   format: typeof FORMAT;
@@ -46,6 +47,10 @@ export function loadCampaignFile(text: string): { campaign: Campaign; battle: st
     throw new Error('Not a campaign save');
   if (file.version > VERSION) throw new Error('This campaign was saved by a newer version');
   if (file.version < 14) upgradeCampaign(file.campaign);
+  if (file.version < 16) {
+    file.campaign.musters ??= [];
+    file.campaign.rescuedRound ??= -1;
+  }
   const battle = file.battle ?? null;
   // a battle belongs to the attack the campaign has waiting
   if (battle !== null && (typeof battle !== 'string' || !file.campaign.pending)) throw new Error('This campaign save is damaged');

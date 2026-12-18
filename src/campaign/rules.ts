@@ -52,6 +52,7 @@ import {
   WONDER_TURNS,
 } from './config';
 import { allianceAnswer, allied, atPeace, checkFinalWar, firstRaid, humanPower, isFree, neighbourPowers, treatyWith } from './diplomacy';
+import { warns } from './muster';
 import { inPact, leavePact, reviewPacts } from './pacts';
 import { peaceAnswer, wouldEndWar } from './peace';
 import { decideByScore } from './score';
@@ -71,7 +72,8 @@ export type CampaignCommand =
   | { kind: 'wonder'; province: number; age: Age }
   | { kind: 'research' }
   | { kind: 'move'; from: number; to: number; army: Army }
-  | { kind: 'attack'; from: number; to: number; army: Army }
+  /** `announced`: the attack a muster announced; its raid was counted then. */
+  | { kind: 'attack'; from: number; to: number; army: Army; announced?: true }
   /** The player proposes an alliance to another power, which answers at once. */
   | { kind: 'propose'; power: number }
   | { kind: 'breakAlliance'; power: number }
@@ -95,6 +97,8 @@ export type CampaignCommand =
   | { kind: 'takeCard'; choice: 0 | 1 | -1; drop?: number }
   /** The player plays a card from its hand, on a province where it needs one. */
   | { kind: 'playCard'; card: CardKind; province?: number }
+  /** A rival announces its attack for its next turn (warnings only). */
+  | { kind: 'muster'; from: number; to: number; army: Army }
   | { kind: 'endTurn' };
 
 export type CommandResult = { ok: true } | { ok: false; reason: string };
@@ -297,11 +301,16 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (armySize(to.garrison) + armySize(cmd.army) > capOf(c, to)) return no(`${to.name} can hold no more than ${capOf(c, to)} units`);
       return OK;
     }
-    case 'attack': {
+    case 'attack':
+    case 'muster': {
       const from = c.provinces[cmd.from];
       const to = c.provinces[cmd.to];
       if (!from || from.owner !== power || !to) return no('Not your province');
-      if (me.attacked) return no('You have already attacked this turn');
+      // a muster is not an attack: a rival may carry out last turn's and announce the next in one turn
+      if (cmd.kind === 'muster') {
+        if (!warns(c, power, cmd.to)) return no('No warning is given of this attack');
+        if (c.musters.some((m) => m.attacker === power && m.round === c.round)) return no('An attack is already announced this turn');
+      } else if (me.attacked) return no('You have already attacked this turn');
       const leaving = checkLeaving(c, from, cmd.army);
       if (!leaving.ok) return leaving;
       if (!isNeighbour(from, to.id)) return no('Not a neighbouring province');
@@ -488,8 +497,15 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       addArmy(to.fresh, cmd.army);
       break;
     }
-    case 'attack':
+    case 'muster': {
+      const to = c.provinces[cmd.to]!;
+      c.musters = [...c.musters, { attacker: power, from: cmd.from, to: cmd.to, defender: to.owner, army: { ...cmd.army }, round: c.round }];
       countRaid(c, power, cmd.to);
+      c.log.push({ round: c.round, power, kind: 'muster', province: to.id, text: `${me.name} is massing troops at ${c.provinces[cmd.from]!.name} to attack ${to.name} next turn.` });
+      break;
+    }
+    case 'attack':
+      if (!cmd.announced) countRaid(c, power, cmd.to);
       if (me.ai === null) endTruce(c, c.provinces[cmd.to]!.owner);
       launchAttack(c, power, { from: cmd.from, to: cmd.to, army: cmd.army });
       break;

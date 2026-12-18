@@ -383,7 +383,7 @@ describe('what the player is shown', () => {
     c.cards!.offers = [{ why: 'x', pick: ['arms', 'truce'] }];
     expect(loadCampaign(saveCampaign(c))).toEqual(c);
     const file = JSON.parse(saveCampaign(start())) as { version: number; campaign: Partial<Campaign> };
-    expect(file.version).toBe(15);
+    expect(file.version).toBe(16);
     delete file.campaign.cards;
     delete file.campaign.setup!.cards;
     file.version = 12;
