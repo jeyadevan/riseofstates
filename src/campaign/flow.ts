@@ -88,7 +88,7 @@ export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage }
   // diplomacy, help and cards: the answer, or what it did, as a notice
   if (['propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer', 'trade', 'endTrade', 'playCard'].includes(cmd.kind))
     return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
-  if (cmd.kind !== 'attack' && cmd.kind !== 'spy') return { stage: { kind: 'turn', notice: null } };
+  if (cmd.kind !== 'attack' && cmd.kind !== 'spy' && cmd.kind !== 'relief') return { stage: { kind: 'turn', notice: null } };
   const stage = proceed(c);
   // an overpowering attack: the province surrendered with no battle
   if (stage.kind === 'turn' || stage.kind === 'card') return { stage: turnStage(c, c.log.slice(logged).map((e) => e.text).join(' ') || null) };
@@ -148,7 +148,7 @@ export function settleBattle(c: Campaign, r: BattleResult, fought: boolean): Bat
   };
 }
 
-/** Settles an ambush on an ally's convoy and describes it from the player's (the escort's) side. */
+/** Settles an ambush on an ally's convoy, or a relief column, and describes it from the player's (the escort's) side. */
 function settleRescueReport(c: Campaign, b: PendingBattle, r: BattleResult, fought: boolean): BattleReport {
   const to = c.provinces[b.to]!;
   const enemy = c.powers[b.attacker]!;
@@ -161,12 +161,16 @@ function settleRescueReport(c: Campaign, b: PendingBattle, r: BattleResult, foug
   const after: Army = { ...applied.defenderSurvivors };
   addArmy(after, applied.arrived?.troops ?? {});
   const headline = !youWon
-    ? `The convoy to ${to.name} was lost.`
-    : cargo.help === 'supplies'
-      ? `${arrived} of ${cargo.wagons} wagons reached ${to.name}.`
-      : (applied.arrived?.troops.general ?? 0) > 0
-        ? `The general reached ${to.name}.`
-        : `The general reached ${to.name}, but ${to.name} had no room for him.`;
+    ? cargo.help === 'relief'
+      ? `Your relief column was turned back near ${to.name}.`
+      : `The convoy to ${to.name} was lost.`
+    : cargo.help === 'relief'
+      ? `Your relief reached ${to.name}.`
+      : cargo.help === 'supplies'
+        ? `${arrived} of ${cargo.wagons} wagons reached ${to.name}.`
+        : (applied.arrived?.troops.general ?? 0) > 0
+          ? `The general reached ${to.name}.`
+          : `The general reached ${to.name}, but ${to.name} had no room for him.`;
   return {
     province: to.name,
     attacker: enemy.name,
@@ -180,7 +184,7 @@ function settleRescueReport(c: Campaign, b: PendingBattle, r: BattleResult, foug
       { power: you.id, age: you.age, before: rescueSide(b), after },
     ],
     changes: c.log.slice(logged).map((e) => e.text),
-    rescue: { help: cargo.help, wagons: cargo.wagons, arrived, stores: to.stores },
+    ...(cargo.help === 'relief' ? {} : { rescue: { help: cargo.help, wagons: cargo.wagons, arrived, stores: to.stores } }),
   };
 }
 

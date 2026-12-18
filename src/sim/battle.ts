@@ -56,7 +56,7 @@ export interface BattleSetup {
 }
 
 export interface RescueSetup {
-  cargo: 'supplies' | 'troops';
+  cargo: 'supplies' | 'troops' | 'relief';
   /** Supply wagons (a supply convoy). */
   wagons: number;
   /** The ally's generals (a troop convoy). */
@@ -68,7 +68,7 @@ export interface RescueSetup {
 }
 
 export interface RescueState {
-  cargo: 'supplies' | 'troops';
+  cargo: 'supplies' | 'troops' | 'relief';
   need: number;
   wagons: number;
   /** The convoy's units still on the field, ascending id. */

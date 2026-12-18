@@ -631,7 +631,7 @@ export interface HudVictory {
   /** In a campaign battle: you are the attacker. */
   youAttack: boolean;
   /** A rescue battle's convoy (null in any other match). */
-  rescue: 'supplies' | 'troops' | null;
+  rescue: 'supplies' | 'troops' | 'relief' | null;
   /** A spy mission. */
   spy: boolean;
   /** A campaign battle's defender ('' in a normal match). */

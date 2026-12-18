@@ -1,9 +1,14 @@
 /** Warnings of attack (easy and normal): a rival musters a turn before it attacks the player or an ally beside the player. */
 import { describe, expect, it } from 'vitest';
 import { aiTurn } from '../src/campaign/ai';
+import { capOf } from '../src/campaign/army';
+import { applyBattleResult, resolvePending } from '../src/campaign/battle';
+import { AMBUSH_SHARE, RELIEF_REWARD } from '../src/campaign/config';
+import { playerOrder, settleBattle } from '../src/campaign/flow';
 import { callOffReason, warns } from '../src/campaign/muster';
-import { loadCampaign, saveCampaign } from '../src/campaign/save';
-import type { Campaign, Province } from '../src/campaign/types';
+import { applyCampaignCommand, validateCampaignCommand } from '../src/campaign/rules';
+import { loadCampaign, loadCampaignFile, saveCampaign } from '../src/campaign/save';
+import { CAMPAIGN_UNITS, type Army, type Campaign, type Province } from '../src/campaign/types';
 import { threatened } from './campaignThreat';
 
 const links = (q: Province) => [...q.land, ...q.sea];
@@ -103,5 +108,165 @@ describe('saves', () => {
     const loaded = loadCampaign(JSON.stringify(old));
     expect(loaded.musters).toEqual([]);
     expect(loaded.rescuedRound).toBe(-1);
+  });
+});
+
+/**
+ * The player's turn after rival 1 mustered against `p` (or, with `ally`, against
+ * `p` made an ally's), with four light infantry ready in `src`, the player's
+ * province beside `p`.
+ */
+function warned(ally = false) {
+  const s = threatened();
+  const { c, p, q } = s;
+  const src = c.provinces[links(p).find((j) => j !== q.id && c.provinces[j]!.owner === 0) ?? links(p).find((j) => j !== q.id)!]!;
+  Object.assign(src, { owner: 0, garrison: { light: 4 }, fresh: {} });
+  if (ally) {
+    p.owner = 2;
+    c.allies = [2];
+    expect(applyCampaignCommand(c, 1, { kind: 'muster', from: q.id, to: p.id, army: { heavy: 20 } })).toEqual({ ok: true });
+  } else aiTurn(c, 1);
+  expect(c.musters).toHaveLength(1);
+  p.garrison = { heavy: 2 };
+  c.turn = 0;
+  const m = c.musters[0]!;
+  const van = Math.ceil(AMBUSH_SHARE * (m.army.heavy ?? 0));
+  const send = () => applyCampaignCommand(c, 0, { kind: 'relief', to: p.id, from: src.id, army: { light: 4 } });
+  return { ...s, src, m, van, send, held: q.garrison.heavy ?? 0 };
+}
+
+const lost = (van: number, left: number, home: number) => ({
+  winner: 'attacker' as const,
+  attackerSurvivors: { heavy: van - left },
+  defenderSurvivors: { light: home },
+  fortsLeft: 0,
+  arrived: { wagons: 0, troops: {} },
+});
+
+describe('relief', () => {
+  it('relief opens a rescue against the vanguard, once a turn, and is not an attack', () => {
+    const { c, p, q, src, van, send, held } = warned();
+    expect(send()).toEqual({ ok: true });
+    expect(c.pending).toEqual({
+      from: q.id,
+      to: p.id,
+      attacker: 1,
+      defender: 0,
+      army: { heavy: van },
+      kind: 'rescue',
+      rescue: { ally: 0, help: 'relief', wagons: 0, troops: { light: 4 }, escort: {}, source: src.id },
+    });
+    expect(q.garrison.heavy).toBe(held - van);
+    expect(src.garrison.light ?? 0).toBe(0);
+    expect(c.powers[0]!.attacked).toBe(false);
+    expect(c.rescuedRound).toBe(c.round);
+    c.pending = null;
+    src.garrison = { light: 4 };
+    const cmd = { kind: 'relief' as const, to: p.id, from: src.id, army: { light: 4 } };
+    expect(validateCampaignCommand(c, 0, cmd)).toEqual({ ok: false, reason: 'You have already sent relief this turn' });
+    c.rescuedRound = -1;
+    expect(validateCampaignCommand(c, 0, { ...cmd, to: src.id, from: p.id, army: { heavy: 1 } })).toEqual({ ok: false, reason: 'No warning of attack here' });
+    expect(validateCampaignCommand(c, 0, { ...cmd, from: q.id })).toEqual({ ok: false, reason: 'Not your province' });
+    expect(validateCampaignCommand(c, 0, { ...cmd, army: { light: 5 } })).toEqual({ ok: false, reason: 'Not that many units there' });
+    c.turn = 1;
+    expect(validateCampaignCommand(c, 1, cmd)).toEqual({ ok: false, reason: 'Only you can send relief' });
+  });
+
+  it('a won relief: soldiers join the province, the muster is broken', () => {
+    const { c, p, q, src, van, send, held, att } = warned();
+    send();
+    applyBattleResult(c, c.pending!, { winner: 'defender', attackerSurvivors: { heavy: 1 }, defenderSurvivors: { light: 1 }, fortsLeft: 0, arrived: { wagons: 0, troops: { light: 3 } } });
+    expect(c.pending).toBeNull();
+    expect(p.garrison).toEqual({ heavy: 2, light: 3 });
+    expect(src.garrison.light).toBe(1);
+    expect(q.garrison.heavy).toBe(held - van + 1);
+    expect(c.musters).toEqual([]);
+    expect(c.log.at(-1)?.text).toBe(`Your relief reached ${p.name}. ${att}'s attack is broken.`);
+  });
+
+  it('a won relief with no room: what does not fit goes back home', () => {
+    const { c, p, src, send } = warned();
+    send();
+    const room = 1;
+    p.garrison = { heavy: capOf(c, p) - room };
+    applyBattleResult(c, c.pending!, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0, arrived: { wagons: 0, troops: { light: 4 } } });
+    expect(p.garrison.light).toBe(room);
+    expect(src.garrison.light).toBe(4 - room);
+  });
+
+  it('a won relief for an ally: soldiers join the ally and it pays', () => {
+    const { c, p, send, att } = warned(true);
+    const before = c.powers[0]!.treasury;
+    expect(send()).toEqual({ ok: true });
+    expect(c.pending!.rescue!.ally).toBe(2);
+    applyBattleResult(c, c.pending!, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0, arrived: { wagons: 0, troops: { light: 3 } } });
+    expect(p.owner).toBe(2);
+    expect(p.garrison).toEqual({ heavy: 2, light: 3 });
+    expect(c.powers[0]!.treasury).toBe(before + RELIEF_REWARD * 3);
+    expect(c.musters).toEqual([]);
+    expect(c.log.some((e) => e.text.startsWith(`Your relief reached ${p.name}. ${att}'s attack is broken.`))).toBe(true);
+  });
+
+  it('a lost relief: survivors go home, the attack comes weaker', () => {
+    const { c, p, q, src, m, van, send, held, att } = warned();
+    const n = m.army.heavy!;
+    send();
+    applyBattleResult(c, c.pending!, lost(van, 2, 2));
+    expect(c.musters).toHaveLength(1);
+    expect(c.musters[0]!.army.heavy).toBe(n - 2);
+    expect(q.garrison.heavy).toBe(held - 2);
+    expect(src.garrison.light).toBe(2);
+    expect(p.garrison).toEqual({ heavy: 2 });
+    expect(c.log.at(-1)?.text).toBe(`${att} turned back your relief column near ${p.name}.`);
+    // held well enough to need a battle again
+    p.garrison = { heavy: 14 };
+    nextTurn(c);
+    expect(c.pending).toMatchObject({ kind: 'defence', to: p.id, attacker: 1 });
+    expect(c.pending!.army.heavy).toBeLessThanOrEqual(n - 2);
+  });
+
+  it('the order leads to the battle prompt, and the report tells the relief', () => {
+    const { c, p, src, van } = warned();
+    const r = playerOrder(c, { kind: 'relief', to: p.id, from: src.id, army: { light: 4 } });
+    expect(r).toMatchObject({ stage: { kind: 'prompt', battle: { kind: 'rescue', rescue: { help: 'relief' } } } });
+    const report = settleBattle(c, lost(van, 0, 1), false);
+    expect(report.headline).toBe(`Your relief column was turned back near ${p.name}.`);
+    expect(report.youWon).toBe(false);
+    expect(report.rescue).toBeUndefined();
+    const won = warned();
+    playerOrder(won.c, { kind: 'relief', to: won.p.id, from: won.src.id, army: { light: 4 } });
+    const ok = settleBattle(won.c, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0, arrived: { wagons: 0, troops: { light: 3 } } }, true);
+    expect(ok.headline).toBe(`Your relief reached ${won.p.name}.`);
+    expect(ok.sides[1]!.after).toEqual({ light: 3 });
+  });
+
+  it("the column's survivors are lost if their province fell meanwhile", () => {
+    const { c, src, van, send } = warned();
+    send();
+    src.owner = 3;
+    applyBattleResult(c, c.pending!, lost(van, 0, 3));
+    expect(src.garrison.light ?? 0).toBe(0);
+  });
+
+  it('a waiting relief saves and loads with its battle', () => {
+    const { c, send } = warned();
+    send();
+    const back = loadCampaignFile(saveCampaign(c, 'battle'));
+    expect(back.battle).toBe('battle');
+    expect(back.campaign.pending).toEqual(c.pending);
+    expect(back.campaign.rescuedRound).toBe(c.round);
+  });
+
+  it('auto-resolve settles a relief (simulations only)', () => {
+    const { c, p, q, src, send } = warned();
+    const total = (a: Army) => CAMPAIGN_UNITS.reduce((n, k) => n + (a[k] ?? 0), 0);
+    const before = total(p.garrison) + total(q.garrison) + total(src.garrison);
+    send();
+    resolvePending(c);
+    expect(c.pending).toBeNull();
+    const after = total(p.garrison) + total(q.garrison) + total(src.garrison);
+    expect(after).toBeLessThanOrEqual(before);
+    for (const x of [p, q, src]) for (const k of CAMPAIGN_UNITS) expect(x.garrison[k] ?? 0).toBeGreaterThanOrEqual(0);
+    expect(c.musters.length).toBeLessThanOrEqual(1);
   });
 });

@@ -189,6 +189,10 @@ export const CONVOY_TROOPS = 6;
 export const ALLY_KEEP = 0.25;
 /** Share of its garrison, by kind and rounded up, an enemy ambushes a convoy with. */
 export const AMBUSH_SHARE = 0.4;
+/** Share of its soldiers, rounded up, a relief column must bring into the city to win. */
+export const RELIEF_SHARE = 0.5;
+/** Treasury an ally pays the player for each soldier of a relief column that reached its city. */
+export const RELIEF_REWARD = 15;
 /** Share of the wagons that must arrive to win a supply rescue. */
 export const RESCUE_SHARE = 0.6;
 /** Most supply wagons a province stores. */

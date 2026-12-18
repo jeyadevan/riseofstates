@@ -215,12 +215,19 @@ export interface Muster {
 }
 
 /** The convoy an ambush falls on. */
+/**
+ * A rescue's convoy: an ally's wagons or troops the player escorts, or (help
+ * `'relief'`) the player's own soldiers marching from `source` to hold a
+ * province, its own or `ally`'s, warned of an attack.
+ */
 export interface RescueCargo {
   ally: number;
-  help: Help;
+  help: Help | 'relief';
   wagons: number;
   troops: Army;
   escort: Army;
+  /** Relief only: the player's province the column set out from. */
+  source?: number;
 }
 
 /** An attack waiting to be fought or auto-resolved. */
