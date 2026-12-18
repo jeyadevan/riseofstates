@@ -9,6 +9,8 @@ import { hashWorld, loadGame, saveGame } from '../src/sim/save';
 import { Session } from '../src/sim/session';
 import { buildingCenter, createWorld, landRegionAt, removeEntity, type Building, type Unit, type World } from '../src/sim/world';
 import { GameOver } from '../src/ui/VictoryUi';
+import { battleResult, battleSetup } from '../src/campaign/fought';
+import { warned } from './campaignThreat';
 import { rescueSetup } from './helpers';
 
 const buildings = (w: World, owner: number, kind?: string) =>
@@ -254,5 +256,52 @@ describe('the rescue after review', () => {
   it('a rescue has no stockpiles: nothing to train or build with', () => {
     const w = createWorld(rescueSetup());
     for (const p of w.players) expect(Object.values(p.stored).every((n) => n === 0)).toBe(true);
+  });
+});
+
+describe('a relief column', () => {
+  /** The player's relief column of four light infantry against the rival's vanguard, as the campaign sets it up. */
+  const relief = () => {
+    const w = warned();
+    w.send();
+    return { ...w, s: new Session(battleSetup(w.c, w.c.pending!)) };
+  };
+  const column = (s: Session) => units(s.world, 0).filter((u) => s.world.battle!.rescue!.convoy.some((v) => v.id === u.id));
+
+  it('a relief column wins when half its soldiers enter the city', () => {
+    const { c, s } = relief();
+    expect(s.world.battle!.rescue).toMatchObject({ cargo: 'relief', need: 2 });
+    const soldiers = column(s);
+    expect(soldiers.map((u) => u.kind)).toEqual(['light', 'light', 'light', 'light']);
+    bringIn(s.world, soldiers.slice(0, 1));
+    s.run(1);
+    expect(s.world.victory.winner).toBe(-1);
+    bringIn(s.world, soldiers.slice(1, 2));
+    s.run(1);
+    expect(s.world.victory).toMatchObject({ winner: 0, reason: 'rescued' });
+    // the rest of the column still on the road comes in with them
+    expect(battleResult(c, c.pending!, s.world).arrived!.troops).toEqual({ light: 4 });
+  });
+
+  it('a relief column loses once too few are left', () => {
+    const { s } = relief();
+    const soldiers = column(s);
+    removeEntity(s.world, soldiers[0]!.id);
+    removeEntity(s.world, soldiers[1]!.id);
+    s.run(1);
+    expect(s.world.victory.winner).toBe(-1); // 2 alive, 2 needed
+    removeEntity(s.world, soldiers[2]!.id);
+    s.run(1);
+    expect(s.world.victory).toMatchObject({ winner: 1, reason: 'ambushed' });
+    const text = renderToStaticMarkup(createElement(GameOver, { v: hudVictory(s.world, 0), onRestart: () => {} }));
+    expect(text).toContain('Too few soldiers are left to reach');
+  });
+
+  it('the relief goal names the soldiers', () => {
+    const { p, s } = relief();
+    const hud = hudBattle(s.world, 0)!;
+    expect(hud.goal).toBe(`Bring 2 of 4 soldiers into ${p.name} within 20:00`);
+    expect(hud.progress).toBe('0 of 2 soldiers in');
+    expect(hudBattle(s.world, 1)!.goal).toBe(`Stop the relief of ${p.name} within 20:00`);
   });
 });

@@ -1,7 +1,10 @@
 /** Tests: a rival about to attack the player. */
+import { aiTurn } from '../src/campaign/ai';
 import { capOf } from '../src/campaign/army';
+import { AMBUSH_SHARE } from '../src/campaign/config';
 import { firstRaid } from '../src/campaign/diplomacy';
 import { newCampaign } from '../src/campaign/generate';
+import { applyCampaignCommand } from '../src/campaign/rules';
 import type { Province } from '../src/campaign/types';
 import type { AiDifficulty } from '../src/sim/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
@@ -37,3 +40,26 @@ export function threatened(d: AiDifficulty = 'normal', seed = 4) {
   return { c, p, q, att: c.powers[1]!.name };
 }
 
+/**
+ * The player's turn after rival 1 mustered against `p` (or, with `ally`, against
+ * `p` made an ally's), with four light infantry ready in `src`, the player's
+ * province beside `p`.
+ */
+export function warned(ally = false) {
+  const s = threatened();
+  const { c, p, q } = s;
+  const src = c.provinces[links(p).find((j) => j !== q.id && c.provinces[j]!.owner === 0) ?? links(p).find((j) => j !== q.id)!]!;
+  Object.assign(src, { owner: 0, garrison: { light: 4 }, fresh: {} });
+  if (ally) {
+    p.owner = 2;
+    c.allies = [2];
+    if (!applyCampaignCommand(c, 1, { kind: 'muster', from: q.id, to: p.id, army: { heavy: 20 } }).ok) throw new Error('No muster');
+  } else aiTurn(c, 1);
+  if (c.musters.length !== 1) throw new Error('No muster');
+  p.garrison = { heavy: 2 };
+  c.turn = 0;
+  const m = c.musters[0]!;
+  const van = Math.ceil(AMBUSH_SHARE * (m.army.heavy ?? 0));
+  const send = () => applyCampaignCommand(c, 0, { kind: 'relief', to: p.id, from: src.id, army: { light: 4 } });
+  return { ...s, src, m, van, send, held: q.garrison.heavy ?? 0 };
+}

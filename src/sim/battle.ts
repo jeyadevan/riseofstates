@@ -399,7 +399,8 @@ function outOfTime(world: World, b: BattleState): boolean {
  * A rescue's end, after the convoy units at the city have entered it: the
  * city taken loses; a supply convoy wins once `need` wagons are in (and the
  * rest of the convoy still alive comes in with them) and loses
- * once too few are left to make it; a troop convoy wins when its general is
+ * once too few are left to make it; a relief column likewise, counting its
+ * soldiers; a troop convoy wins when its general is
  * in and loses when he is dead; the clock running out loses. The ambush
  * wiped out ends nothing.
  */
@@ -435,6 +436,9 @@ function updateRescue(world: World, b: BattleState, r: RescueState): void {
     const inside = r.arrived.filter((c) => c.kind === 'supply').length;
     if (inside >= r.need) return rescued();
     if (inside + r.convoy.filter((c) => c.kind === 'supply').length < r.need) return end(b.attacker, 'ambushed');
+  } else if (r.cargo === 'relief') {
+    if (r.arrived.length >= r.need) return rescued();
+    if (r.arrived.length + r.convoy.length < r.need) return end(b.attacker, 'ambushed');
   } else {
     if (r.arrived.some((c) => c.kind === 'general')) return rescued();
     if (!r.convoy.some((c) => c.kind === 'general')) return end(b.attacker, 'ambushed');

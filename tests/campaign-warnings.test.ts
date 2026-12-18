@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { aiTurn } from '../src/campaign/ai';
 import { capOf } from '../src/campaign/army';
 import { applyBattleResult, resolvePending } from '../src/campaign/battle';
-import { AMBUSH_SHARE, RELIEF_REWARD } from '../src/campaign/config';
+import { RELIEF_REWARD } from '../src/campaign/config';
 import { playerOrder, settleBattle } from '../src/campaign/flow';
 import { callOffReason, warns } from '../src/campaign/muster';
-import { applyCampaignCommand, validateCampaignCommand } from '../src/campaign/rules';
+import { validateCampaignCommand } from '../src/campaign/rules';
 import { loadCampaign, loadCampaignFile, saveCampaign } from '../src/campaign/save';
 import { CAMPAIGN_UNITS, type Army, type Campaign, type Province } from '../src/campaign/types';
-import { threatened } from './campaignThreat';
+import { threatened, warned } from './campaignThreat';
 
 const links = (q: Province) => [...q.land, ...q.sea];
 
@@ -110,30 +110,6 @@ describe('saves', () => {
     expect(loaded.rescuedRound).toBe(-1);
   });
 });
-
-/**
- * The player's turn after rival 1 mustered against `p` (or, with `ally`, against
- * `p` made an ally's), with four light infantry ready in `src`, the player's
- * province beside `p`.
- */
-function warned(ally = false) {
-  const s = threatened();
-  const { c, p, q } = s;
-  const src = c.provinces[links(p).find((j) => j !== q.id && c.provinces[j]!.owner === 0) ?? links(p).find((j) => j !== q.id)!]!;
-  Object.assign(src, { owner: 0, garrison: { light: 4 }, fresh: {} });
-  if (ally) {
-    p.owner = 2;
-    c.allies = [2];
-    expect(applyCampaignCommand(c, 1, { kind: 'muster', from: q.id, to: p.id, army: { heavy: 20 } })).toEqual({ ok: true });
-  } else aiTurn(c, 1);
-  expect(c.musters).toHaveLength(1);
-  p.garrison = { heavy: 2 };
-  c.turn = 0;
-  const m = c.musters[0]!;
-  const van = Math.ceil(AMBUSH_SHARE * (m.army.heavy ?? 0));
-  const send = () => applyCampaignCommand(c, 0, { kind: 'relief', to: p.id, from: src.id, army: { light: 4 } });
-  return { ...s, src, m, van, send, held: q.garrison.heavy ?? 0 };
-}
 
 const lost = (van: number, left: number, home: number) => ({
   winner: 'attacker' as const,

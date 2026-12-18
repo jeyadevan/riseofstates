@@ -57,11 +57,13 @@ function battleEnd(v: HudVictory): string {
       return v.youWon ? 'The enemy has retreated.' : 'You retreated. It counts as a loss.';
     // a rescue, read from the convoy's side
     case 'rescued':
-      return `The convoy reached ${p}.`;
+      return v.rescue === 'relief' ? `The relief column reached ${p}.` : `The convoy reached ${p}.`;
     case 'ambushed':
+      if (v.rescue === 'relief') return v.youWon ? 'The relief column is beaten.' : `Too few soldiers are left to reach ${p}.`;
       if (v.youWon) return 'The convoy is destroyed.';
       return v.rescue === 'troops' ? 'The general has fallen.' : `Too few wagons are left to reach ${p}.`;
     case 'late':
+      if (v.rescue === 'relief') return v.youWon ? 'The relief column never arrived.' : `The relief column did not reach ${p} in time.`;
       return v.youWon ? 'The convoy never arrived.' : `The convoy did not reach ${p} in time.`;
     default:
       return '';
