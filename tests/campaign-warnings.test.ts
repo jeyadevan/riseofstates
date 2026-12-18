@@ -216,6 +216,19 @@ describe('relief', () => {
     expect(ok.sides[1]!.after).toEqual({ light: 3 });
   });
 
+  it('soldiers back from a relief, or arrived with it, have moved this turn', () => {
+    const won = warned();
+    won.send();
+    applyBattleResult(won.c, won.c.pending!, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: { light: 1 }, fortsLeft: 0, arrived: { wagons: 0, troops: { light: 3 } } });
+    expect(won.p.fresh).toEqual({ light: 3 });
+    expect(won.src.fresh).toEqual({ light: 1 });
+    expect(validateCampaignCommand(won.c, 0, { kind: 'move', from: won.src.id, to: won.p.id, army: { light: 1 } })).toEqual({ ok: false, reason: 'Those units have already moved this turn' });
+    const beaten = warned();
+    beaten.send();
+    applyBattleResult(beaten.c, beaten.c.pending!, lost(beaten.van, 0, 2));
+    expect(beaten.src.fresh).toEqual({ light: 2 });
+  });
+
   it("the column's survivors are lost if their province fell meanwhile", () => {
     const { c, src, van, send } = warned();
     send();

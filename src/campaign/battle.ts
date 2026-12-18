@@ -444,6 +444,7 @@ function settleRescue(c: Campaign, b: PendingBattle, r: BattleResult): void {
  * off the rival's muster. Won, the soldiers who reached the city join it (what
  * finds no room goes home), an ally pays for them, and the muster is broken;
  * lost, nothing arrives. The column's survivors go home, unless home fell.
+ * None of the column may march again this turn.
  * The result keeps what reached the city, whether it stayed or went home.
  */
 function settleRelief(c: Campaign, b: PendingBattle, r: BattleResult): void {
@@ -467,6 +468,8 @@ function settleRelief(c: Campaign, b: PendingBattle, r: BattleResult): void {
   if (won && held) {
     const came = r.arrived?.troops ?? {};
     const joined = deliver(c, to.id, came, 0);
+    // they marched this turn, as a move does
+    addArmy(to.fresh, joined);
     const extra = { ...came };
     subtractArmy(extra, joined);
     addArmy(home, extra);
@@ -482,7 +485,7 @@ function settleRelief(c: Campaign, b: PendingBattle, r: BattleResult): void {
     addArmy(home, r.arrived?.troops ?? {});
     log(c, b.attacker, 'convoy', to.id, `${att} turned back your relief column near ${to.name}.`);
   }
-  if (source && source.owner === human) addArmy(source.garrison, home);
+  if (source && source.owner === human) goHome(source, home);
 }
 
 /** A beaten defender's survivors fall back to its neighbour with the most room; what does not fit is lost. */
