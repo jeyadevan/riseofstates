@@ -3,21 +3,53 @@
  * either doing nothing ('passive'), never attacking but buying ages, wonders,
  * province levels, forts and troops ('builder'), or playing its turns by the normal
  * AI's rules ('ai-like'), also with its cards ('cards'), and with peace and trade
- * too ('diplomat'); a 'trader' is a builder that makes peace and trades. Hard is pinned to how it played before easy and normal
+ * too ('diplomat'); a 'rescuer' plays like the AI and answers each warning of
+ * attack with a relief column; a 'trader' is a builder that makes peace and trades. Hard is pinned to how it played before easy and normal
  * were made gentler; easy and normal are held to their targets.
  */
 import { describe, expect, it } from 'vitest';
 import { aiTurn } from '../src/campaign/ai';
+import { armySize } from '../src/campaign/army';
 import { resolvePending } from '../src/campaign/battle';
+import { onDuty } from '../src/campaign/convoy';
 import { newCampaign } from '../src/campaign/generate';
+import { callOffReason } from '../src/campaign/muster';
 import { applyCampaignCommand } from '../src/campaign/rules';
-import { RECRUITABLE, type CampaignSetup } from '../src/campaign/types';
+import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignSetup } from '../src/campaign/types';
 import type { Age, AiDifficulty } from '../src/sim/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
 import { useCards } from './campaignCardPlayer';
 import { useDiplomacy } from './campaignTradePlayer';
 
-type Policy = 'passive' | 'builder' | 'trader' | 'ai-like' | 'cards' | 'diplomat';
+type Policy = 'passive' | 'builder' | 'trader' | 'ai-like' | 'cards' | 'diplomat' | 'rescuer';
+
+/** The player answers the first warning of attack it can with every ready unit of its strongest neighbouring province, auto-resolved. */
+function answerWarnings(c: Campaign): void {
+  for (const m of c.musters) {
+    if (callOffReason(c, m)) continue;
+    const to = c.provinces[m.to]!;
+    let best = -1;
+    let army: Army = {};
+    for (const j of [...to.land, ...to.sea]) {
+      const q = c.provinces[j]!;
+      if (q.owner !== 0) continue;
+      const duty = onDuty(c, q.id);
+      const ready: Army = {};
+      for (const k of CAMPAIGN_UNITS) {
+        const n = (q.garrison[k] ?? 0) - (q.fresh[k] ?? 0) - (duty[k] ?? 0);
+        if (n > 0) ready[k] = n;
+      }
+      if (armySize(ready) > armySize(army)) {
+        best = q.id;
+        army = ready;
+      }
+    }
+    if (best >= 0 && applyCampaignCommand(c, 0, { kind: 'relief', to: m.to, from: best, army }).ok) {
+      resolvePending(c);
+      return;
+    }
+  }
+}
 const SEEDS = [1, 2, 3, 4, 5, 6];
 
 /** How a campaign went: its end and round, and every 10 rounds the player's age, the leading AI's age and the player's provinces. */
@@ -52,6 +84,7 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
         const r = c.round;
         if (policy === 'diplomat') useDiplomacy(c);
         if (policy === 'cards' || policy === 'diplomat') useCards(c);
+        if (policy === 'rescuer') answerWarnings(c);
         aiTurn(c, 0, 'normal');
         if (c.turn === t && c.round === r && !c.pending) applyCampaignCommand(c, 0, { kind: 'endTurn' });
       }
@@ -141,6 +174,15 @@ describe('campaign balance with free land', () => {
     expect(won).toBeGreaterThanOrEqual(29);
     expect(won).toBeLessThanOrEqual(46);
   }, 120000);
+
+  // 48 campaigns: 41 won answering warnings, 30 without (auto-resolved here; in play the player fights each rescue)
+  it('normal: answering warnings helps, not wildly', () => {
+    const seeds = [...Array(48).keys()].map((i) => i + 1);
+    const won = (p: Policy) => play('normal', p, seeds).filter((l) => l.startsWith('won')).length;
+    const rescuer = won('rescuer');
+    expect(rescuer).toBeGreaterThanOrEqual(won('ai-like'));
+    expect(rescuer).toBeLessThanOrEqual(46);
+  }, 240000);
 
   it('easy and normal: a player who builds up and raises wonders but never attacks wins none, trading or not', () => {
     for (const d of ['easy', 'normal'] as const) for (const p of ['builder', 'trader'] as const) expect(play(d, p).filter((l) => l.startsWith('won'))).toEqual([]);
