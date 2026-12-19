@@ -631,7 +631,7 @@ export interface HudVictory {
   /** In a campaign battle: you are the attacker. */
   youAttack: boolean;
   /** A rescue battle's convoy (null in any other match). */
-  rescue: 'supplies' | 'troops' | null;
+  rescue: 'supplies' | 'troops' | 'relief' | null;
   /** A spy mission. */
   spy: boolean;
   /** A campaign battle's defender ('' in a normal match). */
@@ -674,12 +674,21 @@ export function hudBattle(world: World, local: number): HudBattle | null {
           : `${b.spy.turned} of your soldiers turned, ${bombs} went off`;
   }
   if (r) {
-    if (youAttack) goal = `Stop the convoy to ${b.place} within ${clock}`;
-    else goal = r.cargo === 'supplies' ? `Bring ${r.need} of ${r.wagons} wagons to ${b.place} within ${clock}` : `Bring the general to ${b.place} within ${clock}`;
+    const soldiers = r.convoy.length + r.arrived.length;
+    if (youAttack) goal = r.cargo === 'relief' ? `Stop the relief of ${b.place} within ${clock}` : `Stop the convoy to ${b.place} within ${clock}`;
+    else
+      goal =
+        r.cargo === 'supplies'
+          ? `Bring ${r.need} of ${r.wagons} wagons to ${b.place} within ${clock}`
+          : r.cargo === 'relief'
+            ? `Bring ${r.need} of ${soldiers} soldiers into ${b.place} within ${clock}`
+            : `Bring the general to ${b.place} within ${clock}`;
     progress =
       r.cargo === 'supplies'
         ? `${r.arrived.filter((a) => a.kind === 'supply').length} of ${r.need} wagons in`
-        : r.arrived.some((a) => a.kind === 'general')
+        : r.cargo === 'relief'
+          ? `${r.arrived.length} of ${r.need} soldiers in`
+          : r.arrived.some((a) => a.kind === 'general')
           ? `The general is in ${b.place}`
           : 'The general is on the road';
   }

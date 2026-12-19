@@ -301,7 +301,7 @@ describe('what the screen shows', () => {
     html(
       createElement(ProvincePanel, {
         view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none,
-        onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none,
+        onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none,
       }),
     );
   const bar = (c: Campaign) => html(createElement(CampaignTopBar, { bar: topBar(c, 0), onResearch: none, onEndTurn: none, onMenu: none, onCard: none }));
@@ -344,7 +344,7 @@ it('routes and pacts are saved, and a version 13 save loads without them', () =>
   c.pacts = [{ members: [2, 3], against: 0, since: 1 }];
   expect(loadCampaign(saveCampaign(c))).toEqual(c);
   const file = JSON.parse(saveCampaign(start())) as { version: number; campaign: Partial<Campaign> };
-  expect(file.version).toBe(15);
+  expect(file.version).toBe(16);
   delete file.campaign.routes;
   delete file.campaign.pacts;
   file.version = 13;

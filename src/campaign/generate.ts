@@ -483,5 +483,7 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     cards: setup.cards && !setup.allAi ? newCards(provinces, 0) : null,
     routes: [],
     pacts: [],
+    musters: [],
+    rescuedRound: -1,
   };
 }

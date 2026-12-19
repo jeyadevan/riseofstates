@@ -22,6 +22,8 @@ import {
   MAX_STORES,
   OVERPOWER,
   REGION_BONUS,
+  RELIEF_REWARD,
+  RELIEF_SHARE,
   SHARPNESS,
   SIEGE_PER_FORT,
   SPY_KEEP_LOST,
@@ -32,6 +34,7 @@ import {
   WINNER_LOSS,
   WONDER_BONUS,
 } from './config';
+import { dropMuster, musterOn } from './muster';
 import { inHeld } from './regions';
 import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle, type Province } from './types';
 import { hasWonder, STAR_FORTRESS, wonderTaken } from './wonders';
@@ -76,6 +79,11 @@ export function rescueSide(b: PendingBattle): Army {
   addArmy(out, b.rescue?.escort ?? {});
   addArmy(out, b.rescue?.troops ?? {});
   return out;
+}
+
+/** The soldiers a relief column must bring into the city to win: half of it, rounded up. */
+export function reliefNeed(column: Army): number {
+  return Math.max(1, Math.ceil(RELIEF_SHARE * armySize(column)));
 }
 
 /** The defending side's strength: a province's defence, or (a rescue) the convoy's guard, with no forts or walls. */
@@ -164,6 +172,26 @@ export function autoResolve(c: Campaign, b: PendingBattle): BattleResult {
     return out;
   };
   const keep = (army: Army, share: number): Army => loses(army, 1 - share);
+  if (b.kind === 'rescue' && b.rescue!.help === 'relief') {
+    // a relief column: its soldiers are its guard; a won relief arrives with its losses, a lost one goes home with what is left
+    const column = b.rescue!.troops;
+    if (attackerWins)
+      return {
+        winner: 'attacker',
+        attackerSurvivors: loses(b.army, a > 0 ? Math.min(0.9, (WINNER_LOSS * d) / a) : 0),
+        defenderSurvivors: loses(column, a > 0 ? Math.min(1, (1.3 * d) / a) : 1),
+        fortsLeft: to.forts,
+        arrived: { wagons: 0, troops: {} },
+      };
+    const vanguardLost = d > 0 ? Math.min(1, (1.3 * a) / d) : 0;
+    return {
+      winner: 'defender',
+      attackerSurvivors: loses(b.army, vanguardLost),
+      defenderSurvivors: {},
+      fortsLeft: to.forts,
+      arrived: { wagons: 0, troops: loses(column, d > 0 ? Math.min(0.9, ((WINNER_LOSS * a) / d) * vanguardLost) : 0) },
+    };
+  }
   if (b.kind === 'rescue') {
     // an ambush: the beaten side loses more the closer it came, as a beaten attacker does; a won rescue arrives whole
     const cargo = b.rescue!;
@@ -243,6 +271,22 @@ export function applyBattleResult(c: Campaign, b: PendingBattle, r: BattleResult
     };
     settleSpy(c, b, spied);
     return spied;
+  }
+  if (b.kind === 'rescue' && b.rescue!.help === 'relief') {
+    // no soldier of the column both arrives and goes home
+    const column = b.rescue!.troops;
+    const arrived = upTo(r.arrived?.troops ?? {}, column);
+    const rest = { ...column };
+    subtractArmy(rest, arrived);
+    const relieved: BattleResult = {
+      ...r,
+      attackerSurvivors: upTo(r.attackerSurvivors, b.army),
+      defenderSurvivors: upTo(r.defenderSurvivors, rest),
+      fortsLeft: to.forts,
+      arrived: { wagons: 0, troops: arrived },
+    };
+    settleRelief(c, b, relieved);
+    return relieved;
   }
   if (b.kind === 'rescue') {
     const cargo = b.rescue!;
@@ -393,6 +437,55 @@ function settleRescue(c: Campaign, b: PendingBattle, r: BattleResult): void {
       ? `${ally.name}'s convoy reached ${to.name}: ${wagons} of ${cargo.wagons} wagons.`
       : troopsReached(ally.name, to.name, joined);
   log(c, won ? cargo.ally : b.attacker, 'convoy', to.id, text);
+}
+
+/**
+ * After a relief battle: the vanguard's survivors go back, and its losses come
+ * off the rival's muster. Won, the soldiers who reached the city join it (what
+ * finds no room goes home), an ally pays for them, and the muster is broken;
+ * lost, nothing arrives. The column's survivors go home, unless home fell.
+ * None of the column may march again this turn.
+ * The result keeps what reached the city, whether it stayed or went home.
+ */
+function settleRelief(c: Campaign, b: PendingBattle, r: BattleResult): void {
+  c.pending = null;
+  const cargo = b.rescue!;
+  const from = c.provinces[b.from]!;
+  const to = c.provinces[b.to]!;
+  const source = c.provinces[cargo.source ?? -1];
+  const human = b.defender;
+  const m = musterOn(c, b.to);
+  if (from.owner === b.attacker) addArmy(from.garrison, r.attackerSurvivors);
+  if (m) {
+    const lost = { ...b.army };
+    subtractArmy(lost, r.attackerSurvivors);
+    subtractArmy(m.army, lost);
+  }
+  const home: Army = { ...r.defenderSurvivors };
+  const won = r.winner === 'defender';
+  const held = to.owner === human || to.owner === cargo.ally;
+  const att = c.powers[b.attacker]!.name;
+  if (won && held) {
+    const came = r.arrived?.troops ?? {};
+    const joined = deliver(c, to.id, came, 0);
+    // they marched this turn, as a move does
+    addArmy(to.fresh, joined);
+    const extra = { ...came };
+    subtractArmy(extra, joined);
+    addArmy(home, extra);
+    if (m) dropMuster(c, m);
+    let text = `Your relief reached ${to.name}. ${att}'s attack is broken.`;
+    if (to.owner !== human) {
+      const paid = RELIEF_REWARD * armySize(came);
+      c.powers[human]!.treasury += paid;
+      text += ` ${c.powers[to.owner]!.name} paid you ${paid} for it.`;
+    }
+    log(c, human, 'convoy', to.id, text);
+  } else {
+    addArmy(home, r.arrived?.troops ?? {});
+    log(c, b.attacker, 'convoy', to.id, `${att} turned back your relief column near ${to.name}.`);
+  }
+  if (source && source.owner === human) goHome(source, home);
 }
 
 /** A beaten defender's survivors fall back to its neighbour with the most room; what does not fit is lost. */

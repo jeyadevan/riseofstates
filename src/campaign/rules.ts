@@ -7,6 +7,7 @@ import { AGE_NAMES, RARE_GOODS, UNIT_DEFS } from '../sim/config';
 import { LAST_AGE, type Age } from '../sim/types';
 import { addArmy, armySize, capOf, clampFresh, subtractArmy, validArmy } from './army';
 import { launchAttack } from './battle';
+import { AMBUSH_SHARE } from './config';
 import { cardRefusal, playCard } from './cardPlay';
 import { endTruce, truceLeft } from './cards';
 import { cancelConvoy, convoyArrives, isEnemyBorder, onDuty, troopOffer } from './convoy';
@@ -52,6 +53,7 @@ import {
   WONDER_TURNS,
 } from './config';
 import { allianceAnswer, allied, atPeace, checkFinalWar, firstRaid, humanPower, isFree, neighbourPowers, treatyWith } from './diplomacy';
+import { callOffReason, musterArmy, musterOn, warns } from './muster';
 import { inPact, leavePact, reviewPacts } from './pacts';
 import { peaceAnswer, wouldEndWar } from './peace';
 import { decideByScore } from './score';
@@ -71,7 +73,8 @@ export type CampaignCommand =
   | { kind: 'wonder'; province: number; age: Age }
   | { kind: 'research' }
   | { kind: 'move'; from: number; to: number; army: Army }
-  | { kind: 'attack'; from: number; to: number; army: Army }
+  /** `announced`: the attack a muster announced; its raid was counted then. */
+  | { kind: 'attack'; from: number; to: number; army: Army; announced?: true }
   /** The player proposes an alliance to another power, which answers at once. */
   | { kind: 'propose'; power: number }
   | { kind: 'breakAlliance'; power: number }
@@ -95,6 +98,10 @@ export type CampaignCommand =
   | { kind: 'takeCard'; choice: 0 | 1 | -1; drop?: number }
   /** The player plays a card from its hand, on a province where it needs one. */
   | { kind: 'playCard'; card: CardKind; province?: number }
+  /** A rival announces its attack for its next turn (warnings only). */
+  | { kind: 'muster'; from: number; to: number; army: Army }
+  /** The player answers a warning of attack on `to` (theirs or an ally's) with a relief column from `from`: a rescue battle against the rival's vanguard. */
+  | { kind: 'relief'; to: number; from: number; army: Army }
   | { kind: 'endTurn' };
 
 export type CommandResult = { ok: true } | { ok: false; reason: string };
@@ -297,11 +304,16 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (armySize(to.garrison) + armySize(cmd.army) > capOf(c, to)) return no(`${to.name} can hold no more than ${capOf(c, to)} units`);
       return OK;
     }
-    case 'attack': {
+    case 'attack':
+    case 'muster': {
       const from = c.provinces[cmd.from];
       const to = c.provinces[cmd.to];
       if (!from || from.owner !== power || !to) return no('Not your province');
-      if (me.attacked) return no('You have already attacked this turn');
+      // a muster is not an attack: a rival may carry out last turn's and announce the next in one turn
+      if (cmd.kind === 'muster') {
+        if (!warns(c, power, cmd.to)) return no('No warning is given of this attack');
+        if (c.musters.some((m) => m.attacker === power && m.round === c.round)) return no('An attack is already announced this turn');
+      } else if (me.attacked) return no('You have already attacked this turn');
       const leaving = checkLeaving(c, from, cmd.army);
       if (!leaving.ok) return leaving;
       if (!isNeighbour(from, to.id)) return no('Not a neighbouring province');
@@ -394,6 +406,18 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (!escort.ok) return escort;
       if (cmd.help === 'troops' && !troopOffer(c, them.id, q.id)) return no(`${them.name} cannot spare troops`);
       return OK;
+    }
+    case 'relief': {
+      if (me.ai !== null) return no('Only you can send relief');
+      const m = musterOn(c, cmd.to);
+      if (!m || callOffReason(c, m)) return no('No warning of attack here');
+      if (c.rescuedRound === c.round) return no('You have already sent relief this turn');
+      const to = c.provinces[cmd.to]!;
+      if (to.owner !== power && !allied(c, power, to.owner)) return no("Not your province or an ally's");
+      const from = c.provinces[cmd.from];
+      if (!from || from.owner !== power) return no('Not your province');
+      if (!isNeighbour(from, to.id)) return no('Not a neighbouring province');
+      return checkLeaving(c, from, cmd.army);
     }
     case 'spy': {
       const to = c.provinces[cmd.to];
@@ -488,8 +512,15 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       addArmy(to.fresh, cmd.army);
       break;
     }
-    case 'attack':
+    case 'muster': {
+      const to = c.provinces[cmd.to]!;
+      c.musters = [...c.musters, { attacker: power, from: cmd.from, to: cmd.to, defender: to.owner, army: { ...cmd.army }, round: c.round }];
       countRaid(c, power, cmd.to);
+      c.log.push({ round: c.round, power, kind: 'muster', province: to.id, text: `${me.name} is massing troops at ${c.provinces[cmd.from]!.name} to attack ${to.name} next turn.` });
+      break;
+    }
+    case 'attack':
+      if (!cmd.announced) countRaid(c, power, cmd.to);
       if (me.ai === null) endTruce(c, c.provinces[cmd.to]!.owner);
       launchAttack(c, power, { from: cmd.from, to: cmd.to, army: cmd.army });
       break;
@@ -603,6 +634,30 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       them.helpFrom = c.round + HELP_TURNS;
       const what = cmd.help === 'supplies' ? `${CONVOY_WAGONS} supply wagons` : `a general and ${armySize(troops) - 1} soldiers`;
       c.log.push({ round: c.round, power: them.id, kind: 'convoy', province: q.id, text: `${them.name} sent ${what} towards ${q.name}.` });
+      break;
+    }
+    case 'relief': {
+      // not an attack: the turn's attack and the bonus for holding back stay as they were
+      const m = musterOn(c, cmd.to)!;
+      const to = c.provinces[cmd.to]!;
+      c.rescuedRound = c.round;
+      subtractArmy(c.provinces[cmd.from]!.garrison, cmd.army);
+      const ready = musterArmy(c, m);
+      const vanguard: Army = {};
+      for (const k of CAMPAIGN_UNITS) {
+        const n = Math.ceil((ready[k] ?? 0) * AMBUSH_SHARE);
+        if (n > 0) vanguard[k] = n;
+      }
+      subtractArmy(c.provinces[m.from]!.garrison, vanguard);
+      c.pending = {
+        from: m.from,
+        to: to.id,
+        attacker: m.attacker,
+        defender: power,
+        army: vanguard,
+        kind: 'rescue',
+        rescue: { ally: to.owner, help: 'relief', wagons: 0, troops: { ...cmd.army }, escort: {}, source: cmd.from },
+      };
       break;
     }
     case 'spy': {

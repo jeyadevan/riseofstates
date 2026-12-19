@@ -10,6 +10,7 @@ import { CARDS, truceLeft } from './cards';
 import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, MAX_CARDS, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS, WONDER_PRICE } from './config';
 import { onDuty } from './convoy';
 import { allied, atPeace, isFree, treatyWith } from './diplomacy';
+import { callOffReason, musterArmy, musterOn } from './muster';
 import { nationOf } from './nations';
 import { partnerIn, pactOf } from './pacts';
 import { scoreOf, standings, type Standing } from './score';
@@ -149,7 +150,15 @@ export interface ProvinceView {
    * or sea) with units ready, and `why` it cannot be attacked now (null when
    * it can). Null on your own, an ally's or a peace partner's.
    */
-  attack: { from: { id: number; name: string; units: UnitRow[]; stores: number }[]; why: string | null } | null;
+  attack: { from: ReadyFrom[]; why: string | null } | null;
+  /** Your province or an ally's, warned of attack: "Shathene attacks from Hisvale next turn with 11 to 20 troops."; null when none is coming. */
+  threat: string | null;
+  /**
+   * The province warned of attack: your provinces next to it with units
+   * ready to send as a relief column, `why` it cannot be sent now (null when
+   * it can), and the rival who attacks. Null with no warning.
+   */
+  relief: { from: ReadyFrom[]; why: string | null; attacker: string } | null;
   /**
    * Another living AI power's province, not an ally's: at war, the three
    * peace terms (each with `why` it cannot be proposed now); at peace, the
@@ -178,6 +187,17 @@ export interface ProvinceView {
 const TERM_ORDER: readonly PeaceTerm[] = ['peace', 'demand', 'offer'];
 
 export type Mark = 'move' | 'attack';
+
+/** A province of yours with units ready to march (to attack, or to relieve a neighbour). */
+export interface ReadyFrom {
+  id: number;
+  name: string;
+  units: UnitRow[];
+  stores: number;
+}
+
+/** What the map marks besides owners. */
+export type Badge = { province: number; kind: 'ally' | 'convoy' | 'seen' | 'threat' };
 
 /** Rounds of `perRound` until `short` more is in hand: 0 when nothing is short, null when nothing comes in. */
 function roundsTo(short: number, perRound: number): number | null {
@@ -299,12 +319,11 @@ function rowsOf(army: Army, age: Age): UnitRow[] {
   return out;
 }
 
-/** What another power's province can be attacked from: the player's neighbouring provinces with ready units, or why not. */
-function attackFrom(c: Campaign, power: number, id: number): NonNullable<ProvinceView['attack']> {
+/** The player's provinces next to `id` (by land or sea) with units ready, and their ready units. */
+function readyBeside(c: Campaign, power: number, id: number): ReadyFrom[] {
   const near = c.provinces.filter((q) => q.owner === power && (q.land.includes(id) || q.sea.includes(id)));
-  if (near.length === 0) return { from: [], why: 'None of your provinces borders it' };
   const age = c.powers[power]!.age;
-  const from: NonNullable<ProvinceView['attack']>['from'] = [];
+  const from: ReadyFrom[] = [];
   for (const q of near) {
     const duty = onDuty(c, q.id);
     const units: UnitRow[] = [];
@@ -316,11 +335,35 @@ function attackFrom(c: Campaign, power: number, id: number): NonNullable<Provinc
     }
     if (units.length > 0) from.push({ id: q.id, name: q.name, units, stores: q.stores });
   }
+  return from;
+}
+
+/** What another power's province can be attacked from: the player's neighbouring provinces with ready units, or why not. */
+function attackFrom(c: Campaign, power: number, id: number): NonNullable<ProvinceView['attack']> {
+  if (!c.provinces.some((q) => q.owner === power && (q.land.includes(id) || q.sea.includes(id)))) return { from: [], why: 'None of your provinces borders it' };
+  const from = readyBeside(c, power, id);
   const first = from[0];
   if (!first) return { from, why: 'No units are ready next to it' };
   // the rules' own refusal (attack used, an ally, at peace, a battle waiting), tried with one ready unit
   const check = validateCampaignCommand(c, power, { kind: 'attack', from: first.id, to: id, army: { [first.units[0]!.kind]: 1 } });
   return { from, why: check.ok ? null : check.reason };
+}
+
+/** The warning of attack on province `id` the player `power` sees (its own or an ally's), if one stands. */
+function warningOn(c: Campaign, power: number, id: number) {
+  const m = musterOn(c, id);
+  const owner = c.provinces[id]!.owner;
+  return m && !callOffReason(c, m) && (owner === power || allied(c, power, owner)) ? m : null;
+}
+
+/** A relief for the warned province `id`: the player's neighbouring provinces with ready units, or why not. */
+function reliefFrom(c: Campaign, power: number, id: number, attacker: string): NonNullable<ProvinceView['relief']> {
+  const from = readyBeside(c, power, id);
+  const first = from[0];
+  if (!first) return { from, why: 'No units are ready next to it', attacker };
+  // the rules' own refusal (relief sent, a battle waiting), tried with one ready unit
+  const check = validateCampaignCommand(c, power, { kind: 'relief', to: id, from: first.id, army: { [first.units[0]!.kind]: 1 } });
+  return { from, why: check.ok ? null : check.reason, attacker };
 }
 
 export function provinceView(c: Campaign, power: number, id: number): ProvinceView {
@@ -439,6 +482,10 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
   }
   // only a power at war with you: an ally's or a peace partner's province offers no attack
   const attack = relation === 'war' ? attackFrom(c, power, id) : null;
+  const warning = warningOn(c, power, id);
+  const att = warning && c.powers[warning.attacker]!.name;
+  const threat = warning && `${att} attacks from ${c.provinces[warning.from]!.name} next turn with ${strengthBand(armySize(musterArmy(c, warning)))}.`;
+  const relief = warning && reliefFrom(c, power, id, att!);
   let spy: ProvinceView['spy'] = null;
   if (!mine && !free) {
     const check = validateCampaignCommand(c, power, { kind: 'spy', to: id });
@@ -483,6 +530,8 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     help,
     spy,
     attack,
+    threat,
+    relief,
   };
 }
 
@@ -500,15 +549,16 @@ export function neighbourMarks(c: Campaign, power: number, from: number): Map<nu
   return marks;
 }
 
-/** What the map marks besides owners: every province of your allies, and the province a convoy is bound for. */
-export function mapBadges(c: Campaign, power: number): { province: number; kind: 'ally' | 'convoy' | 'seen' }[] {
-  const out: { province: number; kind: 'ally' | 'convoy' | 'seen' }[] = [];
+/** What the map marks besides owners: every province of your allies, the province a convoy is bound for, and those warned of attack. */
+export function mapBadges(c: Campaign, power: number): Badge[] {
+  const out: Badge[] = [];
   for (const q of c.provinces) {
     if (q.owner === power) continue;
     if (allied(c, power, q.owner)) out.push({ province: q.id, kind: 'ally' });
     else if (q.seen && sightOf(c, power, q.id) !== 'full') out.push({ province: q.id, kind: 'seen' });
   }
   if (c.convoy && c.provinces[c.convoy.province]?.owner === power) out.push({ province: c.convoy.province, kind: 'convoy' });
+  for (const to of new Set(c.musters.map((m) => m.to))) if (warningOn(c, power, to)) out.push({ province: to, kind: 'threat' });
   return out;
 }
 

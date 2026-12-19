@@ -176,6 +176,8 @@ export interface CampaignSetup {
   pacts?: true;
   /** Rivals are drawn from all six nations (absent: from the first three). */
   nations?: true;
+  /** A rival's attack on the player, or on an ally beside the player, is announced a turn ahead (absent: attacks come at once). */
+  warnings?: true;
   /** The last turn: when it ends the highest score wins (absent: no limit). */
   turns?: number;
   /** Tests: the player's power is played by the AI too. */
@@ -201,13 +203,31 @@ export interface Convoy {
   arrives: number;
 }
 
+/** A rival's attack, announced: it attacks `to` from `from` with `army` on its next turn. */
+export interface Muster {
+  attacker: number;
+  from: number;
+  to: number;
+  /** The owner of `to` when the muster began. */
+  defender: number;
+  army: Army;
+  round: number;
+}
+
 /** The convoy an ambush falls on. */
+/**
+ * A rescue's convoy: an ally's wagons or troops the player escorts, or (help
+ * `'relief'`) the player's own soldiers marching from `source` to hold a
+ * province, its own or `ally`'s, warned of an attack.
+ */
 export interface RescueCargo {
   ally: number;
-  help: Help;
+  help: Help | 'relief';
   wagons: number;
   troops: Army;
   escort: Army;
+  /** Relief only: the player's province the column set out from. */
+  source?: number;
 }
 
 /** An attack waiting to be fought or auto-resolved. */
@@ -243,7 +263,7 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder' | 'card' | 'trade' | 'pact';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder' | 'card' | 'trade' | 'pact' | 'muster';
   province: number;
   text: string;
 }
@@ -291,4 +311,8 @@ export interface Campaign {
   routes: number[];
   /** The pacts between rivals. */
   pacts: Pact[];
+  /** Rivals' attacks announced for their next turn. */
+  musters: Muster[];
+  /** The round of the player's last relief; -1 for none. */
+  rescuedRound: number;
 }

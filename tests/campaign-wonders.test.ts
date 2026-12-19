@@ -67,7 +67,7 @@ const panel = (c: Campaign, id: number) =>
       onAnswer: none,
       attackFrom: -1,
       setAttackFrom: none,
-      onAttack: none,
+      onAttack: none, onRelief: none,
     }),
   );
 
@@ -308,7 +308,7 @@ describe('fought battles and saves', () => {
     raise(c, lands(c)[0]!.id, 0);
     expect(loadCampaign(saveCampaign(c))).toEqual(c);
     const file = JSON.parse(saveCampaign(start())) as { version: number; campaign: Partial<Campaign> };
-    expect(file.version).toBe(15);
+    expect(file.version).toBe(16);
     delete file.campaign.wonders;
     delete file.campaign.setup!.wonders;
     file.version = 11;

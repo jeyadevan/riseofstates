@@ -41,6 +41,7 @@ import {
   WONDER_PRICE,
 } from './config';
 import { allied, atPeace, humanPower, isFree, neighbourPowers, powerStrength, treatyWith } from './diplomacy';
+import { callOff, callOffReason, dropMuster, dueMuster, musterArmy, warns } from './muster';
 import { inPact, pactOf } from './pacts';
 import { ageCost, applyCampaignCommand, buildCost, fortCost, income, incomeFrom, mayRaidPlayer, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { regionOf } from './regions';
@@ -185,7 +186,19 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
     if (armySize(army) > 0) issue(c, power, { kind: 'move', from: p.id, to: to.id, army });
   }
 
-  // 5. one attack, where the odds are best, if they are good enough
+  // 5. the attack announced last turn, if it can go ahead; else one attack, where the odds are best, if they are good enough
+  const due = level ? dueMuster(c, power) : undefined;
+  let marched = false;
+  if (due) {
+    const why = callOffReason(c, due);
+    if (why) callOff(c, due, why);
+    else {
+      dropMuster(c, due);
+      marched = issue(c, power, { kind: 'attack', from: due.from, to: due.to, army: musterArmy(c, due), announced: true });
+      if (!marched) callOff(c, due, 'it could not attack');
+    }
+  }
+  // after an announced attack, only the next announcement: the turn's attack is spent
   if (level) {
     const hoard = me.treasury / Math.max(1, income(c, power));
     const stalled = HOARD_DARING * Math.min(1, Math.max(0, (hoard - HOARD_FROM) / (HOARD_FULL - HOARD_FROM)));
@@ -203,6 +216,7 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
       for (const j of links(p)) {
         const q = c.provinces[j]!;
         if (q.owner === power || allied(c, power, q.owner) || atPeace(c, power, q.owner) || inPact(c, power, q.owner)) continue;
+        if (marched && !warns(c, power, q.id)) continue;
         if ((offering || !mayRaidPlayer(c) || truceLeft(c, power) > 0) && q.owner === humanPower(c)) continue;
         const o = odds(c, { from: p.id, to: q.id, attacker: power, defender: q.owner, army, kind: 'conquest' });
         const rich = CAMPAIGN_UNITS.reduce((s, k) => s + (army[k] ?? 0) * unitCost(c, power, k), 0) <= me.treasury;
@@ -218,9 +232,9 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
         if (!pick || score > pick.score) pick = { from: p.id, to: q.id, army, score };
       }
     }
-    if (pick) issue(c, power, { kind: 'attack', from: pick.from, to: pick.to, army: pick.army });
+    if (pick) issue(c, power, { kind: warns(c, power, pick.to) ? 'muster' : 'attack', from: pick.from, to: pick.to, army: pick.army });
     // no attack worth making: spies into the player's most weakly held province beside it, if the odds are good enough
-    else if (spyAt >= 0) issue(c, power, { kind: 'spy', to: spyAt });
+    else if (spyAt >= 0 && !marched) issue(c, power, { kind: 'spy', to: spyAt });
   }
 
   // 6. done, unless the attack waits for the player

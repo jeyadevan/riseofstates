@@ -31,8 +31,8 @@ describe('starting a World Campaign', () => {
 
   it('the campaign setup comes from the form', () => {
     expect(campaignSetupFrom('legion', 6, 'hard', 2, 77)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'hard', startAge: 2 });
-    expect(campaignSetupFrom('legion', 6, 'easy', 2, 77)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'easy', startAge: 2, realm: 3, growth: true, regions: true, wonders: true, cards: true, trade: true, pacts: true, nations: true, turns: 40 });
-    expect(campaignSetupFrom('legion', 6, 'normal', 2, 77, false)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'normal', startAge: 2, realm: 3, growth: true, regions: true, wonders: true, cards: true, trade: true, pacts: true, nations: true });
+    expect(campaignSetupFrom('legion', 6, 'easy', 2, 77)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'easy', startAge: 2, realm: 3, growth: true, regions: true, wonders: true, cards: true, trade: true, pacts: true, nations: true, warnings: true, turns: 40 });
+    expect(campaignSetupFrom('legion', 6, 'normal', 2, 77, false)).toEqual({ seed: 77, nation: 'legion', rivals: 6, difficulty: 'normal', startAge: 2, realm: 3, growth: true, regions: true, wonders: true, cards: true, trade: true, pacts: true, nations: true, warnings: true });
   });
 
   it('the length is chosen on the form, and free land explained', () => {

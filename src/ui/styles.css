@@ -403,6 +403,7 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 .province-line { margin: 3px 0; color: var(--parchment-dim); }
 .province-head { margin: 16px 0 6px; padding-top: 12px; border-top: 1px solid var(--ink-line); font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 15px; color: var(--brass); }
 .province-hint { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--parchment-dim); }
+.province-threat { margin: 8px 0 0; padding: 6px 8px; border-left: 3px solid var(--madder); background: rgba(196, 90, 64, 0.12); font-size: 12.5px; line-height: 1.45; color: var(--parchment); }
 .power-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: baseline; box-shadow: 0 0 0 1px rgba(0,0,0,0.5); }
 .garrison, .recruits, .army-list, .report-list, .result-changes { margin: 0; padding: 0; list-style: none; }
 .garrison-row, .recruit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; }

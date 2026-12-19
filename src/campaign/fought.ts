@@ -15,6 +15,7 @@
 import { BATTLE_LIMIT, type BattleArmy, type BattleSide } from '../sim/battle';
 import { borderRadius } from '../sim/territory/borders';
 import { buildingCenter, type World, type WorldSetup } from '../sim/world';
+import { reliefNeed } from './battle';
 import { MAX_FORTS, RESCUE_SHARE } from './config';
 import { inHeld } from './regions';
 import { RECRUITABLE, type Army, type BattleResult, type Campaign, type CampaignUnit, type PendingBattle } from './types';
@@ -74,7 +75,7 @@ export function battleSetup(c: Campaign, b: PendingBattle): WorldSetup {
   };
 }
 
-/** A rescue: the player (the defender, player 0) escorts the ally's convoy; the ambusher (player 1) attacks it. */
+/** A rescue: the player (the defender, player 0) escorts the ally's convoy, or marches a relief column; the ambusher (player 1) attacks it. */
 function rescueSetup(c: Campaign, b: PendingBattle): WorldSetup {
   const cargo = b.rescue;
   const att = c.powers[b.attacker];
@@ -103,7 +104,7 @@ function rescueSetup(c: Campaign, b: PendingBattle): WorldSetup {
         wagons: cargo.wagons,
         generals: cargo.troops.general ?? 0,
         troops: soldiersOf(cargo.troops),
-        need: cargo.help === 'supplies' ? Math.ceil(RESCUE_SHARE * cargo.wagons) : 1,
+        need: cargo.help === 'supplies' ? Math.ceil(RESCUE_SHARE * cargo.wagons) : cargo.help === 'relief' ? reliefNeed(cargo.troops) : 1,
       },
     },
   };
