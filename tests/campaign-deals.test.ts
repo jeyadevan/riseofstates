@@ -141,6 +141,15 @@ describe('rivals offer deals', () => {
     expect(why(c, 0, { kind: 'answerDeal', power: other.id, accept: false })).toBe('No offer standing');
   });
 
+  it('an alliance offer cannot be accepted once the peace is gone (the final war ended it)', () => {
+    const s = dealSetup();
+    wantsAlliance(s);
+    const { c, a } = s;
+    offer(c, a.id, 'alliance');
+    c.treaties = [];
+    expect(why(c, 0, { kind: 'answerDeal', power: a.id, accept: true })).toBe('Not at peace with them');
+  });
+
   it("unanswered offers lapse at the end of the player's turn", () => {
     const { c, a } = dealSetup();
     offer(c, a.id, 'trade');

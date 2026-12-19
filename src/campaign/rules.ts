@@ -275,8 +275,10 @@ export function acceptWhy(c: Campaign, d: Deal): string | null {
   const them = c.powers[d.power]!;
   if (!them.alive) return 'Not a power you can deal with';
   if (d.kind === 'trade') return tradeWhy(c, d.power);
-  if (d.kind === 'alliance') return allianceWhy(c, them);
-  if (!treatyWith(c, d.power)) return 'Not at peace with them';
+  // an alliance or a demand is made by a power at peace with the player, and stands only while that peace does
+  const t = treatyWith(c, d.power);
+  if (!t) return 'Not at peace with them';
+  if (d.kind === 'alliance') return t.breaker >= 0 ? 'The peace is ending' : allianceWhy(c, them);
   const have = c.powers[humanPower(c)]!.treasury;
   return have < d.price ? `You have only ${have} in the Treasury` : null;
 }
