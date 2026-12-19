@@ -158,6 +158,8 @@ export interface Snapshot {
   clock: number;
   menuOpen: boolean;
   scores: HudScore[];
+  /** A finger or stylus has been used: the HUD shows its touch buttons. */
+  touch: boolean;
 }
 
 export const BUILD_HOTKEYS: Record<BuildingKind, string> = {
