@@ -4,7 +4,7 @@ import { applyBattleResult } from '../src/campaign/battle';
 import { dealOf } from '../src/campaign/deals';
 import { allianceAnswer, neighbourPowers } from '../src/campaign/diplomacy';
 import { newCampaign } from '../src/campaign/generate';
-import { applyCampaignCommand, validateCampaignCommand, type CampaignCommand } from '../src/campaign/rules';
+import { applyCampaignCommand, ransomFor, startTurn, validateCampaignCommand, type CampaignCommand } from '../src/campaign/rules';
 import { loadCampaign, saveCampaign } from '../src/campaign/save';
 import { routePays } from '../src/campaign/trade';
 import type { Campaign, Province } from '../src/campaign/types';
@@ -221,5 +221,105 @@ describe('rivals offer deals', () => {
     t.c.turn = t.a.id;
     aiTurn(t.c, t.a.id);
     expect(t.c.deals).toEqual([]);
+  });
+});
+
+/** `dealSetup` with a peace old enough to break and the rival twice the player's strength. */
+function restless(difficulty: 'normal' | 'hard' = 'normal') {
+  const s = dealSetup(1, difficulty);
+  s.c.treaties[0]!.since = s.c.round - 5;
+  s.p.garrison = { light: 2 };
+  s.q.garrison = { light: 20 };
+  const rivalTurn = () => inTurn(s.c, s.a.id, () => aiTurn(s.c, s.a.id));
+  const treaty = () => s.c.treaties.find((t) => t.power === s.a.id);
+  return { ...s, rivalTurn, treaty };
+}
+
+describe('a demand before a break', () => {
+  it('a rival strong enough to break the peace demands a payment first', () => {
+    const { c, a, rivalTurn, treaty } = restless();
+    rivalTurn();
+    expect(treaty()!.breaker).toBe(-1);
+    const d = dealOf(c, a.id)!;
+    expect(d).toEqual({ power: a.id, kind: 'demand', price: ransomFor(c) });
+    expect(d.price).toBeGreaterThan(0);
+    const e = c.log.find((x) => x.kind === 'deal')!;
+    expect(e.deal).toBe('demand');
+    expect(e.text).toBe(`${a.name} grows restless. Pay ${d.price} and it keeps the peace; otherwise it ends the peace at the start of its next turn.`);
+    expect(c.dealRound).toBe(-1);
+  });
+
+  it('paying keeps the peace for 5 rounds', () => {
+    const { c, a, rivalTurn, treaty } = restless();
+    rivalTurn();
+    const price = dealOf(c, a.id)!.price;
+    c.powers[0]!.treasury = price;
+    const theirs = a.treasury;
+    expect(answer(c, a.id, true)).toEqual({ ok: true });
+    expect(c.powers[0]!.treasury).toBe(0);
+    expect(a.treasury).toBe(theirs + price);
+    expect(a.quietUntil).toBe(c.round + 5);
+    expect(c.log[c.log.length - 1]!.text).toBe(`You paid ${a.name} ${price}. It keeps the peace.`);
+    expect(dealOf(c, a.id)).toBeUndefined();
+    while (c.round + 1 < a.quietUntil) {
+      c.round++;
+      rivalTurn();
+      expect(treaty()!.breaker).toBe(-1);
+      expect(dealOf(c, a.id)).toBeUndefined();
+    }
+  });
+
+  it('pay is refused when the Treasury is short', () => {
+    const { c, a, rivalTurn } = restless();
+    rivalTurn();
+    const price = dealOf(c, a.id)!.price;
+    c.powers[0]!.treasury = price - 1;
+    expect(why(c, 0, { kind: 'answerDeal', power: a.id, accept: true })).toBe(`You have only ${price - 1} in the Treasury`);
+  });
+
+  it('refused or unanswered, the rival breaks the peace in its next turn', () => {
+    const s = restless();
+    s.rivalTurn();
+    expect(answer(s.c, s.a.id, false)).toEqual({ ok: true });
+    expect(s.a.refusedDemand).toBe(true);
+    expect(s.c.log[s.c.log.length - 1]!.text).toBe(`You refused ${s.a.name}'s demand.`);
+    s.c.round++;
+    s.rivalTurn();
+    expect(s.treaty()!.breaker).toBe(s.a.id);
+    expect(s.a.refusedDemand).toBe(false);
+
+    const t = restless();
+    t.rivalTurn();
+    applyCampaignCommand(t.c, 0, { kind: 'endTurn' });
+    expect(t.a.refusedDemand).toBe(true);
+    t.c.round++;
+    t.rivalTurn();
+    expect(t.treaty()!.breaker).toBe(t.a.id);
+  });
+
+  it('a demand goes when the peace ends', () => {
+    const { c, a, rivalTurn, treaty } = restless();
+    rivalTurn();
+    expect(dealOf(c, a.id)).toBeDefined();
+    treaty()!.breaker = a.id;
+    startTurn(c, a.id);
+    expect(treaty()).toBeUndefined();
+    expect(dealOf(c, a.id)).toBeUndefined();
+  });
+
+  it('no demand on hard: the rival breaks the peace at once', () => {
+    const { c, a, rivalTurn, treaty } = restless('hard');
+    expect(c.setup.deals).toBeUndefined();
+    rivalTurn();
+    expect(treaty()!.breaker).toBe(a.id);
+    expect(c.deals).toEqual([]);
+  });
+
+  it('a rival that wants to break makes no trade or alliance offer', () => {
+    const { c, a, rivalTurn, treaty } = restless();
+    a.quietUntil = c.round + 3;
+    rivalTurn();
+    expect(treaty()!.breaker).toBe(-1);
+    expect(c.deals).toEqual([]);
   });
 });

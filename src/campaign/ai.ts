@@ -264,7 +264,20 @@ function peaceMoves(c: Campaign, power: number): boolean {
   const t = treatyWith(c, power);
   let cmd: CampaignCommand | null = null;
   if (t) {
-    if (t.breaker < 0 && c.round - t.since >= MIN_PEACE_TURNS && own >= BREAK_RATIO * theirs) cmd = { kind: 'breakPeace', power: human };
+    const wants = t.breaker < 0 && c.round - t.since >= MIN_PEACE_TURNS && own >= BREAK_RATIO * theirs;
+    const me = c.powers[power]!;
+    if (!c.setup.deals) {
+      if (wants) cmd = { kind: 'breakPeace', power: human };
+    } else if (!wants) me.refusedDemand = false;
+    else {
+      // on easy and normal: a demand first, and the break only once the player refused it (none while a payment holds)
+      if (c.round >= me.quietUntil) {
+        const next: CampaignCommand = me.refusedDemand ? { kind: 'breakPeace', power: human } : { kind: 'offerDeal', deal: 'demand' };
+        if (validateCampaignCommand(c, power, next).ok && issue(c, power, next) && next.kind === 'breakPeace') me.refusedDemand = false;
+      }
+      // a rival that means to break the peace offers nothing else
+      return true;
+    }
   } else if (theirs > 0 && own * TRIBUTE_RATIO <= theirs) cmd = { kind: 'offerPeace' };
   if (cmd && validateCampaignCommand(c, power, cmd).ok) return issue(c, power, cmd);
   return false;

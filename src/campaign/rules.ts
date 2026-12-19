@@ -36,7 +36,9 @@ import {
   MAX_CARDS,
   MAX_FORTS,
   MAX_ROUTES,
+  MIN_PEACE_TURNS,
   OFFER_TURNS,
+  RANSOM_TURNS,
   PEACE_REFUSAL_TURNS,
   REFUSAL_TURNS,
   REGION_BONUS,
@@ -60,7 +62,7 @@ import { peaceAnswer, wouldEndWar } from './peace';
 import { decideByScore } from './score';
 import { bonusShare, inHeld, reportRegions } from './regions';
 import { closeRoutes, routePays, tradeAnswer, tradeIncome } from './trade';
-import { dealOf, dealText, declineDeal, lapseDeals } from './deals';
+import { dealOf, dealText, declineDeal, dropDeals, lapseDeals } from './deals';
 import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type Deal, type DealKind, type Help, type PeaceTerm, type Power, type Province } from './types';
 import { advanceWonder, CATHEDRAL, EXCHANGE, hasWonder, PALACE, RING, risingWonder, wonderAt, wonderName } from './wonders';
 
@@ -196,6 +198,7 @@ export function startTurn(c: Campaign, power: number): void {
   const me = humanPower(c);
   for (const t of c.treaties.filter((t) => t.breaker === power)) {
     c.treaties = c.treaties.filter((u) => u !== t);
+    dropDeals(c, t.power);
     c.log.push({ round: c.round, power: t.power, kind: 'peace', province: c.powers[t.power]!.capital, text: `The peace between you and ${c.powers[t.power]!.name} is over.` });
   }
   closeRoutes(c);
@@ -273,7 +276,14 @@ export function acceptWhy(c: Campaign, d: Deal): string | null {
   if (!them.alive) return 'Not a power you can deal with';
   if (d.kind === 'trade') return tradeWhy(c, d.power);
   if (d.kind === 'alliance') return allianceWhy(c, them);
-  return null;
+  if (!treatyWith(c, d.power)) return 'Not at peace with them';
+  const have = c.powers[humanPower(c)]!.treasury;
+  return have < d.price ? `You have only ${have} in the Treasury` : null;
+}
+
+/** What a rival demands of the player to keep the peace: RANSOM_TURNS turns of the tribute the player would pay it. */
+export function ransomFor(c: Campaign): number {
+  return RANSOM_TURNS * tributeFor(c, humanPower(c));
 }
 
 /** The player and `them` become allies: the alliance replaces a peace, and its tribute, and any offer of one. */
@@ -455,7 +465,12 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (me.ai === null || humanPower(c) < 0) return no('Only an AI power makes offers');
       if (!c.setup.deals) return no('There are no offers in this campaign');
       if (dealOf(c, power) || c.peaceOffers.includes(power)) return no('An offer of its own already stands');
-      if (cmd.deal === 'demand') return no('Not yet');
+      if (cmd.deal === 'demand') {
+        const t = treatyWith(c, power);
+        if (!t) return no('Not at peace with you');
+        if (t.breaker >= 0) return no('The peace is ending');
+        return c.round < me.quietUntil ? no('It keeps the peace for now') : OK;
+      }
       if (c.dealRound === c.round) return no('Another power has made an offer this round');
       if (c.round < me.dealFrom) return no('It made an offer lately');
       if (cmd.deal === 'trade') return answer(tradeWhy(c, power));
@@ -669,23 +684,33 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       openRoute(c, c.powers[cmd.power]!);
       break;
     case 'offerDeal': {
-      const d: Deal = { power, kind: cmd.deal, price: 0 };
+      const d: Deal = { power, kind: cmd.deal, price: cmd.deal === 'demand' ? ransomFor(c) : 0 };
       c.deals.push(d);
-      me.dealFrom = c.round + OFFER_TURNS;
-      c.dealRound = c.round;
+      // a demand takes the place of a break, so it holds back no one's offers
+      if (d.kind !== 'demand') {
+        me.dealFrom = c.round + OFFER_TURNS;
+        c.dealRound = c.round;
+      }
       c.log.push({ round: c.round, power, kind: 'deal', province: me.capital, text: dealText(c, d), deal: d.kind });
       break;
     }
     case 'answerDeal': {
       const d = dealOf(c, cmd.power)!;
       const them = c.powers[d.power]!;
-      if (!cmd.accept) declineDeal(c, d);
-      else {
+      if (!cmd.accept) {
+        declineDeal(c, d);
+        if (d.kind === 'demand') c.log.push({ round: c.round, power: them.id, kind: 'peace', province: them.capital, text: `You refused ${them.name}'s demand.` });
+      } else {
         c.deals = c.deals.filter((x) => x !== d);
         if (d.kind === 'trade') openRoute(c, them);
         else if (d.kind === 'alliance') {
           makeAlliance(c, them);
           c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `You made an alliance with ${them.name}.` });
+        } else {
+          me.treasury -= d.price;
+          them.treasury += d.price;
+          them.quietUntil = c.round + MIN_PEACE_TURNS;
+          c.log.push({ round: c.round, power: them.id, kind: 'peace', province: them.capital, text: `You paid ${them.name} ${d.price}. It keeps the peace.` });
         }
       }
       break;
