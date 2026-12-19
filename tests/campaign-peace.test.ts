@@ -394,7 +394,7 @@ const panel = (c: Campaign, id: number) =>
       onAnswer: none,
       attackFrom: -1,
       setAttackFrom: none,
-      onAttack: none, onRelief: none,
+      onAttack: none, onRelief: none, onDeal: none,
     }),
   );
 
@@ -431,7 +431,7 @@ describe('peace on screen', () => {
     const s = peaceSetup();
     s.c.turn = s.a.id;
     applyCampaignCommand(s.c, s.a.id, { kind: 'offerPeace' });
-    const out = html(createElement(TurnReport, { c: s.c, events: s.c.log, onClose: none, onAnswer: none }));
+    const out = html(createElement(TurnReport, { c: s.c, events: s.c.log, onClose: none, onAnswer: none, onDeal: none }));
     expect(out).toContain(`${s.name} offers peace`);
     expect(out).toContain('>Accept<');
     expect(out).toContain('>Decline<');
@@ -440,7 +440,7 @@ describe('peace on screen', () => {
     expect(side).toContain(`${s.name} offers peace, and ${tributeFor(s.c, s.a.id)} a turn in tribute.`);
     expect(side).toContain('>Accept<');
     s.c.peaceOffers = [];
-    expect(html(createElement(TurnReport, { c: s.c, events: s.c.log, onClose: none, onAnswer: none }))).not.toContain('>Accept<');
+    expect(html(createElement(TurnReport, { c: s.c, events: s.c.log, onClose: none, onAnswer: none, onDeal: none }))).not.toContain('>Accept<');
   });
 
   it('no attack mark on a peaceful neighbour', () => {
@@ -512,7 +512,7 @@ describe('review fixes', () => {
     const side = panel(s.c, s.q.id);
     expect(side).toMatch(/<button[^>]*disabled=""[^>]*>Accept<\/button>/);
     expect(side).toContain(reason);
-    const report = html(createElement(TurnReport, { c: s.c, events: s.c.log, onClose: none, onAnswer: none }));
+    const report = html(createElement(TurnReport, { c: s.c, events: s.c.log, onClose: none, onAnswer: none, onDeal: none }));
     expect(report).toMatch(/<button[^>]*disabled=""[^>]*>Accept<\/button>/);
     expect(report).toContain(reason);
   });
@@ -536,7 +536,7 @@ describe('peace through the turn order', () => {
     const events = [...s.c.log];
     s.c.turn = 0;
     applyCampaignCommand(s.c, 0, { kind: 'answerOffer', power: s.a.id, accept: true });
-    let out = html(createElement(TurnReport, { c: s.c, events, onClose: none, onAnswer: none }));
+    let out = html(createElement(TurnReport, { c: s.c, events, onClose: none, onAnswer: none, onDeal: none }));
     expect(out).toContain('Peace made.');
     expect(out).not.toContain('>Accept<');
 
@@ -546,11 +546,11 @@ describe('peace through the turn order', () => {
     const later = [...t.c.log];
     t.c.turn = 0;
     applyCampaignCommand(t.c, 0, { kind: 'answerOffer', power: t.a.id, accept: false });
-    out = html(createElement(TurnReport, { c: t.c, events: later, onClose: none, onAnswer: none }));
+    out = html(createElement(TurnReport, { c: t.c, events: later, onClose: none, onAnswer: none, onDeal: none }));
     expect(out).toContain('Declined.');
     // a power that fell meanwhile: no answer to show
     t.a.alive = false;
-    out = html(createElement(TurnReport, { c: t.c, events: later, onClose: none, onAnswer: none }));
+    out = html(createElement(TurnReport, { c: t.c, events: later, onClose: none, onAnswer: none, onDeal: none }));
     expect(out).not.toContain('Declined.');
   });
 

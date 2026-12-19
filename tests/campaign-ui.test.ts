@@ -15,6 +15,9 @@ import { CampaignScreen } from '../src/ui/CampaignScreen';
 import type { Campaign } from '../src/campaign/types';
 import { clearsPick } from '../src/ui/campaignSession';
 import { warned } from './campaignThreat';
+import { dealSetup, inTurn } from './campaignDeals';
+import { dealText } from '../src/campaign/deals';
+import { loadCampaign, saveCampaign } from '../src/campaign/save';
 import { allyCampaign, pendingCampaign } from './helpers';
 
 /** Rendered markup with React's escaped apostrophes put back. */
@@ -35,13 +38,13 @@ describe('campaign screen panels', () => {
     cap.garrison = { light: 5 };
     cap.fresh = { light: 2 };
     let v = provinceView(c, 0, cap.id);
-    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
+    let out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none, onDeal: none }));
     for (const r of v.recruit) expect(out).toContain(String(r.cost));
     expect(out).toContain('Choose units, then click a neighbour: one of yours to move there, a marked one to attack, or select an enemy province to attack it from its panel.');
     expect(out).toContain('of 3'); // ready light infantry: 3 of 5
     c.powers[0]!.treasury = 0;
     v = provinceView(c, 0, cap.id);
-    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
+    out = html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none, onDeal: none }));
     expect(out).toContain('Not enough Treasury');
     const recruitButtons = out.match(/<button[^>]*>Recruit<\/button>/g) ?? [];
     expect(recruitButtons.length).toBe(v.recruit.length);
@@ -55,7 +58,7 @@ describe('campaign screen panels', () => {
     return { c, t, v: provinceView(c, 0, t.id) };
   };
   const panel = (v: ReturnType<typeof provinceView>, pick: Record<string, number>, attackFrom: number) =>
-    html(createElement(ProvincePanel, { view: v, pick, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom, setAttackFrom: none, onAttack: none, onRelief: none }));
+    html(createElement(ProvincePanel, { view: v, pick, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom, setAttackFrom: none, onAttack: none, onRelief: none, onDeal: none }));
 
   it("an enemy province's panel offers the attack", () => {
     const { t, v } = attackable();
@@ -140,7 +143,7 @@ describe('campaign screen panels', () => {
       { round: 1, power: 1, kind: 'age' as const, province: 0, text: 'Varn reached the Classical Age' },
       { round: 1, power: 2, kind: 'captured' as const, province: 3, text: 'Osk took Lima from Varn' },
     ];
-    const out = html(createElement(TurnReport, { c, events, onClose: none, onAnswer: none }));
+    const out = html(createElement(TurnReport, { c, events, onClose: none, onAnswer: none, onDeal: none }));
     for (const e of events) expect(out).toContain(e.text);
     expect(out).toContain('>Your turn<');
   });
@@ -182,7 +185,7 @@ function ambushed() {
 
 describe('alliances and rescues on screen', () => {
   const panel = (v: ReturnType<typeof provinceView>) =>
-    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none, onDeal: none }));
 
   it('the province panel offers an alliance, and help with ally, kind and escort', () => {
     const { c, p, enemy, ally } = allyCampaign();
@@ -243,7 +246,7 @@ describe('spy missions on the campaign screen', () => {
     throw new Error('no province');
   }
   const panel = (c: Campaign, id: number) =>
-    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none, onDeal: none }));
 
   it('an enemy province offers Send a spy with its price, or the reason it cannot', () => {
     const { c, to } = beside();
@@ -297,7 +300,7 @@ describe('hidden strength on screen', () => {
     throw new Error('no province');
   }
   const panel = (c: Campaign, id: number) =>
-    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
+    html(createElement(ProvincePanel, { view: provinceView(c, 0, id), pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none, onDeal: none }));
 
   it('a neighbouring enemy province shows the band, its forts and both spy buttons', () => {
     const c = fresh();
@@ -360,7 +363,7 @@ describe('hidden strength on screen', () => {
 
 describe('warnings on screen', () => {
   const panel = (v: ReturnType<typeof provinceView>) =>
-    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none }));
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none, onDeal: none }));
 
   it('a warned province shows the threat and a Rescue section, and the map marks it', () => {
     const { c, p, q, src, m, att } = warned();
@@ -415,5 +418,79 @@ describe('warnings on screen', () => {
     expect(out).toContain(`Your relief reached ${p.name}.`);
     expect(out.match(/>Sent</g)).toHaveLength(2);
     expect(out).not.toContain('Stores in');
+  });
+});
+
+describe('deals on screen', () => {
+  const panel = (v: ReturnType<typeof provinceView>) =>
+    html(createElement(ProvincePanel, { view: v, pick: {}, setPick: none, onRecruit: none, onFortify: none, onBuild: none, onWonder: none, onPropose: none, onBreak: none, onAskHelp: none, onSpy: none, onLook: none, onPeace: none, onBreakPeace: none, onTrade: none, onAnswer: none, attackFrom: -1, setAttackFrom: none, onAttack: none, onRelief: none, onDeal: none }));
+  const report = (c: Campaign, events = c.log) => html(createElement(TurnReport, { c, events, onClose: none, onAnswer: none, onDeal: none }));
+  const offer = (c: Campaign, power: number, deal: 'trade' | 'alliance' | 'demand') => inTurn(c, power, () => applyCampaignCommand(c, power, { kind: 'offerDeal', deal }));
+  const answer = (c: Campaign, power: number, accept: boolean) => applyCampaignCommand(c, 0, { kind: 'answerDeal', power, accept });
+
+  it("a rival's offer shows in its panel with Accept and Decline, Accept disabled with the reason when refused", () => {
+    const { c, q, a } = dealSetup();
+    expect(offer(c, a.id, 'trade')).toEqual({ ok: true });
+    const d = c.deals[0]!;
+    const v = provinceView(c, 0, q.id);
+    expect(v.deal).toEqual({ power: a.id, kind: 'trade', text: dealText(c, d), why: null });
+    let out = panel(v);
+    expect(out).toContain(dealText(c, d));
+    expect(out).toContain('>Accept<');
+    expect(out).toContain('>Decline<');
+    expect(out).not.toContain('disabled="">Accept<');
+
+    const other = c.powers.find((w) => w.alive && w.ai !== null && !w.free && w.id !== a.id)!;
+    c.treaties.push({ power: other.id, payer: -1, since: 0, breaker: -1 });
+    c.routes = [other.id];
+    const w = provinceView(c, 0, q.id);
+    expect(w.deal!.why).not.toBeNull();
+    out = panel(w);
+    expect(out).toContain('disabled="">Accept<');
+    expect(out).toContain(w.deal!.why!);
+  });
+
+  it('a demand shows Pay and Refuse', () => {
+    const { c, q, a } = dealSetup();
+    expect(offer(c, a.id, 'demand')).toEqual({ ok: true });
+    const out = panel(provinceView(c, 0, q.id));
+    expect(out).toContain('grows restless');
+    expect(out).toContain('>Pay<');
+    expect(out).toContain('>Refuse<');
+  });
+
+  it("the turn report shows a standing deal's buttons, and what came of an answered one", () => {
+    const t = dealSetup();
+    offer(t.c, t.a.id, 'trade');
+    expect(report(t.c)).toContain('>Accept<');
+    answer(t.c, t.a.id, true);
+    expect(report(t.c)).toContain('Trade route opened.');
+
+    const al = dealSetup();
+    al.c.deals.push({ power: al.a.id, kind: 'alliance', price: 0 });
+    al.c.log.push({ round: al.c.round, power: al.a.id, kind: 'deal', province: al.q.id, text: 'x', deal: 'alliance' });
+    answer(al.c, al.a.id, false);
+    expect(report(al.c)).toContain('Declined.');
+
+    const paid = dealSetup();
+    offer(paid.c, paid.a.id, 'demand');
+    paid.c.powers[0]!.treasury = paid.c.deals[0]!.price;
+    answer(paid.c, paid.a.id, true);
+    expect(report(paid.c)).toContain('Paid.');
+
+    const refused = dealSetup();
+    offer(refused.c, refused.a.id, 'demand');
+    answer(refused.c, refused.a.id, false);
+    const out = report(refused.c);
+    expect(out).toContain('Refused.');
+    expect(out).not.toContain('>Pay<');
+  });
+
+  it('a deal saved mid-turn still shows after loading', () => {
+    const { c, q, a } = dealSetup();
+    offer(c, a.id, 'trade');
+    const back = loadCampaign(saveCampaign(c));
+    expect(provinceView(back, 0, q.id).deal).toEqual(provinceView(c, 0, q.id).deal);
+    expect(panel(provinceView(back, 0, q.id))).toContain('>Accept<');
   });
 });

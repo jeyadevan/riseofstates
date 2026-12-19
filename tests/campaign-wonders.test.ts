@@ -67,7 +67,7 @@ const panel = (c: Campaign, id: number) =>
       onAnswer: none,
       attackFrom: -1,
       setAttackFrom: none,
-      onAttack: none, onRelief: none,
+      onAttack: none, onRelief: none, onDeal: none,
     }),
   );
 

@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { reliefNeed, rescueSide } from '../campaign/battle';
 import { CONVOY_TROOPS, CONVOY_WAGONS, DISTRUST_TURNS, MAX_CARDS, RESCUE_SHARE, SCORE_ELEVATOR, SCORE_PER_AGE, SCORE_PER_BUILT, SCORE_PER_REGION, SCORE_PER_WONDER, SCORE_PROVINCE, WONDER_TURNS } from '../campaign/config';
 import type { BattleReport } from '../campaign/flow';
-import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type CardKind, type CardOffer, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
+import { CAMPAIGN_UNITS, type Army, type Campaign, type CampaignEvent, type CampaignUnit, type CardKind, type CardOffer, type Deal, type DealKind, type Help, type PeaceTerm, type PendingBattle } from '../campaign/types';
 import { armySize } from '../campaign/army';
 import { CARDS } from '../campaign/cards';
+import { dealOf } from '../campaign/deals';
 import { humanPower, treatyWith } from '../campaign/diplomacy';
-import { validateCampaignCommand } from '../campaign/rules';
+import { acceptWhy, validateCampaignCommand } from '../campaign/rules';
 import type { Standing } from '../campaign/score';
 import type { CardView, ProvinceView, ReadyFrom, RegionView, TopBar, WonderRow } from '../campaign/view';
 import { powerColor } from '../render/colors';
@@ -373,6 +374,7 @@ export function ProvincePanel({
   setAttackFrom,
   onAttack,
   onRelief,
+  onDeal,
 }: {
   view: ProvinceView;
   pick: Army;
@@ -398,6 +400,8 @@ export function ProvincePanel({
   onTrade: (open: boolean) => void;
   /** Accepts or declines the owner's standing offer of peace. */
   onAnswer: (accept: boolean) => void;
+  /** Accepts (pays) or turns down the owner's standing deal. */
+  onDeal: (accept: boolean) => void;
   /** The province of yours chosen to attack this one from (another power's). */
   attackFrom: number;
   setAttackFrom: (id: number) => void;
@@ -457,6 +461,12 @@ export function ProvincePanel({
             Decline
           </button>
           {view.offer.why && <span className="recruit-why">{view.offer.why}</span>}
+        </div>
+      )}
+      {view.deal && (
+        <div className="province-diplomacy">
+          <p className="province-line">{view.deal.text}</p>
+          <DealButtons kind={view.deal.kind} why={view.deal.why} onAnswer={onDeal} />
         </div>
       )}
       {view.peace?.state === 'war' && (
@@ -990,6 +1000,28 @@ export function BattleResultCard({ report, onContinue }: { report: BattleReport;
   );
 }
 
+/** Accept and Decline under a rival's deal (Pay and Refuse for a demand); Accept is disabled, with the reason, when it would be refused. */
+function DealButtons({ kind, why, onAnswer }: { kind: DealKind; why: string | null; onAnswer: (accept: boolean) => void }) {
+  return (
+    <span className="report-answer">
+      <button type="button" className="cmd" disabled={why !== null} onClick={() => onAnswer(true)}>
+        {kind === 'demand' ? 'Pay' : 'Accept'}
+      </button>
+      <button type="button" className="cmd" onClick={() => onAnswer(false)}>
+        {kind === 'demand' ? 'Refuse' : 'Decline'}
+      </button>
+      {why && <span className="recruit-why">{why}</span>}
+    </span>
+  );
+}
+
+/** What came of a rival's deal the player answered (or let lapse). */
+function dealOutcome(c: Campaign, e: CampaignEvent): string {
+  if (e.deal === 'trade') return c.routes.includes(e.power) ? 'Trade route opened.' : 'Declined.';
+  if (e.deal === 'alliance') return c.allies.includes(e.power) ? 'Alliance made.' : 'Declined.';
+  return c.powers[e.power]!.quietUntil > e.round ? 'Paid.' : 'Refused.';
+}
+
 /** Accept and Decline under an offer of peace in the turn report; Accept is disabled, with the reason, when it would be refused. */
 function OfferAnswer({ c, power, onAnswer }: { c: Campaign; power: number; onAnswer: (power: number, accept: boolean) => void }) {
   const check = validateCampaignCommand(c, humanPower(c), { kind: 'answerOffer', power, accept: true });
@@ -1006,17 +1038,27 @@ function OfferAnswer({ c, power, onAnswer }: { c: Campaign; power: number; onAns
   );
 }
 
+/** Under a rival's deal in the turn report: its buttons while it stands, what came of it once answered (nothing for a power fallen since). */
+function DealLine({ c, e, onDeal }: { c: Campaign; e: CampaignEvent; onDeal: (power: number, accept: boolean) => void }) {
+  const d: Deal | undefined = dealOf(c, e.power);
+  if (d && d.kind === e.deal) return <DealButtons kind={d.kind} why={acceptWhy(c, d)} onAnswer={(accept) => onDeal(e.power, accept)} />;
+  return c.powers[e.power]?.alive ? <span className="report-answer">{dealOutcome(c, e)}</span> : null;
+}
+
 export function TurnReport({
   c,
   events,
   onClose,
   onAnswer,
+  onDeal,
 }: {
   c: Campaign;
   events: CampaignEvent[];
   onClose: () => void;
   /** Accepts or declines a standing offer of peace. */
   onAnswer: (power: number, accept: boolean) => void;
+  /** Accepts (pays) or turns down a rival's standing deal. */
+  onDeal: (power: number, accept: boolean) => void;
 }) {
   return (
     <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-title">
@@ -1034,6 +1076,7 @@ export function TurnReport({
                   // answered: what came of it (nothing to say of a power that has fallen since)
                   c.powers[e.power]?.alive && <span className="report-answer">{treatyWith(c, e.power) ? 'Peace made.' : 'Declined.'}</span>
                 ))}
+              {e.kind === 'deal' && <DealLine c={c} e={e} onDeal={onDeal} />}
             </li>
           ))}
         </ul>
