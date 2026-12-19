@@ -36,6 +36,7 @@ import {
   MAX_CARDS,
   MAX_FORTS,
   MAX_ROUTES,
+  OFFER_TURNS,
   PEACE_REFUSAL_TURNS,
   REFUSAL_TURNS,
   REGION_BONUS,
@@ -59,7 +60,8 @@ import { peaceAnswer, wouldEndWar } from './peace';
 import { decideByScore } from './score';
 import { bonusShare, inHeld, reportRegions } from './regions';
 import { closeRoutes, routePays, tradeAnswer, tradeIncome } from './trade';
-import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type Help, type PeaceTerm, type Province } from './types';
+import { dealOf, dealText, declineDeal, lapseDeals } from './deals';
+import { CAMPAIGN_UNITS, PEACE_TERMS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type Deal, type DealKind, type Help, type PeaceTerm, type Power, type Province } from './types';
 import { advanceWonder, CATHEDRAL, EXCHANGE, hasWonder, PALACE, RING, risingWonder, wonderAt, wonderName } from './wonders';
 
 export { armySize, capOf } from './army';
@@ -102,6 +104,10 @@ export type CampaignCommand =
   | { kind: 'muster'; from: number; to: number; army: Army }
   /** The player answers a warning of attack on `to` (theirs or an ally's) with a relief column from `from`: a rescue battle against the rival's vanguard. */
   | { kind: 'relief'; to: number; from: number; army: Army }
+  /** A rival offers the player a trade route or an alliance (deals only); it stands until the end of the player's next turn. */
+  | { kind: 'offerDeal'; deal: DealKind }
+  /** The player accepts or turns down a rival's standing deal. */
+  | { kind: 'answerDeal'; power: number; accept: boolean }
   | { kind: 'endTurn' };
 
 export type CommandResult = { ok: true } | { ok: false; reason: string };
@@ -237,6 +243,52 @@ function checkLeaving(c: Campaign, from: Province, army: Army, allowEmpty = fals
 
 /** Whether `power` is a rival kept from the player's province by a truce. */
 const sworn = (c: Campaign, power: number, to: Province) => to.owner === humanPower(c) && truceLeft(c, power) > 0;
+
+const answer = (why: string | null): CommandResult => (why === null ? OK : no(why));
+
+/** Why the player could not open a trade route with `partner` now (whoever's turn it is); null if it could. */
+function tradeWhy(c: Campaign, partner: number): string | null {
+  const them = c.powers[partner];
+  if (!c.setup.trade) return 'There is no trade in this campaign';
+  if (!them || !them.alive || them.ai === null) return 'Not a power you can trade with';
+  if (c.routes.includes(them.id)) return `You already trade with ${them.name}`;
+  const treaty = treatyWith(c, them.id);
+  if (!allied(c, humanPower(c), them.id) && !treaty) return 'Only a power at peace with you trades';
+  if (treaty && treaty.breaker >= 0) return 'The peace is ending';
+  if (c.routes.length >= MAX_ROUTES) return `You already trade with ${c.routes.map((a) => c.powers[a]!.name).join(' and ')}: close that route first`;
+  return tradeAnswer(c, them.id);
+}
+
+/** Why the player could not ally with `them` now, whoever asked; null if it could. */
+function allianceWhy(c: Campaign, them: Power): string | null {
+  if (c.allies.includes(them.id)) return `${them.name} is already your ally`;
+  if (c.allies.length >= MAX_ALLIES) return `You already have ${MAX_ALLIES} allies`;
+  if (c.round < c.distrustUntil) return `No power will ally with you for ${turns(c.distrustUntil - c.round, 'more ')}: you broke your word`;
+  return null;
+}
+
+/** Why accepting the rival's deal is refused now; null if it is not. */
+export function acceptWhy(c: Campaign, d: Deal): string | null {
+  const them = c.powers[d.power]!;
+  if (!them.alive) return 'Not a power you can deal with';
+  if (d.kind === 'trade') return tradeWhy(c, d.power);
+  if (d.kind === 'alliance') return allianceWhy(c, them);
+  return null;
+}
+
+/** The player and `them` become allies: the alliance replaces a peace, and its tribute, and any offer of one. */
+function makeAlliance(c: Campaign, them: Power): void {
+  c.allies = [...c.allies, them.id].sort((a, b) => a - b);
+  c.treaties = c.treaties.filter((t) => t.power !== them.id);
+  c.peaceOffers = c.peaceOffers.filter((a) => a !== them.id);
+  leavePact(c, them.id);
+}
+
+/** The player opens a trade route with `them`. */
+function openRoute(c: Campaign, them: Power): void {
+  c.routes.push(them.id);
+  c.log.push({ round: c.round, power: them.id, kind: 'trade', province: them.capital, text: `You opened a trade route with ${them.name}: it pays you ${routePays(c, humanPower(c), them.id)} a turn.` });
+}
 
 export function validateCampaignCommand(c: Campaign, power: number, cmd: CampaignCommand): CommandResult {
   if (c.outcome !== 'playing') return no('The campaign is over');
@@ -378,18 +430,10 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (wouldEndWar(c, them.id)) return no(`Peace with ${them.name} would end the war; only one conqueror can win.`);
       return OK;
     }
-    case 'trade': {
-      const them = c.powers[cmd.power];
+    case 'trade':
       if (!c.setup.trade) return no('There is no trade in this campaign');
-      if (me.ai !== null || !them || !them.alive || them.ai === null) return no('Not a power you can trade with');
-      if (c.routes.includes(them.id)) return no(`You already trade with ${them.name}`);
-      const treaty = treatyWith(c, them.id);
-      if (!allied(c, power, them.id) && !treaty) return no('Only a power at peace with you trades');
-      if (treaty && treaty.breaker >= 0) return no('The peace is ending');
-      if (c.routes.length >= MAX_ROUTES) return no(`You already trade with ${c.routes.map((a) => c.powers[a]!.name).join(' and ')}: close that route first`);
-      const why = tradeAnswer(c, them.id);
-      return why === null ? OK : no(why);
-    }
+      if (me.ai !== null) return no('Not a power you can trade with');
+      return answer(tradeWhy(c, cmd.power));
     case 'endTrade':
       if (me.ai !== null || !c.routes.includes(cmd.power)) return no('You do not trade with them');
       return OK;
@@ -406,6 +450,28 @@ export function validateCampaignCommand(c: Campaign, power: number, cmd: Campaig
       if (!escort.ok) return escort;
       if (cmd.help === 'troops' && !troopOffer(c, them.id, q.id)) return no(`${them.name} cannot spare troops`);
       return OK;
+    }
+    case 'offerDeal': {
+      if (me.ai === null || humanPower(c) < 0) return no('Only an AI power makes offers');
+      if (!c.setup.deals) return no('There are no offers in this campaign');
+      if (dealOf(c, power) || c.peaceOffers.includes(power)) return no('An offer of its own already stands');
+      if (cmd.deal === 'demand') return no('Not yet');
+      if (c.dealRound === c.round) return no('Another power has made an offer this round');
+      if (c.round < me.dealFrom) return no('It made an offer lately');
+      if (cmd.deal === 'trade') return answer(tradeWhy(c, power));
+      const t = treatyWith(c, power);
+      if (!t) return no('Not at peace with you');
+      if (t.breaker >= 0) return no('The peace is ending');
+      const why = allianceWhy(c, me);
+      if (why) return no(why);
+      const yes = allianceAnswer(c, power);
+      return yes.ok ? OK : no(yes.reason);
+    }
+    case 'answerDeal': {
+      if (me.ai !== null) return no('Only you can answer an offer');
+      const d = dealOf(c, cmd.power);
+      if (!d) return no('No offer standing');
+      return cmd.accept ? answer(acceptWhy(c, d)) : OK;
     }
     case 'relief': {
       if (me.ai !== null) return no('Only you can send relief');
@@ -529,12 +595,8 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       c.proposedRound = c.round;
       const answer = allianceAnswer(c, them.id);
       if (answer.ok) {
-        c.allies = [...c.allies, them.id].sort((a, b) => a - b);
-        // the alliance replaces a peace, and its tribute, and any offer of one
-        c.treaties = c.treaties.filter((t) => t.power !== them.id);
-        c.peaceOffers = c.peaceOffers.filter((a) => a !== them.id);
+        makeAlliance(c, them);
         c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `${them.name} agreed to an alliance with you.` });
-        leavePact(c, them.id);
       } else {
         them.refusedUntil = c.round + REFUSAL_TURNS;
         c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `${them.name} refused an alliance. ${answer.reason}` });
@@ -603,10 +665,29 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       if (c.convoy?.ally === them.id) cancelConvoy(c);
       break;
     }
-    case 'trade': {
-      const them = c.powers[cmd.power]!;
-      c.routes.push(them.id);
-      c.log.push({ round: c.round, power: them.id, kind: 'trade', province: them.capital, text: `You opened a trade route with ${them.name}: it pays you ${routePays(c, power, them.id)} a turn.` });
+    case 'trade':
+      openRoute(c, c.powers[cmd.power]!);
+      break;
+    case 'offerDeal': {
+      const d: Deal = { power, kind: cmd.deal, price: 0 };
+      c.deals.push(d);
+      me.dealFrom = c.round + OFFER_TURNS;
+      c.dealRound = c.round;
+      c.log.push({ round: c.round, power, kind: 'deal', province: me.capital, text: dealText(c, d), deal: d.kind });
+      break;
+    }
+    case 'answerDeal': {
+      const d = dealOf(c, cmd.power)!;
+      const them = c.powers[d.power]!;
+      if (!cmd.accept) declineDeal(c, d);
+      else {
+        c.deals = c.deals.filter((x) => x !== d);
+        if (d.kind === 'trade') openRoute(c, them);
+        else if (d.kind === 'alliance') {
+          makeAlliance(c, them);
+          c.log.push({ round: c.round, power: them.id, kind: 'alliance', province: them.capital, text: `You made an alliance with ${them.name}.` });
+        }
+      }
       break;
     }
     case 'endTrade': {
@@ -695,6 +776,7 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       if (me.ai === null) {
         for (const a of c.peaceOffers) c.powers[a]!.offerFrom = c.round + PEACE_REFUSAL_TURNS;
         c.peaceOffers = [];
+        lapseDeals(c);
       }
       if (power === 0) c.log = [];
       if (me.ai === null) {

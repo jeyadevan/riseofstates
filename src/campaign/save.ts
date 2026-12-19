@@ -21,7 +21,7 @@
 import type { Campaign } from './types';
 
 const FORMAT = 'rise-of-states-campaign';
-const VERSION = 16;
+const VERSION = 17;
 
 interface CampaignFile {
   format: typeof FORMAT;
@@ -50,6 +50,15 @@ export function loadCampaignFile(text: string): { campaign: Campaign; battle: st
   if (file.version < 16) {
     file.campaign.musters ??= [];
     file.campaign.rescuedRound ??= -1;
+  }
+  if (file.version < 17) {
+    file.campaign.deals ??= [];
+    file.campaign.dealRound ??= -1;
+    for (const p of file.campaign.powers ?? []) {
+      p.dealFrom ??= 0;
+      p.quietUntil ??= 0;
+      p.refusedDemand ??= false;
+    }
   }
   const battle = file.battle ?? null;
   // a battle belongs to the attack the campaign has waiting

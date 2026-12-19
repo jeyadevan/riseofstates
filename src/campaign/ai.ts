@@ -100,7 +100,9 @@ export function aiTurn(c: Campaign, power: number, level: AiDifficulty | null = 
   const mine = () => c.provinces.filter((p) => p.owner === power);
 
   // 0. peace with the player: break one once much stronger, offer one (paying tribute) when losing badly
-  peaceMoves(c, power);
+  const peaceMove = peaceMoves(c, power);
+  // and, on easy and normal, an offer of a trade route or an alliance
+  if (!peaceMove) dealMoves(c, power);
 
   // 1. the next age once the Treasury covers it; until then part of its price is set aside
   const age = ageCost(c, power);
@@ -247,10 +249,16 @@ export function regionPull(c: Campaign, power: number, province: number): number
   return r ? 1 + (AI_REGION_WANT * r.provinces.filter((p) => c.provinces[p]!.owner === power).length) / r.provinces.length : 1;
 }
 
-/** An AI power's peace moves towards the player, issued only when the rules allow them. */
-function peaceMoves(c: Campaign, power: number): void {
+/** An AI power's offer to the player of an alliance or, failing that, a trade route (deals only), issued only when the rules allow it. */
+function dealMoves(c: Campaign, power: number): void {
+  if (!c.setup.deals || c.powers[power]!.ai === null) return;
+  for (const deal of ['alliance', 'trade'] as const) if (validateCampaignCommand(c, power, { kind: 'offerDeal', deal }).ok) return void issue(c, power, { kind: 'offerDeal', deal });
+}
+
+/** An AI power's peace moves towards the player, issued only when the rules allow them; whether it made one. */
+function peaceMoves(c: Campaign, power: number): boolean {
   const human = humanPower(c);
-  if (human < 0 || c.powers[power]!.ai === null || !neighbourPowers(c, power).includes(human)) return;
+  if (human < 0 || c.powers[power]!.ai === null || !neighbourPowers(c, power).includes(human)) return false;
   const own = powerStrength(c, power);
   const theirs = powerStrength(c, human);
   const t = treatyWith(c, power);
@@ -258,7 +266,8 @@ function peaceMoves(c: Campaign, power: number): void {
   if (t) {
     if (t.breaker < 0 && c.round - t.since >= MIN_PEACE_TURNS && own >= BREAK_RATIO * theirs) cmd = { kind: 'breakPeace', power: human };
   } else if (theirs > 0 && own * TRIBUTE_RATIO <= theirs) cmd = { kind: 'offerPeace' };
-  if (cmd && validateCampaignCommand(c, power, cmd).ok) issue(c, power, cmd);
+  if (cmd && validateCampaignCommand(c, power, cmd).ok) return issue(c, power, cmd);
+  return false;
 }
 
 /** The player's province beside `power`, with soldiers enough to take it with, with the best spy odds of at least `least` (then the lowest id), that it may send spies into now; -1 for none. */

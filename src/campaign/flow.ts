@@ -86,7 +86,7 @@ export function playerOrder(c: Campaign, cmd: CampaignCommand): { stage: Stage }
   if (cmd.kind === 'endTurn') return { stage: proceed(c) };
   if (cmd.kind === 'takeCard') return { stage: turnStage(c, null) };
   // diplomacy, help and cards: the answer, or what it did, as a notice
-  if (['propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer', 'trade', 'endTrade', 'playCard'].includes(cmd.kind))
+  if (['propose', 'breakAlliance', 'askHelp', 'makePeace', 'breakPeace', 'answerOffer', 'answerDeal', 'trade', 'endTrade', 'playCard'].includes(cmd.kind))
     return { stage: { kind: 'turn', notice: c.log.slice(logged).map((e) => e.text).join(' ') || null } };
   if (cmd.kind !== 'attack' && cmd.kind !== 'spy' && cmd.kind !== 'relief') return { stage: { kind: 'turn', notice: null } };
   const stage = proceed(c);

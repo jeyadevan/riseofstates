@@ -40,6 +40,7 @@ export function campaignSetupFrom(nation: NationKind, rivals: 4 | 5 | 6, difficu
   setup.pacts = true;
   setup.nations = true;
   setup.warnings = true;
+  setup.deals = true;
   if (limit) setup.turns = CAMPAIGN_TURNS;
   return setup;
 }

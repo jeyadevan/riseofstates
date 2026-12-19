@@ -434,6 +434,9 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     spyFrom: 0,
     peaceFrom: [0, 0, 0],
     offerFrom: 0,
+    dealFrom: 0,
+    quietUntil: 0,
+    refusedDemand: false,
   }));
   if (owner.includes(-1))
     powerList.push({
@@ -452,6 +455,9 @@ export function newCampaign(setup: CampaignSetup): Campaign {
       spyFrom: 0,
       peaceFrom: [0, 0, 0],
       offerFrom: 0,
+      dealFrom: 0,
+      quietUntil: 0,
+      refusedDemand: false,
     });
 
   // drawn last, so a world is the same with and without regions
@@ -485,5 +491,7 @@ export function newCampaign(setup: CampaignSetup): Campaign {
     pacts: [],
     musters: [],
     rescuedRound: -1,
+    deals: [],
+    dealRound: -1,
   };
 }

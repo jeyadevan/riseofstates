@@ -128,6 +128,12 @@ export interface Power {
   peaceFrom: [number, number, number];
   /** An AI power: the round from which it may offer the player peace again. */
   offerFrom: number;
+  /** An AI power: the round from which it may offer the player a trade route or an alliance again. */
+  dealFrom: number;
+  /** An AI power: it makes no demand of the player and does not break their peace while round < this (after the player paid). */
+  quietUntil: number;
+  /** An AI power: the player refused (or let lapse) its demand, so it breaks the peace in its next turn. */
+  refusedDemand: boolean;
 }
 
 /** The terms of a peace the player proposes, hardest on the other power first: it pays tribute, no tribute, the player pays. */
@@ -178,6 +184,8 @@ export interface CampaignSetup {
   nations?: true;
   /** A rival's attack on the player, or on an ally beside the player, is announced a turn ahead (absent: attacks come at once). */
   warnings?: true;
+  /** Rivals offer the player trade routes and alliances, and demand a payment before breaking a peace (absent: they never do). */
+  deals?: true;
   /** The last turn: when it ends the highest score wins (absent: no limit). */
   turns?: number;
   /** Tests: the player's power is played by the AI too. */
@@ -263,9 +271,22 @@ export interface BattleResult {
 export interface CampaignEvent {
   round: number;
   power: number;
-  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder' | 'card' | 'trade' | 'pact' | 'muster';
+  kind: 'attack' | 'surrender' | 'captured' | 'held' | 'eliminated' | 'age' | 'alliance' | 'finalWar' | 'convoy' | 'overthrow' | 'caught' | 'peace' | 'peaceOffer' | 'bonus' | 'region' | 'wonder' | 'card' | 'trade' | 'pact' | 'muster' | 'deal';
   province: number;
   text: string;
+  /** A 'deal' event: what the rival offered or demanded. */
+  deal?: DealKind;
+}
+
+/** What a rival offers the player: a trade route, an alliance, or a payment to keep the peace. */
+export type DealKind = 'trade' | 'alliance' | 'demand';
+
+/** A rival's standing offer to the player; it lapses at the end of the player's next turn. */
+export interface Deal {
+  power: number;
+  kind: DealKind;
+  /** What a demand asks; 0 for the others. */
+  price: number;
 }
 
 export interface Campaign {
@@ -315,4 +336,8 @@ export interface Campaign {
   musters: Muster[];
   /** The round of the player's last relief; -1 for none. */
   rescuedRound: number;
+  /** Rivals' standing offers and demands to the player, one per rival at most. */
+  deals: Deal[];
+  /** The round a rival last offered the player a trade route or an alliance; -1 for none. */
+  dealRound: number;
 }
