@@ -35,6 +35,7 @@ import {
   WONDER_BONUS,
 } from './config';
 import { dropMuster, musterOn } from './muster';
+import { dropDeals } from './deals';
 import { inHeld } from './regions';
 import { CAMPAIGN_UNITS, type Army, type BattleResult, type Campaign, type CampaignEvent, type CampaignUnit, type PendingBattle, type Province } from './types';
 import { hasWonder, STAR_FORTRESS, wonderTaken } from './wonders';
@@ -479,6 +480,8 @@ function settleRelief(c: Campaign, b: PendingBattle, r: BattleResult): void {
       const paid = RELIEF_REWARD * armySize(came);
       c.powers[human]!.treasury += paid;
       text += ` ${c.powers[to.owner]!.name} paid you ${paid} for it.`;
+      // the ally answers the help it was given: it may help the player again at once (deals only)
+      if (c.setup.deals) c.powers[to.owner]!.helpFrom = Math.min(c.powers[to.owner]!.helpFrom, c.round);
     }
     log(c, human, 'convoy', to.id, text);
   } else {
@@ -516,6 +519,7 @@ function eliminate(c: Campaign, loser: number, captor: number): void {
   c.allies = c.allies.filter((a) => a !== loser);
   c.treaties = c.treaties.filter((t) => t.power !== loser);
   c.peaceOffers = c.peaceOffers.filter((a) => a !== loser);
+  dropDeals(c, loser);
   c.routes = c.routes.filter((a) => a !== loser);
   c.pacts = c.pacts.filter((p) => !p.members.includes(loser));
   for (const q of c.provinces) {

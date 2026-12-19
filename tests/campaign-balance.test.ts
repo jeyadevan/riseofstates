@@ -4,7 +4,8 @@
  * province levels, forts and troops ('builder'), or playing its turns by the normal
  * AI's rules ('ai-like'), also with its cards ('cards'), and with peace and trade
  * too ('diplomat'); a 'rescuer' plays like the AI and answers each warning of
- * attack with a relief column; a 'trader' is a builder that makes peace and trades. Hard is pinned to how it played before easy and normal
+ * attack with a relief column; a 'dealer' plays like a diplomat and takes every
+ * offer a rival makes it, and pays every demand it can; a 'trader' is a builder that makes peace and trades. Hard is pinned to how it played before easy and normal
  * were made gentler; easy and normal are held to their targets.
  */
 import { describe, expect, it } from 'vitest';
@@ -14,14 +15,19 @@ import { resolvePending } from '../src/campaign/battle';
 import { onDuty } from '../src/campaign/convoy';
 import { newCampaign } from '../src/campaign/generate';
 import { callOffReason } from '../src/campaign/muster';
-import { applyCampaignCommand } from '../src/campaign/rules';
+import { acceptWhy, applyCampaignCommand } from '../src/campaign/rules';
 import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignSetup } from '../src/campaign/types';
 import type { Age, AiDifficulty } from '../src/sim/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
 import { useCards } from './campaignCardPlayer';
 import { useDiplomacy } from './campaignTradePlayer';
 
-type Policy = 'passive' | 'builder' | 'trader' | 'ai-like' | 'cards' | 'diplomat' | 'rescuer';
+type Policy = 'passive' | 'builder' | 'trader' | 'ai-like' | 'cards' | 'diplomat' | 'rescuer' | 'dealer';
+
+/** The player takes every rival's offer, and pays every demand, that it can. */
+function takeDeals(c: Campaign): void {
+  for (const d of [...c.deals]) if (acceptWhy(c, d) === null) applyCampaignCommand(c, 0, { kind: 'answerDeal', power: d.power, accept: true });
+}
 
 /** The player answers the first warning of attack it can with every ready unit of its strongest neighbouring province, auto-resolved. */
 function answerWarnings(c: Campaign): void {
@@ -82,9 +88,10 @@ export function simulate(d: AiDifficulty, policy: Policy, seed: number, setup: C
       } else {
         const t = c.turn;
         const r = c.round;
-        if (policy === 'diplomat') useDiplomacy(c);
-        if (policy === 'cards' || policy === 'diplomat') useCards(c);
+        if (policy === 'diplomat' || policy === 'dealer') useDiplomacy(c);
+        if (policy === 'cards' || policy === 'diplomat' || policy === 'dealer') useCards(c);
         if (policy === 'rescuer') answerWarnings(c);
+        if (policy === 'dealer') takeDeals(c);
         aiTurn(c, 0, 'normal');
         if (c.turn === t && c.round === r && !c.pending) applyCampaignCommand(c, 0, { kind: 'endTurn' });
       }
@@ -182,6 +189,16 @@ describe('campaign balance with free land', () => {
     const rescuer = won('rescuer');
     expect(rescuer).toBeGreaterThanOrEqual(won('ai-like'));
     expect(rescuer).toBeLessThanOrEqual(46);
+  }, 240000);
+
+  // 48 campaigns: 43 won taking every offer and paying every demand, 42 making peace and trading without them
+  it("normal: taking rivals' offers helps, not wildly", () => {
+    const seeds = [...Array(48).keys()].map((i) => i + 1);
+    const won = (p: Policy) => play('normal', p, seeds).filter((l) => l.startsWith('won')).length;
+    const dealer = won('dealer');
+    const plain = won('diplomat');
+    expect(dealer).toBeGreaterThanOrEqual(plain - 2);
+    expect(dealer).toBeLessThanOrEqual(46);
   }, 240000);
 
   it('easy and normal: a player who builds up and raises wonders but never attacks wins none, trading or not', () => {

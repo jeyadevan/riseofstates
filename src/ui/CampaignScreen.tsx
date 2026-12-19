@@ -96,9 +96,9 @@ export function CampaignScreen({
     return true;
   };
 
-  /** Answers an offer of peace from the turn report, which stays open for the rest of it. */
-  const answerInReport = (power: number, accept: boolean) => {
-    const out = giveOrder(c, { kind: 'answerOffer', power, accept });
+  /** Answers an offer of peace, or a rival's deal, from the turn report, which stays open for the rest of it. */
+  const answerInReport = (power: number, accept: boolean, deal = false) => {
+    const out = giveOrder(c, deal ? { kind: 'answerDeal', power, accept } : { kind: 'answerOffer', power, accept });
     changed();
     if ('refused' in out) {
       setNotice(out.refused);
@@ -215,13 +215,14 @@ export function CampaignScreen({
             setAttackFrom={setAttackFrom}
             onAttack={(from) => order({ kind: 'attack', from, to: view.id, army: pick })}
             onRelief={(from, army) => order({ kind: 'relief', to: view.id, from, army })}
+            onDeal={(accept) => order({ kind: 'answerDeal', power: view.ownerId, accept })}
           />
         ) : (
           <aside className="province-panel empty">Select a province to see its garrison and what you can do there.</aside>
         )}
       </div>
 
-      {stage.kind === 'report' && <TurnReport c={c} events={stage.events} onClose={() => setStage(currentStage(c))} onAnswer={answerInReport} />}
+      {stage.kind === 'report' && <TurnReport c={c} events={stage.events} onClose={() => setStage(currentStage(c))} onAnswer={answerInReport} onDeal={(power, accept) => answerInReport(power, accept, true)} />}
       {stage.kind === 'card' && (
         <CardChoice key={`${c.cards!.offers.length} ${stage.hand.join()}`} offer={stage.offer} hand={stage.hand} onTake={(choice, drop) => order({ kind: 'takeCard', choice, drop })} />
       )}

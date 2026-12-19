@@ -168,6 +168,10 @@ export const ACCEPT_RATIO = 1.5;
 export const MIN_PEACE_TURNS = 5;
 /** A refused peace term (or a declined offer of peace) is not asked again for this many turns. */
 export const PEACE_REFUSAL_TURNS = 3;
+/** A rival offers the player a trade route or an alliance at most once in this many turns. */
+export const OFFER_TURNS = 4;
+/** A rival's demand before it breaks a peace: this many turns of the tribute the player would pay it. */
+export const RANSOM_TURNS = 5;
 /** Trade routes: the most the player may have, what one pays each side a turn, what each rare good only the other has adds, and the share both grow by per age. */
 export const MAX_ROUTES = 1;
 export const TRADE_BASE = 10;

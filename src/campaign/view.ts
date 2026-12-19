@@ -10,14 +10,15 @@ import { CARDS, truceLeft } from './cards';
 import { BUILT_DEFENCE, LOOK_PRICE, MAX_BUILT, MAX_CARDS, SCORE_PER_BUILT, SPY_MISSION_PRICE, STRENGTH_BANDS, WONDER_PRICE } from './config';
 import { onDuty } from './convoy';
 import { allied, atPeace, isFree, treatyWith } from './diplomacy';
+import { dealOf, dealText } from './deals';
 import { callOffReason, musterArmy, musterOn } from './muster';
 import { nationOf } from './nations';
 import { partnerIn, pactOf } from './pacts';
 import { scoreOf, standings, type Standing } from './score';
-import { ageCost, armySize, buildCost, capOf, fortCost, income, incomeFrom, skipBonus, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
+import { acceptWhy, ageCost, armySize, buildCost, capOf, fortCost, income, incomeFrom, skipBonus, tributeFor, unitCost, validateCampaignCommand, type CampaignCommand } from './rules';
 import { bonusText, holderOf, regionOf } from './regions';
 import { goodsFrom, routePays, tradeIncome } from './trade';
-import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type PeaceTerm, type Region } from './types';
+import { CAMPAIGN_UNITS, RECRUITABLE, type Army, type Campaign, type CampaignUnit, type CardKind, type DealKind, type PeaceTerm, type Region } from './types';
 import { hasWonder, SPACE_CENTRE, wonderAt, wonderEffect, wonderName, wonderOwner, wonderScore } from './wonders';
 
 export interface TopBar {
@@ -181,6 +182,8 @@ export interface ProvinceView {
   pact: { partner: string; against: string } | null;
   /** The owner's offer of peace to you, while it stands; `why` accepting it is refused now. */
   offer: { power: number; text: string; why: string | null } | null;
+  /** The owner's standing offer of a trade route or an alliance, or its demand; `why` accepting (or paying) is refused now. */
+  deal: { power: number; kind: DealKind; text: string; why: string | null } | null;
 }
 
 /** The peace terms in the order the panel shows them. */
@@ -469,6 +472,8 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     const check = validateCampaignCommand(c, power, { kind: 'answerOffer', power: owner.id, accept: true });
     offer = { power: owner.id, text: `${owner.name} offers peace, and ${tributeFor(c, owner.id)} a turn in tribute.`, why: check.ok ? null : check.reason };
   }
+  const d = mine ? undefined : dealOf(c, owner.id);
+  const deal: ProvinceView['deal'] = d ? { power: d.power, kind: d.kind, text: dealText(c, d), why: acceptWhy(c, d) } : null;
   let help: ProvinceView['help'] = null;
   if (mine) {
     const allies = c.allies.map((a) => {
@@ -527,6 +532,7 @@ export function provinceView(c: Campaign, power: number, id: number): ProvinceVi
     nation: c.setup.nations && !mine && !free ? nationOf(owner.nation) : null,
     pact,
     offer,
+    deal,
     help,
     spy,
     attack,
