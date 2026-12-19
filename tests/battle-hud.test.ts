@@ -68,6 +68,29 @@ describe('the battle HUD', () => {
 
 describe('touch buttons', () => {
   const none = () => {};
+  it('the Library and the menu are always within a finger\'s reach', () => {
+    const html = renderToStaticMarkup(
+      createElement(TouchBar, { busy: false, onClear: none, onHome: none, onIdle: none, onLibrary: none, onMenu: none, researchReady: false }),
+    );
+    expect(html).toContain('aria-label="Open the Library: research and the next age"');
+    expect(html).toContain('>Library<');
+    expect(html).toContain('aria-label="Pause, save or load"');
+    expect(html).toContain('>Menu<');
+    expect(html).not.toContain('touch-btn ready');
+  });
+
+  it('with the Library open, the buttons step aside from it', () => {
+    expect(renderToStaticMarkup(createElement(TouchBar, { busy: false, aside: true, onClear: none, onHome: none, onIdle: none }))).toContain('class="touch-bar aside"');
+    expect(renderToStaticMarkup(createElement(TouchBar, { busy: false, onClear: none, onHome: none, onIdle: none }))).toContain('class="touch-bar"');
+  });
+
+  it('the Library button lights up when research is ready', () => {
+    const html = renderToStaticMarkup(
+      createElement(TouchBar, { busy: false, onClear: none, onHome: none, onIdle: none, onLibrary: none, onMenu: none, researchReady: true }),
+    );
+    expect(html).toContain('touch-btn ready');
+  });
+
   it('a touch player gets buttons for the keyboard-only actions', () => {
     const html = renderToStaticMarkup(createElement(TouchBar, { busy: false, onClear: none, onHome: none, onIdle: none }));
     expect(html).toContain('aria-label="Clear the selection"');

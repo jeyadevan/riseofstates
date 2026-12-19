@@ -279,9 +279,11 @@ kbd { font-family: var(--sans); font-size: 10.5px; padding: 0 4px; border: 1px s
 .scoreboard.aside { right: 432px; }
 .touch-bar { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: none; flex-direction: column; gap: 10px; }
 .touch-bar.on { display: flex; }
+.touch-bar.aside { right: 432px; }
 @media (pointer: coarse) { .touch-bar { display: flex; } }
 .touch-btn { min-width: 64px; min-height: 52px; padding: 6px 10px; font-family: var(--serif); font-size: 15px; line-height: 1.15; color: var(--parchment); background: rgba(27,35,48,0.92); border: 1px solid var(--brass); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.45); touch-action: manipulation; }
 .touch-btn:active { background: var(--ink-2); }
+.touch-btn.ready { color: var(--ink); background: var(--brass); }
 .scoreboard td { padding: 1px 6px; font-variant-numeric: tabular-nums; color: var(--parchment); }
 .scoreboard tr.you td { color: #fff6dc; font-weight: 600; }
 .scoreboard tr.out td { opacity: 0.45; text-decoration: line-through; }

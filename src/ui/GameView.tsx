@@ -164,9 +164,13 @@ function Hud({
       <TouchBar
         busy={snap.placing !== null || snap.attackMoveArmed || snap.spyArmed !== null}
         shown={snap.touch}
+        aside={snap.researchOpen}
         onClear={() => game.clearOrCancel()}
         onHome={() => game.focusHome()}
         onIdle={() => game.selectIdleCitizen()}
+        onLibrary={() => game.toggleResearch()}
+        onMenu={() => game.setMenuOpen(true)}
+        researchReady={snap.research.advanceOk}
       />
       <Console snap={snap} game={game} open={hud.bottom} onToggle={() => setHud((h) => ({ ...h, bottom: !h.bottom }))} />
       {campaign ? (
