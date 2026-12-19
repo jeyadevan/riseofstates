@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Gesture, TouchGestures, isTouchPointer, pinchStep } from '../src/game/touch';
+import { type Gesture, type TapContext, TouchGestures, inFootprint, isTouchPointer, pinchStep, tapAction } from '../src/game/touch';
 
 const kinds = (gs: Gesture[]) => gs.map((g) => g.kind);
 const panTotal = (gs: Gesture[]) => gs.reduce((s, g) => (g.kind === 'pan' ? { dx: s.dx + g.dx, dy: s.dy + g.dy } : s), { dx: 0, dy: 0 });
@@ -115,5 +115,67 @@ describe('touch gestures', () => {
 
   it('pinchStep measures zoom and movement', () => {
     expect(pinchStep({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 0 }, { x: 20, y: 0 })).toEqual({ cx: 10, cy: 0, factor: 2, dx: 5, dy: 0 });
+  });
+});
+
+describe('what a tap does', () => {
+  const base: TapContext = {
+    placing: false,
+    ghostHit: false,
+    attackMoveArmed: false,
+    spyArmed: false,
+    ownUnits: 0,
+    troops: 0,
+    ownBuildingOnly: false,
+    target: null,
+    double: false,
+  };
+  const ownUnit = { own: true, unit: true, transport: false };
+  const enemy = { own: false, unit: true, transport: false };
+  const ownBuilding = { own: true, unit: false, transport: false };
+
+  it('placing: a tap on the ghost places it, elsewhere moves it', () => {
+    expect(tapAction({ ...base, placing: true, ghostHit: true })).toBe('place');
+    expect(tapAction({ ...base, placing: true })).toBe('moveGhost');
+  });
+
+  it('an armed spy or attack-move takes the tap, placing first', () => {
+    expect(tapAction({ ...base, spyArmed: true, ownUnits: 1, target: enemy })).toBe('spy');
+    expect(tapAction({ ...base, attackMoveArmed: true, ownUnits: 3 })).toBe('attackMove');
+    expect(tapAction({ ...base, placing: true, spyArmed: true, attackMoveArmed: true })).toBe('moveGhost');
+  });
+
+  it('a tap on your own unit selects it, a double tap all of its kind', () => {
+    expect(tapAction({ ...base, target: ownUnit })).toBe('select');
+    expect(tapAction({ ...base, target: ownUnit, ownUnits: 4 })).toBe('select');
+    expect(tapAction({ ...base, target: ownUnit, double: true })).toBe('selectKind');
+  });
+
+  it('troops tapped onto their own transport board it', () => {
+    expect(tapAction({ ...base, ownUnits: 3, troops: 3, target: { own: true, unit: true, transport: true } })).toBe('order');
+    expect(tapAction({ ...base, ownUnits: 0, target: { own: true, unit: true, transport: true } })).toBe('select');
+  });
+
+  it('with your units selected, a tap elsewhere is their order', () => {
+    expect(tapAction({ ...base, ownUnits: 2, target: enemy })).toBe('order');
+    expect(tapAction({ ...base, ownUnits: 2, target: ownBuilding })).toBe('order');
+    expect(tapAction({ ...base, ownUnits: 2 })).toBe('order');
+  });
+
+  it('a building alone: ground sets its rally point, a thing is selected', () => {
+    expect(tapAction({ ...base, ownBuildingOnly: true })).toBe('rally');
+    expect(tapAction({ ...base, ownBuildingOnly: true, target: ownBuilding })).toBe('select');
+    expect(tapAction({ ...base, ownBuildingOnly: true, target: enemy })).toBe('select');
+  });
+
+  it('with nothing of yours selected, a tap selects', () => {
+    expect(tapAction({ ...base, target: enemy })).toBe('select');
+    expect(tapAction(base)).toBe('select');
+  });
+
+  it('inFootprint covers the ghost\'s tiles', () => {
+    expect(inFootprint({ tx: 4, ty: 4, size: 2 }, 5.5, 4.1)).toBe(true);
+    expect(inFootprint({ tx: 4, ty: 4, size: 2 }, 6.0, 4)).toBe(false);
+    expect(inFootprint({ tx: 4, ty: 4, size: 2 }, 3.9, 4.5)).toBe(false);
   });
 });

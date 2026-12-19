@@ -162,3 +162,47 @@ export class TouchGestures {
     return { kind: 'pan', dx, dy };
   }
 }
+
+/** What the controller knows when a tap lands: the selection, armed actions and what is under the finger. */
+export interface TapContext {
+  placing: boolean;
+  /** The tap lands within the building ghost's footprint. */
+  ghostHit: boolean;
+  attackMoveArmed: boolean;
+  spyArmed: boolean;
+  /** Own units selected. */
+  ownUnits: number;
+  /** Of those, land troops that could board a transport. */
+  troops: number;
+  /** A single own building is selected, and no units. */
+  ownBuildingOnly: boolean;
+  target: { own: boolean; unit: boolean; transport: boolean } | null;
+  double: boolean;
+}
+
+export type TapAction = 'place' | 'moveGhost' | 'spy' | 'attackMove' | 'select' | 'selectKind' | 'order' | 'rally';
+
+/**
+ * Tap to select, tap to order: a tap on your own unit selects it; with your
+ * units selected a tap anywhere else is their order (what a right click
+ * gives); otherwise a tap selects. Armed actions take the tap first, in the
+ * order a left click checks them.
+ */
+export function tapAction(c: TapContext): TapAction {
+  if (c.placing) return c.ghostHit ? 'place' : 'moveGhost';
+  if (c.spyArmed) return 'spy';
+  if (c.attackMoveArmed) return 'attackMove';
+  const t = c.target;
+  if (t && t.own && t.unit) {
+    if (t.transport && c.troops > 0) return 'order';
+    return c.double ? 'selectKind' : 'select';
+  }
+  if (c.ownUnits > 0) return 'order';
+  if (c.ownBuildingOnly && !t) return 'rally';
+  return 'select';
+}
+
+/** Whether a tile position (x, y) lies inside a footprint of `size` tiles from (tx, ty). */
+export function inFootprint(g: { tx: number; ty: number; size: number }, x: number, y: number): boolean {
+  return x >= g.tx && x < g.tx + g.size && y >= g.ty && y < g.ty + g.size;
+}
