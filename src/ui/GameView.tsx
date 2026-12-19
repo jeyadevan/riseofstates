@@ -13,6 +13,7 @@ import { ResourceBar } from './ResourceBar';
 import { Scoreboard } from './Scoreboard';
 import { clearResume, devLink, resumeStep, writeResume } from './resume';
 import { BattleClock, GameOver, TerritoryCountdown } from './VictoryUi';
+import { TouchBar } from './TouchBar';
 
 /** A fought campaign battle: its end goes back to the campaign, and its saves store the campaign with it. */
 export interface CampaignBattleHooks {
@@ -160,6 +161,13 @@ function Hud({
       )}
       {/* steps aside, left of the Library, while it is open */}
       <Scoreboard scores={snap.scores} aside={snap.researchOpen} />
+      <TouchBar
+        busy={snap.placing !== null || snap.attackMoveArmed || snap.spyArmed !== null}
+        shown={snap.touch}
+        onClear={() => game.clearOrCancel()}
+        onHome={() => game.focusHome()}
+        onIdle={() => game.selectIdleCitizen()}
+      />
       <Console snap={snap} game={game} open={hud.bottom} onToggle={() => setHud((h) => ({ ...h, bottom: !h.bottom }))} />
       {campaign ? (
         <GameOver v={snap.victory} onRestart={() => campaign.onDone(game.world)} label="Back to the campaign" />
