@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Gesture, type TapContext, TouchGestures, inFootprint, isTouchPointer, pinchStep, tapAction } from '../src/game/touch';
+import { MAX_ZOOM, pinchView, screenToCell } from '../src/ui/campaignMapView';
 
 const kinds = (gs: Gesture[]) => gs.map((g) => g.kind);
 const panTotal = (gs: Gesture[]) => gs.reduce((s, g) => (g.kind === 'pan' ? { dx: s.dx + g.dx, dy: s.dy + g.dy } : s), { dx: 0, dy: 0 });
@@ -177,5 +178,31 @@ describe('what a tap does', () => {
     expect(inFootprint({ tx: 4, ty: 4, size: 2 }, 5.5, 4.1)).toBe(true);
     expect(inFootprint({ tx: 4, ty: 4, size: 2 }, 6.0, 4)).toBe(false);
     expect(inFootprint({ tx: 4, ty: 4, size: 2 }, 3.9, 4.5)).toBe(false);
+  });
+});
+
+describe('campaign map pinch', () => {
+  const fit = { x: 0, y: 0, zoom: 4 };
+
+  it('a campaign pinch zooms the view around the fingers', () => {
+    const v = { x: 10, y: 10, zoom: 4 };
+    const next = pinchView(v, { x: 100, y: 100 }, { x: 200, y: 100 }, { x: 50, y: 100 }, { x: 250, y: 100 }, fit);
+    expect(next.zoom).toBeCloseTo(8);
+    // the cell under the fingers' midpoint stays under it
+    expect(screenToCell(next, 150, 100).x).toBeCloseTo(screenToCell(v, 150, 100).x);
+    expect(screenToCell(next, 150, 100).y).toBeCloseTo(screenToCell(v, 150, 100).y);
+  });
+
+  it('the map follows two fingers moving together', () => {
+    const v = { x: 10, y: 10, zoom: 4 };
+    const next = pinchView(v, { x: 100, y: 100 }, { x: 200, y: 100 }, { x: 140, y: 100 }, { x: 240, y: 100 }, fit);
+    expect(next.zoom).toBeCloseTo(4);
+    expect(screenToCell(next, 190, 100).x).toBeCloseTo(screenToCell(v, 150, 100).x);
+  });
+
+  it('pinching stops at the zoom limit', () => {
+    const v = { x: 10, y: 10, zoom: MAX_ZOOM };
+    const next = pinchView(v, { x: 100, y: 100 }, { x: 110, y: 100 }, { x: 0, y: 100 }, { x: 210, y: 100 }, fit);
+    expect(next.zoom).toBe(MAX_ZOOM);
   });
 });

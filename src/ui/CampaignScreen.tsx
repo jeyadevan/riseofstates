@@ -191,7 +191,7 @@ export function CampaignScreen({
               {notice}
             </div>
           )}
-          <p className="campaign-help">Drag to pan, scroll to zoom.</p>
+          <p className="campaign-help">Drag to pan; scroll or pinch to zoom.</p>
         </div>
         {view ? (
           <ProvincePanel
