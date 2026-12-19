@@ -9,6 +9,7 @@ import { loadCampaign, saveCampaign } from '../src/campaign/save';
 import { routePays } from '../src/campaign/trade';
 import type { Campaign, Province } from '../src/campaign/types';
 import { campaignSetupFrom } from '../src/ui/CampaignStart';
+import { threatened, warned } from './campaignThreat';
 
 const links = (p: Province) => [...p.land, ...p.sea];
 
@@ -321,5 +322,39 @@ describe('a demand before a break', () => {
     rivalTurn();
     expect(treaty()!.breaker).toBe(-1);
     expect(c.deals).toEqual([]);
+  });
+});
+
+describe('an ally asks for help', () => {
+  const musterLine = (c: Campaign) => c.log.filter((e) => e.kind === 'muster').at(-1)!.text;
+
+  it("a warning for an ally's province says the ally asks for help", () => {
+    const { c, p, q, att } = warned(true);
+    expect(musterLine(c)).toBe(`${att} is massing troops at ${q.name} to attack ${p.name} next turn. ${c.powers[2]!.name} asks for your help.`);
+
+    const own = warned();
+    expect(musterLine(own.c)).toBe(`${own.att} is massing troops at ${own.q.name} to attack ${own.p.name} next turn.`);
+
+    const off = threatened();
+    delete off.c.setup.deals;
+    off.p.owner = 2;
+    off.c.allies = [2];
+    applyCampaignCommand(off.c, 1, { kind: 'muster', from: off.q.id, to: off.p.id, army: { heavy: 20 } });
+    expect(musterLine(off.c)).toBe(`${off.att} is massing troops at ${off.q.name} to attack ${off.p.name} next turn.`);
+  });
+
+  it("a relief that reaches an ally's city lets the ally help again at once", () => {
+    const { c, send } = warned(true);
+    const ally = c.powers[2]!;
+    ally.helpFrom = c.round + 3;
+    expect(send()).toEqual({ ok: true });
+    applyBattleResult(c, c.pending!, { winner: 'defender', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0, arrived: { wagons: 0, troops: { light: 3 } } });
+    expect(ally.helpFrom).toBeLessThanOrEqual(c.round);
+
+    const lost = warned(true);
+    lost.c.powers[2]!.helpFrom = lost.c.round + 3;
+    lost.send();
+    applyBattleResult(lost.c, lost.c.pending!, { winner: 'attacker', attackerSurvivors: {}, defenderSurvivors: {}, fortsLeft: 0, arrived: { wagons: 0, troops: {} } });
+    expect(lost.c.powers[2]!.helpFrom).toBe(lost.c.round + 3);
   });
 });

@@ -597,7 +597,10 @@ export function applyCampaignCommand(c: Campaign, power: number, cmd: CampaignCo
       const to = c.provinces[cmd.to]!;
       c.musters = [...c.musters, { attacker: power, from: cmd.from, to: cmd.to, defender: to.owner, army: { ...cmd.army }, round: c.round }];
       countRaid(c, power, cmd.to);
-      c.log.push({ round: c.round, power, kind: 'muster', province: to.id, text: `${me.name} is massing troops at ${c.provinces[cmd.from]!.name} to attack ${to.name} next turn.` });
+      let text = `${me.name} is massing troops at ${c.provinces[cmd.from]!.name} to attack ${to.name} next turn.`;
+      // an ally's province: the ally asks the player for help (deals only)
+      if (c.setup.deals && to.owner !== humanPower(c) && allied(c, humanPower(c), to.owner)) text += ` ${c.powers[to.owner]!.name} asks for your help.`;
+      c.log.push({ round: c.round, power, kind: 'muster', province: to.id, text });
       break;
     }
     case 'attack':

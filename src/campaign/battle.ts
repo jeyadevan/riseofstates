@@ -480,6 +480,8 @@ function settleRelief(c: Campaign, b: PendingBattle, r: BattleResult): void {
       const paid = RELIEF_REWARD * armySize(came);
       c.powers[human]!.treasury += paid;
       text += ` ${c.powers[to.owner]!.name} paid you ${paid} for it.`;
+      // the ally answers the help it was given: it may help the player again at once (deals only)
+      if (c.setup.deals) c.powers[to.owner]!.helpFrom = Math.min(c.powers[to.owner]!.helpFrom, c.round);
     }
     log(c, human, 'convoy', to.id, text);
   } else {
