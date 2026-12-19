@@ -2,6 +2,8 @@
  * The campaign map's pan and zoom. `zoom` is screen pixels per grid cell and
  * (x, y) is the grid point at the screen's top-left corner.
  */
+import { pinchStep } from '../game/touch';
+
 export interface MapView {
   x: number;
   y: number;
@@ -61,4 +63,15 @@ export function zoomAt(v: MapView, sx: number, sy: number, factor: number, fit: 
 /** The map follows a drag of (dx, dy) screen pixels. */
 export function panBy(v: MapView, dx: number, dy: number): MapView {
   return { x: v.x - dx / v.zoom, y: v.y - dy / v.zoom, zoom: v.zoom };
+}
+
+/** Two fingers moved from (a0, b0) to (a1, b1): the map follows their midpoint and zooms by their spread. */
+export function pinchView(v: MapView, a0: Point, b0: Point, a1: Point, b1: Point, fit: MapView): MapView {
+  const p = pinchStep(a0, b0, a1, b1);
+  return zoomAt(panBy(v, p.dx, p.dy), p.cx, p.cy, p.factor, fit);
+}
+
+interface Point {
+  x: number;
+  y: number;
 }

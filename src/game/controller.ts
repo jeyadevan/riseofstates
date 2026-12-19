@@ -18,6 +18,7 @@ import { Renderer } from '../render/canvas';
 import { PING_MS, type OrderPing, type PingKind } from '../render/layers/orders';
 import { MinimapRenderer } from '../render/minimap';
 import { FixedStepLoop, RateCounter } from './loop';
+import { TouchGestures, inFootprint, isTouchPointer, tapAction, type Gesture } from './touch';
 import { applyDemo } from './scenarios';
 import { shoalAt } from '../sim/economy/fishing';
 import { cargoCount } from '../sim/units/transport';
@@ -96,6 +97,12 @@ export class GameController {
   /** The map is gliding after a drag: it slows more gently than keyboard scrolling. */
   private gliding = false;
   private mouse = { x: 0, y: 0, inside: false };
+  /** Fingers and styluses on the map (the mouse keeps its own handlers). */
+  private readonly touch = new TouchGestures();
+  /** A touch has been seen: the HUD shows its touch buttons. */
+  private touchSeen = false;
+  /** Where a tap put the building ghost (a finger cannot hover); null follows the mouse. */
+  private touchGhost: { x: number; y: number } | null = null;
   private disposers: (() => void)[] = [];
   private messages: HudMessage[] = [];
   private nextMessageId = 1;
@@ -294,11 +301,35 @@ export class GameController {
     };
     const up = () => (dragging = false);
     const menu = (e: MouseEvent) => e.preventDefault();
+    // a finger on the minimap looks there, like the left button
+    let finger = -1;
+    const tdown = (e: PointerEvent) => {
+      if (!isTouchPointer(e.pointerType)) return;
+      e.preventDefault();
+      if (this.menuOpen) return;
+      canvas.setPointerCapture?.(e.pointerId);
+      finger = e.pointerId;
+      look(e);
+    };
+    const tmove = (e: PointerEvent) => {
+      if (e.pointerId === finger) look(e);
+    };
+    const tup = (e: PointerEvent) => {
+      if (e.pointerId === finger) finger = -1;
+    };
+    canvas.addEventListener('pointerdown', tdown);
+    canvas.addEventListener('pointermove', tmove);
+    canvas.addEventListener('pointerup', tup);
+    canvas.addEventListener('pointercancel', tup);
     canvas.addEventListener('mousedown', down);
     canvas.addEventListener('contextmenu', menu);
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
     return () => {
+      canvas.removeEventListener('pointerdown', tdown);
+      canvas.removeEventListener('pointermove', tmove);
+      canvas.removeEventListener('pointerup', tup);
+      canvas.removeEventListener('pointercancel', tup);
       canvas.removeEventListener('mousedown', down);
       canvas.removeEventListener('contextmenu', menu);
       window.removeEventListener('mousemove', move);
@@ -311,6 +342,15 @@ export class GameController {
   beginPlacement(kind: BuildingKind): void {
     if (this.selectedCitizens().length === 0) return;
     this.placing = kind;
+    this.touchGhost = null;
+  }
+
+  /** What Esc does: stop placing (dropping an armed order too), else clear the selection. */
+  clearOrCancel(): void {
+    this.attackMoveArmed = false;
+    this.spyArmed = null;
+    if (this.placing) this.placing = null;
+    else this.selection.clear();
   }
 
   toggleResearch(): void {
@@ -506,6 +546,7 @@ export class GameController {
     }
     pruneSelection(this.world, this.selection, this.localPlayer, this.shown);
     if (this.placing && this.selectedCitizens().length === 0) this.placing = null;
+    if (!this.placing) this.touchGhost = null;
     this.messages = this.messages.filter((m) => now - m.at < 5000);
     this.pings = this.pings.filter((p) => now - p.at < PING_MS);
     const hoverShoal = this.hoverShoal();
@@ -532,8 +573,10 @@ export class GameController {
   }
 
   private currentGhost(): Ghost | null {
-    if (!this.placing || !this.mouse.inside) return null;
-    const p = this.toTile(this.mouse.x, this.mouse.y);
+    if (!this.placing) return null;
+    const at = this.touchGhost ?? (this.mouse.inside ? this.mouse : null);
+    if (!at) return null;
+    const p = this.toTile(at.x, at.y);
     const size = BUILDING_DEFS[this.placing].size;
     const tx = Math.floor(p.x - size / 2 + 0.5);
     const ty = Math.floor(p.y - size / 2 + 0.5);
@@ -559,6 +602,7 @@ export class GameController {
       clock: this.world.tick / TICK_RATE,
       menuOpen: this.menuOpen,
       scores: hudScores(this.world, this.localPlayer),
+      touch: this.touchSeen,
     };
   }
 
@@ -592,6 +636,39 @@ export class GameController {
     on(window, 'pointerdown', unlock);
     on(window, 'keydown', unlock);
     on(c, 'contextmenu', (e) => e.preventDefault());
+    // fingers and styluses: tap to select, tap to order, drag to scroll, pinch to zoom
+    const touchAt = (e: PointerEvent) => {
+      const r = c.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    on(c, 'pointerdown', (e) => {
+      if (!isTouchPointer(e.pointerType)) return;
+      // no emulated mouse events after this: the mouse handlers never see a finger
+      e.preventDefault();
+      if (!this.touchSeen) {
+        this.touchSeen = true;
+        this.lastSnapshot = 0;
+      }
+      if (this.menuOpen) return;
+      c.setPointerCapture?.(e.pointerId);
+      const p = touchAt(e);
+      this.applyGestures(this.touch.down(e.pointerId, p.x, p.y, e.timeStamp));
+    });
+    on(c, 'pointermove', (e) => {
+      if (!isTouchPointer(e.pointerType)) return;
+      const p = touchAt(e);
+      this.applyGestures(this.touch.move(e.pointerId, p.x, p.y, e.timeStamp));
+    });
+    on(c, 'pointerup', (e) => {
+      if (!isTouchPointer(e.pointerType)) return;
+      const p = touchAt(e);
+      this.applyGestures(this.touch.up(e.pointerId, p.x, p.y, e.timeStamp));
+    });
+    on(c, 'pointercancel', (e) => {
+      if (isTouchPointer(e.pointerType)) this.applyGestures(this.touch.cancel(e.pointerId));
+    });
+    // a real mouse moving again takes the building ghost back from the last tap
+    on(c, 'mousemove', () => (this.touchGhost = null));
     on(
       c,
       'wheel',
@@ -727,10 +804,7 @@ export class GameController {
       return;
     }
     if (k === 'Escape') {
-      this.attackMoveArmed = false;
-      this.spyArmed = null;
-      if (this.placing) this.placing = null;
-      else this.selection.clear();
+      this.clearOrCancel();
       return;
     }
     if (k === 'Tab') {
@@ -782,7 +856,7 @@ export class GameController {
     }
   }
 
-  private selectIdleCitizen(): void {
+  selectIdleCitizen(): void {
     const ids = this.world.ids;
     const cur = [...this.selection][0] ?? 0;
     const idle = ids.filter((id) => {
@@ -879,6 +953,106 @@ export class GameController {
     const [id] = this.selection;
     const e = id === undefined ? undefined : this.world.entities.get(id);
     return e && e.type === 'building' && e.owner === this.localPlayer ? e : null;
+  }
+
+  private applyGestures(gs: Gesture[]): void {
+    if (this.menuOpen) return;
+    for (const g of gs) {
+      switch (g.kind) {
+        case 'pan':
+          this.gliding = false;
+          this.panV.x = this.panV.y = 0;
+          this.camera.pan(-g.dx, -g.dy);
+          break;
+        case 'glide': {
+          // let go while moving: the map glides on, as after a mouse drag
+          const cap = (v: number) => Math.max(-3000, Math.min(3000, v));
+          this.panV.x = cap(-g.vx);
+          this.panV.y = cap(-g.vy);
+          this.gliding = true;
+          break;
+        }
+        case 'pinch':
+          // the ground under the fingers follows them, then zooms about their midpoint
+          this.camera.pan(-g.dx, -g.dy);
+          this.camera.zoomAt(g.cx, g.cy, g.factor);
+          break;
+        case 'boxStart':
+          this.box = { x0: g.x, y0: g.y, x1: g.x, y1: g.y };
+          break;
+        case 'boxMove':
+          if (this.box) {
+            this.box.x1 = g.x;
+            this.box.y1 = g.y;
+          }
+          break;
+        case 'boxEnd':
+          if (this.box) {
+            this.box.x1 = g.x;
+            this.box.y1 = g.y;
+            this.finishBox(false, false);
+            this.box = null;
+          }
+          break;
+        case 'boxCancel':
+          this.box = null;
+          break;
+        case 'tap':
+          this.onTap(g.x, g.y, g.double);
+          break;
+      }
+    }
+  }
+
+  /** Tap to select, tap to order (see `tapAction`). */
+  private onTap(x: number, y: number, double: boolean): void {
+    const units = this.ownSelectedUnits();
+    const targetId = this.pickScreen(x, y);
+    const target = targetId ? this.world.entities.get(targetId) : undefined;
+    const ghost = this.currentGhost();
+    const p = this.toTile(x, y);
+    const troops = units.filter((id) => {
+      const e = this.world.entities.get(id);
+      return e?.type === 'unit' && layerOf(e.kind) === 0 && e.kind !== 'missile';
+    }).length;
+    const action = tapAction({
+      placing: this.placing !== null,
+      ghostHit: ghost !== null && inFootprint({ tx: ghost.tx, ty: ghost.ty, size: BUILDING_DEFS[ghost.kind].size }, p.x, p.y),
+      attackMoveArmed: this.attackMoveArmed,
+      spyArmed: this.spyArmed !== null,
+      ownUnits: units.length,
+      troops,
+      ownBuildingOnly: units.length === 0 && this.selectedOwnBuilding() !== null,
+      target: target
+        ? { own: target.owner === this.localPlayer, unit: target.type === 'unit', transport: target.type === 'unit' && target.kind === 'transport' }
+        : null,
+      double,
+    });
+    switch (action) {
+      case 'place':
+        this.placeAt(false);
+        break;
+      case 'moveGhost':
+        this.touchGhost = { x, y };
+        break;
+      case 'spy':
+        if (this.spyArmed && this.spyAt(x, y, this.spyArmed)) this.spyArmed = null;
+        break;
+      case 'attackMove':
+        if (units.length) this.order({ kind: 'attackMove', units, to: p }, 'attack', p);
+        this.attackMoveArmed = false;
+        break;
+      case 'select':
+      case 'selectKind':
+        this.box = { x0: x, y0: y, x1: x, y1: y };
+        this.finishBox(false, action === 'selectKind');
+        this.box = null;
+        break;
+      case 'order':
+      case 'rally':
+        this.onRightClick(x, y, false);
+        break;
+    }
   }
 
   private onRightClick(sx: number, sy: number, _queue: boolean): void {

@@ -3,7 +3,7 @@ import type { Campaign } from '../campaign/types';
 import { humanPower } from '../campaign/diplomacy';
 import { mapBadges, mapLabels, provinceAt, type Mark } from '../campaign/view';
 import { drawCampaignMap } from '../render/campaignMap';
-import { fitLand, panBy, screenToCell, zoomAt, type MapView } from './campaignMapView';
+import { fitLand, panBy, pinchView, screenToCell, zoomAt, type MapView } from './campaignMapView';
 
 /** A press that moves less than this (px) is a click, not a drag. */
 const CLICK_SLOP = 4;
@@ -71,6 +71,8 @@ export function CampaignMap({
     resize();
 
     let press: { x: number; y: number; dragged: boolean } | null = null;
+    // every finger (or the mouse) down: two fingers pinch to zoom
+    const fingers = new Map<number, { x: number; y: number }>();
     const local = (e: { clientX: number; clientY: number }) => {
       const r = canvas.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -79,9 +81,27 @@ export function CampaignMap({
       if (e.button !== 0) return;
       canvas.setPointerCapture(e.pointerId);
       const at = local(e);
+      fingers.set(e.pointerId, at);
+      if (fingers.size > 1) {
+        // a pinch never picks a province
+        if (press) press.dragged = true;
+        return;
+      }
       press = { ...at, dragged: false };
     };
     const move = (e: PointerEvent) => {
+      const finger = fingers.get(e.pointerId);
+      if (finger && fingers.size > 1) {
+        const [a, b] = [...fingers.values()];
+        if (!a || !b || (finger !== a && finger !== b) || !view.current || !fit.current) return;
+        const a0 = { ...a };
+        const b0 = { ...b };
+        Object.assign(finger, local(e));
+        view.current = pinchView(view.current, a0, b0, a, b, fit.current);
+        draw();
+        return;
+      }
+      if (finger) Object.assign(finger, local(e));
       if (!press || !view.current) return;
       const at = local(e);
       const dx = at.x - press.x;
@@ -94,6 +114,13 @@ export function CampaignMap({
       draw();
     };
     const up = (e: PointerEvent) => {
+      fingers.delete(e.pointerId);
+      const [rest] = [...fingers.values()];
+      if (rest) {
+        // one finger left after a pinch drags on from where it is
+        if (fingers.size === 1) press = { x: rest.x, y: rest.y, dragged: true };
+        return;
+      }
       if (!press) return;
       const clicked = !press.dragged;
       press = null;
@@ -112,6 +139,11 @@ export function CampaignMap({
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
+    const cancel = (e: PointerEvent) => {
+      fingers.delete(e.pointerId);
+      if (fingers.size === 0) press = null;
+    };
+    canvas.addEventListener('pointercancel', cancel);
     canvas.addEventListener('wheel', wheel, { passive: false });
     return () => {
       ro.disconnect();
@@ -119,10 +151,11 @@ export function CampaignMap({
       canvas.removeEventListener('pointerdown', down);
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
+      canvas.removeEventListener('pointercancel', cancel);
       canvas.removeEventListener('wheel', wheel);
     };
     // the listeners read the latest props through refs
   }, []);
 
-  return <canvas ref={canvasRef} className="campaign-map" aria-label="World map. Click a province to select it; drag to pan, scroll to zoom." />;
+  return <canvas ref={canvasRef} className="campaign-map" aria-label="World map. Click or tap a province to select it; drag to pan; scroll or pinch to zoom." />;
 }

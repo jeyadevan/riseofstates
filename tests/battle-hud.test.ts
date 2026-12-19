@@ -9,6 +9,7 @@ import { captureCity } from '../src/sim/buildings/cities';
 import { createWorld, getBuilding } from '../src/sim/world';
 import { GameOver } from '../src/ui/VictoryUi';
 import { battleSetup } from './helpers';
+import { TouchBar } from '../src/ui/TouchBar';
 
 describe('the battle HUD', () => {
   it('the battle clock shows the goal and the time left', () => {
@@ -62,5 +63,48 @@ describe('the battle HUD', () => {
       const w = createWorld(setup);
       expect([...w.entities.values()].filter((e) => e.type === 'building' && e.kind === 'city')).toHaveLength(2);
     }
+  });
+});
+
+describe('touch buttons', () => {
+  const none = () => {};
+  it('the Library and the menu are always within a finger\'s reach', () => {
+    const html = renderToStaticMarkup(
+      createElement(TouchBar, { busy: false, onClear: none, onHome: none, onIdle: none, onLibrary: none, onMenu: none, researchReady: false }),
+    );
+    expect(html).toContain('aria-label="Open the Library: research and the next age"');
+    expect(html).toContain('>Library<');
+    expect(html).toContain('aria-label="Pause, save or load"');
+    expect(html).toContain('>Menu<');
+    expect(html).not.toContain('touch-btn ready');
+  });
+
+  it('with the Library open, the buttons step aside from it', () => {
+    expect(renderToStaticMarkup(createElement(TouchBar, { busy: false, aside: true, onClear: none, onHome: none, onIdle: none }))).toContain('class="touch-bar aside"');
+    expect(renderToStaticMarkup(createElement(TouchBar, { busy: false, onClear: none, onHome: none, onIdle: none }))).toContain('class="touch-bar"');
+  });
+
+  it('the Library button lights up when research is ready', () => {
+    const html = renderToStaticMarkup(
+      createElement(TouchBar, { busy: false, onClear: none, onHome: none, onIdle: none, onLibrary: none, onMenu: none, researchReady: true }),
+    );
+    expect(html).toContain('touch-btn ready');
+  });
+
+  it('a touch player gets buttons for the keyboard-only actions', () => {
+    const html = renderToStaticMarkup(createElement(TouchBar, { busy: false, onClear: none, onHome: none, onIdle: none }));
+    expect(html).toContain('aria-label="Clear the selection"');
+    expect(html).toContain('>Clear<');
+    expect(html).toContain('aria-label="Look at your city"');
+    expect(html).toContain('>Home<');
+    expect(html).toContain('aria-label="Select the next idle citizen"');
+    expect(html).toContain('>Idle citizen<');
+  });
+
+  it('while placing or with an order armed, the first button cancels', () => {
+    const html = renderToStaticMarkup(createElement(TouchBar, { busy: true, onClear: none, onHome: none, onIdle: none }));
+    expect(html).toContain('>Cancel<');
+    expect(html).toContain('aria-label="Cancel placing or the armed order"');
+    expect(html).not.toContain('>Clear<');
   });
 });
